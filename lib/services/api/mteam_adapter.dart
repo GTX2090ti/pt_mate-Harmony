@@ -7,6 +7,7 @@ import '../site_config_service.dart';
 import 'site_adapter.dart';
 import 'api_exceptions.dart';
 import '../../utils/format.dart';
+import '../network/network_timeouts.dart';
 
 /// M-Team站点适配器实现
 class MTeamAdapter extends SiteAdapter {
@@ -43,9 +44,9 @@ class MTeamAdapter extends SiteAdapter {
 
     _dio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 5),
-        receiveTimeout: const Duration(seconds: 10),
-        sendTimeout: const Duration(seconds: 30),
+        connectTimeout: NetworkTimeouts.connect,
+        receiveTimeout: NetworkTimeouts.siteReceive,
+        sendTimeout: NetworkTimeouts.siteSend,
       ),
     );
 

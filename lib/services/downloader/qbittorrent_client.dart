@@ -18,6 +18,7 @@ import 'downloader_config.dart';
 import 'downloader_models.dart';
 import 'torrent_file_downloader_mixin.dart';
 import '../network/proxy_service.dart';
+import '../network/network_timeouts.dart';
 
 /// qBittorrent下载器客户端实现
 class QbittorrentClient
@@ -48,8 +49,8 @@ class QbittorrentClient
   static Dio _createDio(QbittorrentConfig config) {
     final dio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 20),
-        receiveTimeout: const Duration(seconds: 30),
+        connectTimeout: NetworkTimeouts.connect,
+        receiveTimeout: NetworkTimeouts.downloaderReceive,
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
         },

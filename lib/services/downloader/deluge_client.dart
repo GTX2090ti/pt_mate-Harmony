@@ -12,6 +12,7 @@ import '../../models/app_models.dart';
 import '../../utils/format.dart';
 import '../network/proxy_service.dart';
 import '../network/timeout_retry.dart';
+import '../network/network_timeouts.dart';
 import 'downloader_capabilities.dart';
 import 'downloader_client.dart';
 import 'downloader_config.dart';
@@ -110,8 +111,8 @@ class DelugeClient
   static Dio _createDio(DelugeConfig config) {
     final dio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 20),
-        receiveTimeout: const Duration(seconds: 30),
+        connectTimeout: NetworkTimeouts.connect,
+        receiveTimeout: NetworkTimeouts.downloaderReceive,
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
         },

@@ -12,6 +12,7 @@ import 'dart:convert';
 import '../logging/log_file_service.dart';
 import 'nexusphp_helper.dart';
 import 'external_subtitle_detector.dart';
+import '../network/network_timeouts.dart';
 import 'html_extractor.dart';
 import 'torrent_extractor.dart';
 import 'web_adapter.dart';
@@ -156,8 +157,8 @@ class NexusPHPWebAdapter extends SiteAdapter
     // 与通用 Web 适配器共享 Cookie 注入和登录重定向识别；NexusPHPWeb
     // 仍沿用原有较短的页面请求超时与安全的内容类型转换器。
     _dio = WebAdapterCore.createCookieDio(_siteConfig);
-    _dio.options.connectTimeout = const Duration(seconds: 5);
-    _dio.options.receiveTimeout = const Duration(seconds: 10);
+    _dio.options.connectTimeout = NetworkTimeouts.connect;
+    _dio.options.receiveTimeout = NetworkTimeouts.siteReceive;
     _dio.transformer = _SafeContentTypeTransformer();
     swDio.stop();
     if (kDebugMode) {

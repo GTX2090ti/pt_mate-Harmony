@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 
 import 'package:dio/dio.dart';
 
+import 'network/network_timeouts.dart';
+
 class ImageHttpClient {
   ImageHttpClient._();
   static final ImageHttpClient instance = ImageHttpClient._();
@@ -12,9 +14,9 @@ class ImageHttpClient {
 
   final Dio _dio = Dio(
     BaseOptions(
-      connectTimeout: const Duration(seconds: 15),
-      receiveTimeout: const Duration(seconds: 30),
-      sendTimeout: const Duration(seconds: 30),
+      connectTimeout: NetworkTimeouts.connect,
+      receiveTimeout: NetworkTimeouts.imageReceive,
+      sendTimeout: NetworkTimeouts.siteSend,
       headers: {
         'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',

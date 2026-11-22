@@ -7,6 +7,7 @@ import '../site_config_service.dart';
 import 'site_adapter.dart';
 import 'api_exceptions.dart';
 import '../../utils/format.dart';
+import '../network/network_timeouts.dart';
 
 /// Gazelle 站点适配器
 /// 用于处理 Gazelle 架构的 PT 站点 JSON API
@@ -28,9 +29,9 @@ class GazelleAdapter extends SiteAdapter {
 
     _dio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 10),
-        receiveTimeout: const Duration(seconds: 15),
-        sendTimeout: const Duration(seconds: 30),
+        connectTimeout: NetworkTimeouts.connect,
+        receiveTimeout: NetworkTimeouts.siteReceive,
+        sendTimeout: NetworkTimeouts.siteSend,
       ),
     );
     _dio.options.baseUrl = _siteConfig.baseUrl;

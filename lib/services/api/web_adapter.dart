@@ -11,6 +11,7 @@ import '../site_config_service.dart';
 import 'api_exceptions.dart';
 import 'html_extractor.dart';
 import 'site_adapter.dart';
+import '../network/network_timeouts.dart';
 
 /// 配置不完整或不适用于通用 Web 适配器时抛出的异常。
 ///
@@ -39,9 +40,9 @@ class WebAdapterCore {
     final dio = Dio(
       BaseOptions(
         baseUrl: config.baseUrl,
-        connectTimeout: const Duration(seconds: 10),
-        receiveTimeout: const Duration(seconds: 15),
-        sendTimeout: const Duration(seconds: 30),
+        connectTimeout: NetworkTimeouts.connect,
+        receiveTimeout: NetworkTimeouts.siteReceive,
+        sendTimeout: NetworkTimeouts.siteSend,
         responseType: ResponseType.plain,
         headers: {'User-Agent': _defaultUserAgent},
       ),

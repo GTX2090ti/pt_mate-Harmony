@@ -5,6 +5,7 @@ import 'package:logger/logger.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'device_id_service.dart';
+import 'network/network_timeouts.dart';
 
 class UpdateService {
   static const String _baseUrl = 'https://ptmate.fly2sky.dpdns.org';
@@ -22,8 +23,8 @@ class UpdateService {
 
   final Dio _dio = Dio(
     BaseOptions(
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 10),
+      connectTimeout: NetworkTimeouts.connect,
+      receiveTimeout: NetworkTimeouts.siteReceive,
       headers: {
         'Content-Type': 'application/json',
         'User-Agent':

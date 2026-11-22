@@ -61,11 +61,28 @@ void main() async {
       }));
 
       // 代理密码依赖安全存储，预检失败时不得初始化代理。
-      if (StorageService.instance.canAccessSensitiveStorage) {
-        unawaited(guardedStartupStep('ProxyService.init', () async {
+      //
+      // 这里刻意不走 guardedStartupStep：那个护栏只有 1200ms，而代理配置要串行
+      // 读 7 项存储（密码还走安全存储，内部超时 5s），一慢就被整体放弃，留下
+      // 「HttpOverrides 已装好、配置只加载一半」的脏状态。代理初始化在首帧之后
+      // 异步进行，慢只是晚点生效，不该被打断；失败要有明确日志与降级。
+      unawaited(() async {
+        try {
+          if (!StorageService.instance.canAccessSensitiveStorage) {
+            LogFileService.instance.append(
+              '代理初始化跳过：安全存储不可用 '
+              '(state=${StorageService.instance.secureStorageState.name})，'
+              '代理配置无法读取，网络按直连处理',
+            );
+            return;
+          }
           await ProxyService.instance.init();
-        }));
-      }
+        } catch (error, stack) {
+          LogFileService.instance.append(
+            '代理初始化失败，网络按直连处理: $error\n$stack',
+          );
+        }
+      }());
     },
     (error, stack) {
       if (!kIsWeb && kDebugMode) {

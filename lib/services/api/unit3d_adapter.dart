@@ -4,6 +4,7 @@ import 'package:logger/logger.dart';
 import '../../models/app_models.dart';
 import 'api_exceptions.dart';
 import 'site_adapter.dart';
+import '../network/network_timeouts.dart';
 
 /// UNIT3D 站点适配器
 /// 适配 UNIT3D 架构的 PT 站点 API
@@ -22,9 +23,9 @@ class Unit3dAdapter extends SiteAdapter {
 
     _dio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 10),
-        receiveTimeout: const Duration(seconds: 15),
-        sendTimeout: const Duration(seconds: 30),
+        connectTimeout: NetworkTimeouts.connect,
+        receiveTimeout: NetworkTimeouts.siteReceive,
+        sendTimeout: NetworkTimeouts.siteSend,
       ),
     );
     _dio.options.baseUrl = _siteConfig.baseUrl;

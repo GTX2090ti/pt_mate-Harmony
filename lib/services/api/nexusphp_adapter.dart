@@ -8,6 +8,7 @@ import 'api_exceptions.dart';
 import 'package:pt_mate/services/site_config_service.dart';
 import '../../utils/format.dart';
 import 'nexusphp_helper.dart';
+import '../network/network_timeouts.dart';
 
 // ⚡ Bolt: Cache RegExp to avoid recompiling it in list parsing loops,
 // minimizing object allocations and improving performance when iterating
@@ -51,9 +52,9 @@ class NexusPHPAdapter with NexusPHPHelper implements SiteAdapter {
 
     _dio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 5),
-        receiveTimeout: const Duration(seconds: 10),
-        sendTimeout: const Duration(seconds: 30),
+        connectTimeout: NetworkTimeouts.connect,
+        receiveTimeout: NetworkTimeouts.siteReceive,
+        sendTimeout: NetworkTimeouts.siteSend,
         headers: {
           'User-Agent':
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
