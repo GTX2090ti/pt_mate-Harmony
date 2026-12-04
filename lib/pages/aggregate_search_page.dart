@@ -285,6 +285,7 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
                           padding: const EdgeInsets.fromLTRB(8, 4, 0, 4),
                         ),
                       ),
+                      _buildFreeFilterChip(provider),
                       _buildSortButton(provider),
                     ],
                   ),
@@ -572,6 +573,57 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 免费筛选：只看下载免费（FREE / 2xFREE / ZERO）的促销种子。
+  Widget _buildFreeFilterChip(AggregateSearchProvider provider) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final active = provider.freeOnly;
+    return Padding(
+      key: const ValueKey('aggregate-search-free-filter'),
+      padding: const EdgeInsets.only(right: 4),
+      child: InkWell(
+        onTap: () => provider.setFreeOnly(!active),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: active
+                ? colorScheme.primary.withValues(alpha: 0.15)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            border: Border.all(
+              color: active
+                  ? colorScheme.primary
+                  : colorScheme.outline.withValues(alpha: 0.4),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.local_fire_department_outlined,
+                size: 14,
+                color: active
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 3),
+              Text(
+                '免费',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: active
+                      ? colorScheme.primary
+                      : colorScheme.onSurfaceVariant,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.normal,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

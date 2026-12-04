@@ -9,6 +9,7 @@ import '../models/app_models.dart';
 import '../services/settings/display_settings_manager.dart';
 import '../services/storage/storage_service.dart';
 import '../services/theme/app_tokens.dart';
+import '../services/torrent_cover_service.dart';
 
 import 'dart:math' as math;
 
@@ -131,9 +132,14 @@ class TorrentListItem extends StatelessWidget {
   Widget build(BuildContext context) {
     // 检测是否为移动设备（屏幕宽度小于600px）
     final isMobile = !ScreenUtils.isLargeScreen(context);
-    // 将站点配置的 showCover 与用户全局设置做与运算
+    // 将站点配置的 showCover 与用户全局设置做与运算；
+    // 列表页无封面的站点（如 U2）允许惰性抓取详情首图，因此同样显示封面位。
     final siteShowCover = currentSite?.features.showCover ?? true;
-    final showCover = siteShowCover && (showCoverSetting ?? true);
+    final lazyCoverSite = TorrentCoverService.siteSupportsLazyCover(
+      currentSite,
+    );
+    final showCover =
+        (siteShowCover || lazyCoverSite) && (showCoverSetting ?? true);
 
     final hasDouban = _hasRatingValue(torrent.doubanRating);
     final hasImdb = _hasRatingValue(torrent.imdbRating);
@@ -907,6 +913,9 @@ class _DiscountBadge extends StatelessWidget {
     if (torrent.discount != DiscountType.normal && endTime != null) {
       final remaining = endTime.difference(DateTime.now());
       if (remaining.inMicroseconds > 0) {
+        if (remaining.inHours >= 24) {
+          return '$baseText ${remaining.inDays}天${remaining.inHours % 24}时';
+        }
         if (remaining.inHours >= 1) {
           return '$baseText ${remaining.inHours}h';
         }
@@ -1031,6 +1040,18 @@ class _TorrentCoverState extends State<TorrentCover> {
   Uint8List? _imageData;
   int _reloadKey = 0;
 
+  /// 惰性解析得到的封面（列表页本身无封面的站点）
+  String? _lazyCover;
+  bool _lazyLoading = false;
+
+  String get _coverUrl => widget.torrent.cover.isNotEmpty
+      ? widget.torrent.cover
+      : (_lazyCover ?? '');
+
+  bool get _canResolveLazy =>
+      widget.torrent.cover.isEmpty &&
+      TorrentCoverService.siteSupportsLazyCover(widget.currentSite);
+
   double get _coverWidth =>
       widget.isMobile ? _mobileCoverWidth : _desktopCoverWidth;
 
@@ -1038,10 +1059,47 @@ class _TorrentCoverState extends State<TorrentCover> {
       widget.isMobile ? _mobileCoverHeight : _desktopCoverHeight;
 
   @override
+  void initState() {
+    super.initState();
+    _resolveLazyCover();
+  }
+
+  void _resolveLazyCover() {
+    if (!_canResolveLazy) return;
+    final site = widget.currentSite!;
+    final cached = TorrentCoverService.instance.cachedCover(
+      site,
+      widget.torrent,
+    );
+    if (cached != null) {
+      _lazyCover = cached;
+      return;
+    }
+    _lazyLoading = true;
+    TorrentCoverService.instance
+        .resolve(site, widget.torrent)
+        .then((url) {
+          if (!mounted) return;
+          setState(() {
+            _lazyLoading = false;
+            _lazyCover = url;
+          });
+        })
+        .catchError((Object _) {
+          if (!mounted) return;
+          setState(() => _lazyLoading = false);
+        });
+  }
+
+  @override
   void didUpdateWidget(TorrentCover oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.torrent.cover != widget.torrent.cover) {
+    if (oldWidget.torrent.id != widget.torrent.id ||
+        oldWidget.torrent.cover != widget.torrent.cover) {
       _imageData = null;
+      _lazyCover = null;
+      _lazyLoading = false;
+      _resolveLazyCover();
     }
   }
 
@@ -1065,7 +1123,7 @@ class _TorrentCoverState extends State<TorrentCover> {
   }
 
   void _handleTap(BuildContext context) {
-    if (widget.torrent.cover.isEmpty) return;
+    if (_coverUrl.isEmpty) return;
     if (widget.onTap != null) {
       FocusManager.instance.primaryFocus?.unfocus();
       widget.onTap!();
@@ -1114,7 +1172,7 @@ class _TorrentCoverState extends State<TorrentCover> {
     final colorScheme = Theme.of(context).colorScheme;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: torrent.cover.isNotEmpty ? () => _handleTap(context) : null,
+      onTap: _coverUrl.isNotEmpty ? () => _handleTap(context) : null,
       child: SizedBox(
         width: _coverWidth,
         height: _coverHeight,
@@ -1131,10 +1189,10 @@ class _TorrentCoverState extends State<TorrentCover> {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(6),
-                child: torrent.cover.isNotEmpty
+                child: _coverUrl.isNotEmpty
                     ? CachedNetworkImage(
-                        key: ValueKey('${torrent.cover}::$_reloadKey'),
-                        imageUrl: torrent.cover,
+                        key: ValueKey('$_coverUrl::$_reloadKey'),
+                        imageUrl: _coverUrl,
                         siteConfig: widget.currentSite,
                         width: _coverWidth,
                         height: _coverHeight,
@@ -1168,8 +1226,17 @@ class _TorrentCoverState extends State<TorrentCover> {
                       )
                     : _buildCoverPlaceholder(
                         context,
-                        icon: const Icon(Icons.image_outlined, size: 24),
-                        text: '暂无',
+                        icon: _lazyLoading
+                            ? SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: colorScheme.primary,
+                                ),
+                              )
+                            : const Icon(Icons.image_outlined, size: 24),
+                        text: _lazyLoading ? '加载中' : '暂无',
                       ),
               ),
             ),

@@ -25,6 +25,9 @@ class AggregateSearchProvider extends ChangeNotifier {
   final Set<TagType> _includedTags = {};
   final Set<TagType> _excludedTags = {};
 
+  // 免费筛选：只显示促销中下载免费（FREE / 2xFREE / ZERO）的种子
+  bool _freeOnly = false;
+
   // Getters
   String get searchKeyword => _searchKeyword;
   String get selectedStrategy => _selectedStrategy;
@@ -40,13 +43,18 @@ class AggregateSearchProvider extends ChangeNotifier {
   bool get cancelled => _cancelled;
   Set<TagType> get includedTags => _includedTags;
   Set<TagType> get excludedTags => _excludedTags;
+  bool get freeOnly => _freeOnly;
 
-  // 获取经过标签筛选后的结果
+  // 获取经过筛选后的结果
   List<AggregateSearchResultItem> get filteredResults {
-    if (_includedTags.isEmpty && _excludedTags.isEmpty) {
+    final hasTagFilter = _includedTags.isNotEmpty || _excludedTags.isNotEmpty;
+    if (!hasTagFilter && !_freeOnly) {
       return _searchResults;
     }
     return _searchResults.where((item) {
+      if (_freeOnly && !item.torrent.discount.isDownloadFree) {
+        return false;
+      }
       // 包含筛选:必须包含所有选中的标签
       for (final tag in _includedTags) {
         if (!item.torrent.tags.contains(tag)) return false;
@@ -210,6 +218,13 @@ class AggregateSearchProvider extends ChangeNotifier {
   void clearTagFilters() {
     _includedTags.clear();
     _excludedTags.clear();
+    notifyListeners();
+  }
+
+  /// 切换免费筛选
+  void setFreeOnly(bool value) {
+    if (_freeOnly == value) return;
+    _freeOnly = value;
     notifyListeners();
   }
 

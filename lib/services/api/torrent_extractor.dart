@@ -57,6 +57,15 @@ class TorrentRowExtractor {
     final coverRaw = extracted['cover']?.first.stringOrEmpty ?? '';
     final doubanRating = extracted['doubanRating']?.first.stringOrEmpty ?? '';
     final imdbRating = extracted['imdbRating']?.first.stringOrEmpty ?? '';
+    // AniDB 动画 ID：部分 NexusPHP 站点（如 U2）在列表行里附带 anidb 链接
+    String? anidbId = extracted['anidbId']?.first.stringOrEmpty ?? '';
+    if (anidbId.isEmpty) {
+      final match = RegExp(
+        r'anidb\.net/(?:anime|a)(\d+)',
+        caseSensitive: false,
+      ).firstMatch(_elementHtml(rowElement));
+      anidbId = match?.group(1) ?? '';
+    }
 
     // 提取标签列表（原始字符串）
     final tagRawList = extracted['tag']?.allValues ?? const <String>[];
@@ -127,6 +136,7 @@ class TorrentRowExtractor {
           DateTime.now(),
       doubanRating: doubanRating.isNotEmpty ? doubanRating : 'N/A',
       imdbRating: imdbRating.isNotEmpty ? imdbRating : 'N/A',
+      anidbId: anidbId.isNotEmpty ? anidbId : null,
       isTop: extracted['isTop']?.first.asBool ?? false,
       tags: TypedConverter.parseTags(
         torrentName,

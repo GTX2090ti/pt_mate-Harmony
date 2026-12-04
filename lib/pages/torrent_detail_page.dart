@@ -15,6 +15,7 @@ import '../utils/url_launcher_helper.dart';
 import '../services/api/api_service.dart';
 import '../services/storage/storage_service.dart';
 import '../models/app_models.dart';
+import '../models/anidb_info.dart';
 import '../services/downloader/downloader_config.dart';
 import '../services/downloader/downloader_service.dart';
 import '../services/downloader/downloader_models.dart';
@@ -77,8 +78,9 @@ class CustomQuoteDisplay extends StatelessWidget {
           width: 1,
         ),
         borderRadius: BorderRadius.circular(8),
-        color: Theme.of(context).colorScheme.surfaceContainerHighest
-            .withValues(alpha: 0.3),
+        color: Theme.of(
+          context,
+        ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -88,16 +90,18 @@ class CustomQuoteDisplay extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primary
-                  .withValues(alpha: 0.1),
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.1),
               borderRadius: const BorderRadius.only(
                 topLeft: Radius.circular(7),
                 topRight: Radius.circular(7),
               ),
               border: Border(
                 bottom: BorderSide(
-                  color: Theme.of(context).colorScheme.outline
-                      .withValues(alpha: 0.3),
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.outline.withValues(alpha: 0.3),
                   width: 0.5,
                 ),
               ),
@@ -172,7 +176,7 @@ class CustomImgTag extends AdvancedTag {
           child: const CircularProgressIndicator(),
         );
       },
-      errorBuilder: (context, error, stackTrace) => Text("[$tag]"),
+      errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
       imageBuilder: (context, imageData, image) => GestureDetector(
         onTap: () => _showFullScreenImage(context, imageData),
         child: image,
@@ -266,8 +270,9 @@ class _CustomHideDisplayState extends State<CustomHideDisplay> {
                     filter: ImageFilter.blur(sigmaX: 3.0, sigmaY: 3.0),
                     child: Container(
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface
-                            .withValues(alpha: 0.7),
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.surface.withValues(alpha: 0.7),
                         borderRadius: BorderRadius.circular(5),
                       ),
                       child: Center(
@@ -278,16 +283,18 @@ class _CustomHideDisplayState extends State<CustomHideDisplay> {
                             Icon(
                               Icons.visibility,
                               size: 16,
-                              color: Theme.of(context).colorScheme.onSurface
-                                  .withValues(alpha: 0.7),
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurface.withValues(alpha: 0.7),
                             ),
                             const SizedBox(width: 4),
                             Text(
                               '点击显示隐藏内容',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Theme.of(context).colorScheme.onSurface
-                                    .withValues(alpha: 0.7),
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurface.withValues(alpha: 0.7),
                               ),
                             ),
                           ],
@@ -441,7 +448,14 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
   String? _error;
   dynamic _detail;
   bool _showImages = false;
+
+  /// 种子详情正文的展开/收起覆盖值；null 表示按内容自动决定（英文简介默认折叠）。
+  bool? _descExpandedOverride;
+
+  /// WebView 主页面加载失败后的自动重试次数（0/1）。
+  int _webViewRetry = 0;
   final List<String> _imageUrls = [];
+  final Set<String> _expandedAniDbSections = <String>{};
   late bool _isCollected; // 分离收藏状态为独立变量
 
   // 评论相关状态
@@ -1669,12 +1683,14 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
             child: Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest
-                    .withValues(alpha: 0.5),
+                color: Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: Theme.of(context).colorScheme.outline
-                      .withValues(alpha: 0.3),
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.outline.withValues(alpha: 0.3),
                   width: 1,
                 ),
               ),
@@ -1764,14 +1780,8 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
           child: const CircularProgressIndicator(),
         );
       },
-      errorBuilder: (context, error, stackTrace) => Container(
-        width: width,
-        height: height,
-        alignment: Alignment.centerLeft,
-        child: Text(
-          semanticsLabel?.isNotEmpty == true ? semanticsLabel! : '[图片加载失败]',
-        ),
-      ),
+      // 简介里的外链图经常失效；直接隐藏，避免冒出 alt 文本等噪音。
+      errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
       imageBuilder: (context, imageData, image) {
         Widget built = image;
         if (semanticsLabel?.isNotEmpty == true) {
@@ -1806,11 +1816,437 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text('链接已复制'),
-          duration: const Duration(seconds: 2),
-        ),
+        SnackBar(content: Text('链接已复制'), duration: const Duration(seconds: 2)),
       );
+  }
+
+  /// 详情页主体：有「种子信息」数据时拆成「详情 / 种子信息」两栏，
+  /// 信息栏内再按基本信息、统计信息分组折叠。
+  Widget _buildBodyWithDetailTabs(Widget detailBody) {
+    final rows = _detail?.infoRows ?? const <TorrentInfoRow>[];
+    if (_loading || _error != null || rows.isEmpty) return detailBody;
+    const statLabels = {'种子信息', '热度表', '发布者带宽', '活力度', '活跃度', '同伴'};
+    final statRows = rows.where((r) => statLabels.contains(r.label)).toList();
+    final baseRows = rows.where((r) => !statLabels.contains(r.label)).toList();
+    return DefaultTabController(
+      length: 2,
+      child: Column(
+        children: [
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: const TabBar(
+              tabs: [
+                Tab(text: '详情'),
+                Tab(text: '种子信息'),
+              ],
+            ),
+          ),
+          Expanded(
+            child: TabBarView(
+              children: [
+                detailBody,
+                SingleChildScrollView(
+                  padding: const EdgeInsets.all(8),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 900),
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        child: Column(
+                          children: [
+                            if (baseRows.isNotEmpty)
+                              _buildInfoSection('基本信息', baseRows, 'base'),
+                            if (statRows.isNotEmpty)
+                              _buildInfoSection('统计信息', statRows, 'stat'),
+                            const SizedBox(height: 8),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInfoSection(
+    String title,
+    List<TorrentInfoRow> rows,
+    String keySuffix,
+  ) {
+    return ExpansionTile(
+      key: PageStorageKey<String>('info-$keySuffix'),
+      title: Text(
+        title,
+        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+      ),
+      initiallyExpanded: true,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      children: [for (final row in rows) _buildInfoRow(row, 76)],
+    );
+  }
+
+  /// 渲染详情页「种子信息」面板（下载 / 基本信息 / 流量优惠 /
+  /// 种子信息 / 热度表 / 同伴…），手机单列、平板双列。
+  Widget _buildInfoRow(TorrentInfoRow row, double labelWidth) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: labelWidth,
+            child: Text(
+              row.label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              row.value,
+              style: const TextStyle(fontSize: 13, height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 渲染 U2 等 NexusPHP 详情页内嵌的 AniDB 信息块。
+  ///
+  /// 手机：海报在左、字段在右，窄屏自动收窄；
+  /// 平板：加宽海报与标签列，声优/职员两列并排。
+  Widget _buildAniDbCard(AniDbInfo info) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.movie_filter_outlined,
+                  size: 20,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'AniDB 信息',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                const Spacer(),
+                if (info.animeId != null)
+                  Text(
+                    'a${info.animeId}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                if (info.pageUrl != null)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.link, size: 18),
+                    tooltip: '复制 AniDB 链接',
+                    onPressed: () =>
+                        _copyAniDbText(info.pageUrl!, 'AniDB 链接已复制'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= 520;
+                final fields = _buildAniDbFields(info, isWide);
+                final posterUrl = info.posterUrl;
+                if (posterUrl == null) return fields;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: isWide ? 132 : 96,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: AspectRatio(
+                          aspectRatio: 2 / 3,
+                          child: _AniDbPoster(
+                            urls: [
+                              posterUrl,
+                              if (info.animeId != null)
+                                'https://cdn.anidb.net/images/main/${info.animeId}.jpg',
+                            ],
+                            siteConfig: widget.siteConfig,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(child: fields),
+                  ],
+                );
+              },
+            ),
+            for (final section in info.creditSections) ...[
+              const SizedBox(height: 14),
+              _buildAniDbCredits(section),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAniDbFields(AniDbInfo info, bool isWide) {
+    final scheme = Theme.of(context).colorScheme;
+    final fields = info.allFields
+        .where((field) => field.value.isNotEmpty || field.links.isNotEmpty)
+        .toList();
+    if (fields.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final field in fields)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: isWide ? 92 : 62,
+                  child: Text(
+                    field.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.3,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: field.links.isNotEmpty
+                      ? Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final link in field.links)
+                              _buildAniDbLinkChip(link),
+                          ],
+                        )
+                      : Text(
+                          field.value,
+                          style: const TextStyle(fontSize: 13, height: 1.3),
+                        ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildAniDbLinkChip(AniDbLink link) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: link.url == null
+          ? null
+          : () => _copyAniDbText(link.url!, '${link.text} 链接已复制'),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: scheme.primaryContainer.withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          link.text,
+          style: TextStyle(fontSize: 11.5, color: scheme.onSurface),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAniDbCredits(AniDbSection section) {
+    final scheme = Theme.of(context).colorScheme;
+    final expanded = _expandedAniDbSections.contains(section.title);
+    const collapsedLimit = 6;
+    final visible = expanded
+        ? section.credits
+        : section.credits.take(collapsedLimit).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          section.title,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 6),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 520;
+            final columns = isWide ? 2 : 1;
+            final itemWidth =
+                (constraints.maxWidth - (columns - 1) * 12) / columns;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                for (final credit in visible)
+                  SizedBox(
+                    width: itemWidth,
+                    child: isWide
+                        ? Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  credit.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  credit.role,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.right,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        // 手机上人名和角色分两行，避免角色名被截断成半截。
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                credit.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                              Text(
+                                credit.role,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+              ],
+            );
+          },
+        ),
+        if (!expanded && section.credits.length > collapsedLimit)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 32),
+              ),
+              onPressed: () {
+                setState(() {
+                  _expandedAniDbSections.add(section.title);
+                });
+              },
+              child: Text('展开全部（${section.credits.length}）'),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _copyAniDbText(String text, String message) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {}
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+      );
+  }
+
+  String get _descriptionPlainText {
+    final raw = (_detail?.descrHtml ?? _detail?.descr ?? '').toString();
+    final text = raw
+        .replaceAll(RegExp(r'<(script|style)[^>]*>.*?</\1>', dotAll: true), ' ')
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+        .replaceAll(RegExp(r'<[^>]+>'), ' ')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'");
+    return text.replaceAll(RegExp(r'[ \t]+'), ' ').trim();
+  }
+
+  /// 粗略判断简介是否以英文为主。
+  bool get _descriptionLooksEnglish {
+    final text = _descriptionPlainText;
+    if (text.isEmpty) return false;
+    final latin = RegExp(r'[A-Za-z]').allMatches(text).length;
+    final cjk = RegExp(r'[\u4e00-\u9fff]').allMatches(text).length;
+    return latin > 120 && latin > cjk * 2;
+  }
+
+  Widget _buildCollapsedDescription(String preview, bool englishByDefault) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            englishByDefault ? '简介以英文为主，已自动折叠' : '简介较长，已折叠',
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            preview,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget buildHtmlContent(String html) {
@@ -1858,8 +2294,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: Theme.of(context).colorScheme.outline
-                  .withValues(alpha: 0.3),
+              color: Theme.of(
+                context,
+              ).colorScheme.outline.withValues(alpha: 0.3),
             ),
           ),
           child: Column(
@@ -1991,8 +2428,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
             margin: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               border: Border.all(
-                color: Theme.of(context).colorScheme.outline
-                    .withValues(alpha: 0.3),
+                color: Theme.of(
+                  context,
+                ).colorScheme.outline.withValues(alpha: 0.3),
               ),
               borderRadius: BorderRadius.circular(8),
             ),
@@ -2055,6 +2493,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
                   if (!mounted) return;
                   setState(() {
                     _webViewLoading = false;
+                    _webViewRetry = 0;
                   });
                 },
                 onProgressChanged: (controller, progress) {
@@ -2067,6 +2506,18 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
                   );
                   // 只有主页面加载错误才显示错误信息，子资源错误忽略
                   if (request.isForMainFrame == true) {
+                    // 连接被拒等错误常常是瞬时抖动：先自动重试一次再报错。
+                    if (_webViewRetry < 1) {
+                      _webViewRetry += 1;
+                      setState(() {
+                        _webViewLoading = true;
+                        _webViewError = null;
+                      });
+                      Future.delayed(const Duration(milliseconds: 900), () {
+                        if (mounted) _webViewController?.reload();
+                      });
+                      return;
+                    }
                     setState(() {
                       _webViewLoading = false;
                       _webViewError = '加载错误: ${error.description}';
@@ -2143,9 +2594,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
                 children: [
                   CircleAvatar(
                     radius: 16,
-                    backgroundColor: Theme.of(context)
-                        .colorScheme
-                        .primaryContainer,
+                    backgroundColor: Theme.of(
+                      context,
+                    ).colorScheme.primaryContainer,
                     child: Text(
                       comment.author.isNotEmpty
                           ? comment.author[0].toUpperCase()
@@ -2166,13 +2617,14 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         Text(
-                          DateFormat('yyyy-MM-dd HH:mm')
-                              .format(comment.createdDate),
+                          DateFormat(
+                            'yyyy-MM-dd HH:mm',
+                          ).format(comment.createdDate),
                           style: TextStyle(
                             fontSize: 12,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -2227,6 +2679,24 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    final descText = _descriptionPlainText;
+    final descLong = descText.length > 240;
+    final descCollapsedByDefault = descLong && _descriptionLooksEnglish;
+    final descExpanded = _descExpandedOverride ?? !descCollapsedByDefault;
+    final descPreview = descText.length > 140
+        ? '${descText.substring(0, 140)}…'
+        : descText;
+    final descToggle = descLong
+        ? TextButton.icon(
+            onPressed: () =>
+                setState(() => _descExpandedOverride = !descExpanded),
+            icon: Icon(
+              descExpanded ? Icons.unfold_less : Icons.unfold_more,
+              size: 18,
+            ),
+            label: Text(descExpanded ? '收起' : '展开'),
+          )
+        : null;
     return PopScope(
       // iOS 原生侧滑需要允许路由直接退出；其他平台保留网页历史返回。
       canPop: Theme.of(context).platform == TargetPlatform.iOS,
@@ -2286,120 +2756,177 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
             ),
           ],
         ),
-        body: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-            ? Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.error, size: 64, color: Colors.red),
-                    const SizedBox(height: 16),
-                    Text('加载失败: $_error'),
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: _loadDetail,
-                      child: const Text('重试'),
-                    ),
-                  ],
-                ),
-              )
-            : _detail?.descrHtml != null && _detail!.descrHtml!.isNotEmpty
-            ? SingleChildScrollView(
-                padding: const EdgeInsets.all(4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.info, color: Colors.blue),
-                                const SizedBox(width: 8),
-                                const Text(
-                                  '种子详情',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            buildHtmlContent(_detail!.descrHtml!),
+        body: _buildBodyWithDetailTabs(
+          _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.error, size: 64, color: Colors.red),
+                      const SizedBox(height: 16),
+                      Text('加载失败: $_error'),
+                      const SizedBox(height: 16),
+                      ElevatedButton(
+                        onPressed: _loadDetail,
+                        child: const Text('重试'),
+                      ),
+                    ],
+                  ),
+                )
+              : _detail?.descrHtml != null && _detail!.descrHtml!.isNotEmpty
+              ? SingleChildScrollView(
+                  padding: const EdgeInsets.all(4),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 900),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_detail?.aniDbInfo is AniDbInfo) ...[
+                            _buildAniDbCard(_detail!.aniDbInfo as AniDbInfo),
+                            const SizedBox(height: 12),
                           ],
-                        ),
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.info,
+                                        color: Colors.blue,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      const Text(
+                                        '种子详情',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      ?descToggle,
+                                    ],
+                                  ),
+                                  const SizedBox(height: 16),
+                                  if (descExpanded)
+                                    buildHtmlContent(_detail!.descrHtml!)
+                                  else
+                                    _buildCollapsedDescription(
+                                      descPreview,
+                                      descCollapsedByDefault,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (_shouldShowInlineCommentsSection) ...[
+                            const SizedBox(height: 16),
+                            _buildCommentsCard(),
+                          ],
+                          // 底部留白，防止被FAB遮挡
+                          const SizedBox(height: 80),
+                        ],
                       ),
                     ),
-                    if (_shouldShowInlineCommentsSection) ...[
-                      const SizedBox(height: 16),
-                      _buildCommentsCard(),
-                    ],
-                    // 底部留白，防止被FAB遮挡
-                    const SizedBox(height: 80),
-                  ],
-                ),
-              )
-            : _detail?.descr != null && _detail!.descr.toString().isNotEmpty
-            ? SingleChildScrollView(
-                padding: const EdgeInsets.all(4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.info, color: Colors.blue),
-                                const SizedBox(width: 8),
-                                const Text(
-                                  '种子详情',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const Spacer(),
-                                if (!_showImages)
-                                  TextButton.icon(
-                                    onPressed: () {
-                                      setState(() {
-                                        _showImages = true;
-                                      });
-                                    },
-                                    icon: const Icon(Icons.image),
-                                    label: const Text('显示图片'),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            buildBBCodeContent(
-                              _detail?.descr?.toString() ?? '暂无描述',
-                            ),
+                  ),
+                )
+              : _detail?.descr != null && _detail!.descr.toString().isNotEmpty
+              ? SingleChildScrollView(
+                  padding: const EdgeInsets.all(4),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 900),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_detail?.aniDbInfo is AniDbInfo) ...[
+                            _buildAniDbCard(_detail!.aniDbInfo as AniDbInfo),
+                            const SizedBox(height: 12),
                           ],
-                        ),
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.info,
+                                        color: Colors.blue,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      const Text(
+                                        '种子详情',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      ?descToggle,
+                                      if (!_showImages)
+                                        TextButton.icon(
+                                          onPressed: () {
+                                            setState(() {
+                                              _showImages = true;
+                                            });
+                                          },
+                                          icon: const Icon(Icons.image),
+                                          label: const Text('显示图片'),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 16),
+                                  if (descExpanded)
+                                    buildBBCodeContent(
+                                      _detail?.descr?.toString() ?? '暂无描述',
+                                    )
+                                  else
+                                    _buildCollapsedDescription(
+                                      descPreview,
+                                      descCollapsedByDefault,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (_shouldShowInlineCommentsSection) ...[
+                            const SizedBox(height: 16),
+                            _buildCommentsCard(),
+                          ],
+                          // 底部留白，防止被FAB遮挡
+                          const SizedBox(height: 160),
+                        ],
                       ),
                     ),
-                    if (_shouldShowInlineCommentsSection) ...[
-                      const SizedBox(height: 16),
-                      _buildCommentsCard(),
-                    ],
-                    // 底部留白，防止被FAB遮挡
-                    const SizedBox(height: 160),
-                  ],
-                ),
-              )
-            : _detail?.webviewUrl != null
-            ? buildWebViewContent(_detail!.webviewUrl!)
-            : const Center(child: Text('暂无详情')),
+                  ),
+                )
+              : _detail?.aniDbInfo is AniDbInfo
+              ? SingleChildScrollView(
+                  padding: const EdgeInsets.all(4),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 900),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildAniDbCard(_detail!.aniDbInfo as AniDbInfo),
+                          const SizedBox(height: 80),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              : _detail?.webviewUrl != null
+              ? buildWebViewContent(_detail!.webviewUrl!)
+              : const Center(child: Text('暂无详情')),
+        ),
         floatingActionButton: Builder(
           builder: (context) {
             final isDesktop = ScreenUtils.isLargeScreen(context);
@@ -2553,6 +3080,53 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
           },
         ),
       ),
+    );
+  }
+}
+
+/// AniDB 海报：优先用站点内嵌图，失败后回退到 AniDB 官方 CDN。
+class _AniDbPoster extends StatefulWidget {
+  final List<String> urls;
+  final SiteConfig? siteConfig;
+
+  const _AniDbPoster({required this.urls, this.siteConfig});
+
+  @override
+  State<_AniDbPoster> createState() => _AniDbPosterState();
+}
+
+class _AniDbPosterState extends State<_AniDbPoster> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final urls = widget.urls.where((url) => url.isNotEmpty).toList();
+    if (urls.isEmpty) return const SizedBox.shrink();
+    final index = _index.clamp(0, urls.length - 1);
+    return CachedNetworkImage(
+      imageUrl: urls[index],
+      siteConfig: widget.siteConfig,
+      fit: BoxFit.cover,
+      errorBuilder: (context, error, stackTrace) {
+        if (index + 1 < urls.length) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _index < urls.length - 1) {
+              setState(() => _index += 1);
+            }
+          });
+        }
+        return const SizedBox.shrink();
+      },
+      loadingBuilder: (context, child, progress) {
+        if (progress == null) return child;
+        return const Center(
+          child: SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        );
+      },
     );
   }
 }

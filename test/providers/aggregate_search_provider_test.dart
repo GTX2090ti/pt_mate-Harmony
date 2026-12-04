@@ -112,6 +112,87 @@ void main() {
         expect(provider.searchResults.single.torrent.name, '新标题');
       },
     );
+
+    test('freeOnly 默认关闭，过滤后只留下载免费促销', () {
+      final provider = AggregateSearchProvider();
+      expect(provider.freeOnly, isFalse);
+      provider.setSearchResults([
+        _resultItem(siteId: 'site-a', torrentId: '1', discount: DiscountType.free),
+        _resultItem(
+          siteId: 'site-a',
+          torrentId: '2',
+          discount: DiscountType.percent50,
+        ),
+        _resultItem(siteId: 'site-b', torrentId: '3'),
+      ]);
+
+      provider.setFreeOnly(true);
+
+      expect(
+        provider.filteredResults.map((item) => item.torrent.id),
+        ['1'],
+      );
+    });
+
+    test('关闭 freeOnly 后恢复全部结果', () {
+      final provider = AggregateSearchProvider();
+      provider.setSearchResults([
+        _resultItem(siteId: 'site-a', torrentId: '1', discount: DiscountType.free),
+        _resultItem(
+          siteId: 'site-a',
+          torrentId: '2',
+          discount: DiscountType.percent50,
+        ),
+      ]);
+
+      provider.setFreeOnly(true);
+      expect(provider.filteredResults, hasLength(1));
+
+      provider.setFreeOnly(false);
+      expect(provider.filteredResults, hasLength(2));
+    });
+
+    test('freeOnly 状态未变化时不发通知', () {
+      final provider = AggregateSearchProvider();
+      var notificationCount = 0;
+      provider.addListener(() {
+        notificationCount++;
+      });
+
+      provider.setFreeOnly(false);
+
+      expect(notificationCount, 0);
+    });
+
+    test('freeOnly 与标签筛选叠加生效', () {
+      final provider = AggregateSearchProvider();
+      provider.setSearchResults([
+        _resultItem(
+          siteId: 'site-a',
+          torrentId: '1',
+          discount: DiscountType.free,
+          tags: [TagType.fourK],
+        ),
+        _resultItem(
+          siteId: 'site-a',
+          torrentId: '2',
+          discount: DiscountType.free,
+        ),
+        _resultItem(
+          siteId: 'site-a',
+          torrentId: '3',
+          tags: [TagType.fourK],
+        ),
+      ]);
+
+      provider.setFreeOnly(true);
+      provider.setIncludedTags({TagType.fourK});
+
+      expect(
+        provider.filteredResults.map((item) => item.torrent.id),
+        ['1'],
+      );
+    });
   });
 }
 
@@ -119,6 +200,8 @@ AggregateSearchResultItem _resultItem({
   required String siteId,
   required String torrentId,
   String name = '测试种子',
+  DiscountType discount = DiscountType.normal,
+  List<TagType> tags = const [],
 }) {
   return AggregateSearchResultItem(
     siteId: siteId,
@@ -127,6 +210,7 @@ AggregateSearchResultItem _resultItem({
       id: torrentId,
       name: name,
       smallDescr: '',
+      discount: discount,
       discountEndTime: null,
       downloadUrl: null,
       seeders: 0,
@@ -135,6 +219,7 @@ AggregateSearchResultItem _resultItem({
       createdDate: DateTime(2026),
       imageList: const [],
       cover: '',
+      tags: tags,
     ),
   );
 }

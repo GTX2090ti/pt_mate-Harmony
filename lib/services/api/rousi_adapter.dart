@@ -484,4 +484,10 @@ class RousiAdapter implements SiteAdapter {
   }) async {
     return null;
   }
+
+  @override
+  Future<String?> fetchTorrentCover(String id, {String? anidbId}) async {
+    // 列表接口本身提供 cover 字段，无需额外抓详情。
+    return null;
+  }
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../pages/download_tasks_page.dart';
+import '../pages/free_center_page.dart';
+import '../pages/site_data_panel_page.dart';
 import '../pages/server_settings_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/about_page.dart';
@@ -108,6 +110,66 @@ class AppDrawer extends StatelessWidget {
                     MaterialPageRoute(
                       builder: (_) => const DownloadTasksPage(),
                       settings: const RouteSettings(name: '/download_tasks'),
+                    ),
+                  );
+                }
+              }
+            },
+          ),
+          _DrawerItem(
+            icon: Icons.local_fire_department_outlined,
+            title: '免费中心',
+            isActive: currentRoute == '/free_center',
+            onTap: () {
+              if (!isFixedSidebar) {
+                Navigator.of(context).pop();
+              }
+              if (currentRoute != '/free_center') {
+                if (isFixedSidebar) {
+                  Navigator.of(context).pushReplacement(
+                    PageRouteBuilder(
+                      pageBuilder: (context, animation1, animation2) =>
+                          const FreeCenterPage(),
+                      settings: const RouteSettings(name: '/free_center'),
+                      transitionDuration: Duration.zero,
+                      reverseTransitionDuration: Duration.zero,
+                    ),
+                  );
+                } else {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const FreeCenterPage(),
+                      settings: const RouteSettings(name: '/free_center'),
+                    ),
+                  );
+                }
+              }
+            },
+          ),
+          _DrawerItem(
+            icon: Icons.query_stats_outlined,
+            title: '站点数据',
+            isActive: currentRoute == '/site_data',
+            onTap: () {
+              if (!isFixedSidebar) {
+                Navigator.of(context).pop();
+              }
+              if (currentRoute != '/site_data') {
+                if (isFixedSidebar) {
+                  Navigator.of(context).pushReplacement(
+                    PageRouteBuilder(
+                      pageBuilder: (context, animation1, animation2) =>
+                          const SiteDataPanelPage(),
+                      settings: const RouteSettings(name: '/site_data'),
+                      transitionDuration: Duration.zero,
+                      reverseTransitionDuration: Duration.zero,
+                    ),
+                  );
+                } else {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const SiteDataPanelPage(),
+                      settings: const RouteSettings(name: '/site_data'),
                     ),
                   );
                 }

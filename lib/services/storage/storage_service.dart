@@ -117,6 +117,13 @@ class StorageKeys {
   static const String lastSiteHealthRefreshCheck =
       'app.lastSiteHealthRefreshCheck';
 
+  // 站点数据历史快照（站点ID -> 快照点列表），供数据面板画趋势
+  static const String siteDataHistory = 'app.siteDataHistory';
+  static const String freeCenterCache = 'app.freeCenterCache';
+
+  // 列表封面解析缓存（站点ID:种子ID -> 封面URL）
+  static const String torrentCoverCache = 'app.torrentCoverCache';
+
   // 查询条件配置已移至站点配置中，不再需要全局键
 
   // 网络代理设置
@@ -397,6 +404,9 @@ class StorageService {
 
   bool _hasPendingConfigUpdates = false;
   Future<void> _healthStatusesWriteQueue = Future.value();
+  /// 非敏感明文 prefs 的写队列：同一键的并发 setString 会互相覆盖，
+  /// 导致「写后回读校验」拿到别的写入内容而误判为提交失败。
+  Future<void> _plainPrefsWriteQueue = Future.value();
 
   // 站点配置内存缓存
   List<SiteConfig>? _siteConfigsCache;
@@ -1880,6 +1890,27 @@ class StorageService {
     } catch (_) {
       throw StateError('site_config_load_failed');
     }
+  }
+
+  /// 写入非敏感的明文偏好项（站点数据历史、免费中心缓存等）。
+  ///
+  /// 与 [_requirePreferenceMutation] 的区别：
+  ///  - 串行执行，避免同一键的并发写互相覆盖导致回读校验失败；
+  ///  - 失败只抛普通异常，**不会**把安全存储标记为不可用，
+  ///    否则一次缓存/历史写失败就会让整个应用弹「暂时无法读取安全存储」。
+  Future<void> _writePlainPreferenceString(
+    String key,
+    String encoded,
+  ) {
+    final operation = _plainPrefsWriteQueue.then((_) async {
+      final prefs = await _prefs;
+      final committed = await prefs.setString(key, encoded);
+      if (!committed || prefs.getString(key) != encoded) {
+        throw StateError('preference commit failed: $key');
+      }
+    });
+    _plainPrefsWriteQueue = operation.then<void>((_) {}, onError: (_) {});
+    return operation;
   }
 
   Future<void> _requirePreferenceMutation({
@@ -5931,6 +5962,7 @@ class StorageService {
     _siteConfigOperationTail = Future<void>.value();
     _fallbackMetadataOperationTail = Future<void>.value();
     _healthStatusesWriteQueue = Future.value();
+    _plainPrefsWriteQueue = Future.value();
   }
 
   @visibleForTesting
@@ -6105,6 +6137,50 @@ class StorageService {
     } catch (_) {
       return null;
     }
+  }
+
+  // 站点数据历史快照：保存与读取（非敏感数据，明文 prefs）
+  Future<void> saveSiteDataHistory(Map<String, dynamic> history) async {
+    final encoded = jsonEncode(history);
+    await _writePlainPreferenceString(StorageKeys.siteDataHistory, encoded);
+  }
+
+  Future<Map<String, dynamic>> loadSiteDataHistory() async {
+    final prefs = await _prefs;
+    final str = prefs.getString(StorageKeys.siteDataHistory);
+    if (str == null || str.isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(str);
+      if (decoded is Map) {
+        return decoded.cast<String, dynamic>();
+      }
+    } catch (_) {
+      // ignore decode errors
+    }
+    return <String, dynamic>{};
+  }
+
+  // 免费中心促销缓存（非敏感数据，明文 prefs）。
+  Future<void> saveFreeCenterCache(String encoded) async {
+    await _writePlainPreferenceString(StorageKeys.freeCenterCache, encoded);
+  }
+
+  Future<String?> loadFreeCenterCache() async {
+    final prefs = await _prefs;
+    final str = prefs.getString(StorageKeys.freeCenterCache);
+    if (str == null || str.isEmpty) return null;
+    return str;
+  }
+
+  Future<void> saveTorrentCoverCache(String encoded) async {
+    await _writePlainPreferenceString(StorageKeys.torrentCoverCache, encoded);
+  }
+
+  Future<String?> loadTorrentCoverCache() async {
+    final prefs = await _prefs;
+    final str = prefs.getString(StorageKeys.torrentCoverCache);
+    if (str == null || str.isEmpty) return null;
+    return str;
   }
 
   Future<void> saveLastSiteHealthRefreshCheck(

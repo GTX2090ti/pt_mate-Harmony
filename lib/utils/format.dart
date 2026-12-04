@@ -66,6 +66,72 @@ class FormatUtil {
     return int.tryParse(str);
   }
 
+  static final RegExp _sizePattern = RegExp(
+    r'^([0-9]+(?:\.[0-9]+)?)([a-zA-Z]*)$',
+  );
+
+  /// 解析带单位的人读大小字符串为字节数
+  ///
+  /// 支持 "6.702 TB"、"315.36 GB"、"1,024 MB"、"1.2TiB"、"800 B" 等写法，
+  /// 单位按 1024 进制换算。无法解析时返回 null（不返回 0，便于调用方判断）。
+  static int? parseSizeToBytes(dynamic value) {
+    if (value == null) return null;
+    if (value is num) return value.toInt();
+
+    final str = value.toString().replaceAll(',', '').replaceAll(' ', '').trim();
+    if (str.isEmpty) return null;
+
+    final match = _sizePattern.firstMatch(str);
+    if (match == null) return null;
+
+    final amount = double.tryParse(match.group(1)!);
+    if (amount == null || amount < 0) return null;
+
+    final int factor;
+    switch (match.group(2)!.toLowerCase()) {
+      case '':
+      case 'b':
+      case 'byte':
+      case 'bytes':
+        factor = 1;
+        break;
+      case 'k':
+      case 'kb':
+      case 'kib':
+        factor = 1024;
+        break;
+      case 'm':
+      case 'mb':
+      case 'mib':
+        factor = 1024 * 1024;
+        break;
+      case 'g':
+      case 'gb':
+      case 'gib':
+        factor = 1024 * 1024 * 1024;
+        break;
+      case 't':
+      case 'tb':
+      case 'tib':
+        factor = 1024 * 1024 * 1024 * 1024;
+        break;
+      case 'p':
+      case 'pb':
+      case 'pib':
+        factor = 1024 * 1024 * 1024 * 1024 * 1024;
+        break;
+      case 'e':
+      case 'eb':
+      case 'eib':
+        factor = 1024 * 1024 * 1024 * 1024 * 1024 * 1024;
+        break;
+      default:
+        return null;
+    }
+
+    return (amount * factor).round();
+  }
+
   /// 处理 HTML 转义字符，支持命名实体、十进制和十六进制 Unicode 实体
   static String unescapeHtml(String? input) {
     if (input == null || input.isEmpty) return input ?? '';

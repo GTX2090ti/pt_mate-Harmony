@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 
 import '../../models/app_models.dart';
+import '../../models/anidb_info.dart';
+import '../../utils/format.dart';
 import 'site_adapter.dart';
 import 'api_exceptions.dart';
 import '../site_config_service.dart';
@@ -9,6 +11,7 @@ import 'base_web_adapter.dart';
 import 'package:dio/dio.dart';
 import 'package:beautiful_soup_dart/beautiful_soup.dart';
 import 'dart:convert';
+import 'dart:io';
 import '../logging/log_file_service.dart';
 import 'nexusphp_helper.dart';
 import 'external_subtitle_detector.dart';
@@ -140,7 +143,6 @@ class NexusPHPWebAdapter extends SiteAdapter
   Future<void> init(SiteConfig config) async {
     final swTotal = Stopwatch()..start();
     _siteConfig = config;
-
     // 加载优惠类型映射配置
     final swDiscount = Stopwatch()..start();
     await _loadDiscountMapping();
@@ -248,10 +250,12 @@ class NexusPHPWebAdapter extends SiteAdapter
           double.tryParse((userInfo['bonus'] ?? '0').replaceAll(',', '')) ??
           0.0;
 
-      // 对于bytes，由于web版本直接提供格式化字符串，这里设置为0
-      // 实际使用时应该使用uploadedBytesString和downloadedBytesString
-      int uploadedBytes = 0;
-      int downloadedBytes = 0;
+      // Web 版本只提供格式化字符串（如 "6.702 TB"），需要还原成字节数，
+      // 否则站点数据页/历史快照按 int 读取时会显示成 0。
+      final uploadStr = (userInfo['upload'] ?? '0 B').toString();
+      final downloadStr = (userInfo['download'] ?? '0 B').toString();
+      final uploadedBytes = FormatUtil.parseSizeToBytes(uploadStr) ?? 0;
+      final downloadedBytes = FormatUtil.parseSizeToBytes(downloadStr) ?? 0;
 
       // 更新站点配置中的临时 passKey 和 userId，便于后续下载链接生成等逻辑使用
       try {
@@ -272,8 +276,8 @@ class NexusPHPWebAdapter extends SiteAdapter
         shareRate: shareRate,
         uploadedBytes: uploadedBytes,
         downloadedBytes: downloadedBytes,
-        uploadedBytesString: userInfo['upload'] ?? '0 B',
-        downloadedBytesString: userInfo['download'] ?? '0 B',
+        uploadedBytesString: uploadStr,
+        downloadedBytesString: downloadStr,
         userId: userInfo['userId'],
         passKey: passKey,
         bonusPerHour: bonusPerHour,
@@ -941,15 +945,33 @@ class NexusPHPWebAdapter extends SiteAdapter
     if (_siteConfig.features.nativeDetail) {
       try {
         // 如果调用者已经传入了详情描述，则优先尝试使用
-        if (description != null && description.isNotEmpty) {
+        // 列表页偶尔直接带 HTML 简介；纯文本描述仍需打开详情页，
+        // 一方面取结构化简介，另一方面解析 AniDB 信息块。
+        if (description != null &&
+            description.isNotEmpty &&
+            description.contains('<')) {
           return TorrentDetail(
             descr: '',
             descrHtml: description,
             webviewUrl: resolvedDetailUrl,
+            infoRows: const [],
           );
         }
         final response = await _dio.get(resolvedDetailUrl);
         final soup = BeautifulSoup(response.data);
+        final aniDbInfo = _parseAniDbInfo(soup);
+        final infoRows = _parseInfoRows(soup);
+        if (_siteConfig.id.contains('u2share')) {
+          final htmlDump = response.data.toString();
+          LogFileService.instance
+              .logsDirectoryPath()
+              .then((dir) {
+                try {
+                  File('$dir/dbg-info-$id.html').writeAsStringSync(htmlDump);
+                } catch (_) {}
+              })
+              .catchError((_) {});
+        }
 
         // 尝试通过配置获取详情选择器和内容类型
         String extractedContent = '';
@@ -987,6 +1009,8 @@ class NexusPHPWebAdapter extends SiteAdapter
             return TorrentDetail(
               descr: extractedContent,
               webviewUrl: resolvedDetailUrl,
+              aniDbInfo: aniDbInfo,
+              infoRows: infoRows,
             );
           } else {
             // HTML 模式：处理相对URL
@@ -1003,13 +1027,37 @@ class NexusPHPWebAdapter extends SiteAdapter
               descr: '',
               descrHtml: extractedContent,
               webviewUrl: resolvedDetailUrl,
+              aniDbInfo: aniDbInfo,
+              infoRows: infoRows,
             );
           }
+        }
+
+        // 页面里没有可用简介，但列表页带了纯文本简介时，直接原生展示，
+        // 避免回退到 WebView 后因网络抖动显示空白页。
+        if (description != null && description.trim().isNotEmpty) {
+          return TorrentDetail(
+            descr: description.trim(),
+            webviewUrl: resolvedDetailUrl,
+            aniDbInfo: aniDbInfo,
+            infoRows: infoRows,
+          );
         }
 
         // 如果提取失败，fallback 到 WebView
         if (kDebugMode) {
           _logger.w('NativeDetail: 未能提取到描述内容，回退到 WebView 模式');
+        }
+        if (_siteConfig.id.contains('u2share')) {
+          final htmlDump = response.data.toString();
+          LogFileService.instance
+              .logsDirectoryPath()
+              .then((dir) {
+                try {
+                  File('$dir/dbg-detail2-$id.html').writeAsStringSync(htmlDump);
+                } catch (_) {}
+              })
+              .catchError((_) {});
         }
       } catch (e) {
         // 提取失败，fallback 到 WebView
@@ -1049,6 +1097,444 @@ class NexusPHPWebAdapter extends SiteAdapter
       return ExternalSubtitleDetector.detectHtml(html);
     } catch (_) {
       // 字幕状态属于附加信息，探测失败不影响列表正常展示。
+      return null;
+    }
+  }
+
+  @override
+  Future<String?> fetchTorrentCover(String id, {String? anidbId}) async {
+    final detailCover = await _resolveDetailCover(id);
+    if (detailCover != null) return detailCover;
+    // 详情简介里没有图片时，用列表行携带的 AniDB 动画 ID 兜底。
+    return _resolveAniDbCover(anidbId);
+  }
+
+  static String _cleanCellText(String raw) => raw
+      .replaceAll(RegExp(r'[ 	]+'), ' ')
+      .replaceAll(RegExp(r'\s*\n\s*'), ' ')
+      .trim();
+
+  /// 解析详情页「种子信息」表格（NexusPHP 通用）。
+  ///
+  /// 标准 NexusPHP 详情页是一张两列表格：`td.rowhead` 为标签
+  /// （下载 / 基本信息 / 流量优惠 / 种子信息 / 热度表 / 同伴…），
+  /// 同行其余 `td` 为值。这里按 DOM 顺序收集，供详情页信息面板展示。
+  List<TorrentInfoRow> _parseInfoRows(dynamic soup) {
+    // 这些行属于互动/评论，不是种子属性，不放进信息面板。
+    const noisyLabels = {
+      '下载',
+      '评论',
+      '感谢者',
+      '其它版本',
+      '邀请',
+      '友情链接',
+      '自主声明优惠',
+      '操作',
+      '私人种子文件',
+      '常用工具',
+      '字幕',
+      // AniDB 信息块里的行由专门的卡片展示，不重复收录。
+      '描述',
+      'AniDB 信息',
+      '简介',
+      '行为',
+      '商品链接',
+    };
+    final rows = <TorrentInfoRow>[];
+    final seen = <String>{};
+    try {
+      for (final tr in soup.findAll('tr')) {
+        final tds = tr.findAll('td');
+        if (tds.length < 2) continue;
+        dynamic head;
+        final valueCells = <dynamic>[];
+        for (final td in tds) {
+          final cls = (td.attributes['class'] ?? '').toString();
+          if (head == null && cls.contains('rowhead')) {
+            head = td;
+            continue;
+          }
+          if (head != null) valueCells.add(td);
+        }
+        if (head == null || valueCells.isEmpty) continue;
+        final label = _cleanCellText(head.text.toString())
+            .replaceAll(RegExp(r'\[[^\]]*\]'), ' ')
+            .replaceAll(RegExp(r'^[\s:：]+'), '')
+            .replaceAll(RegExp(r'[\s:：]+$'), '');
+        if (label.isEmpty || label.length > 12) continue;
+        if (noisyLabels.contains(label) || label.startsWith('感谢者')) {
+          continue;
+        }
+        if (!seen.add(label)) continue;
+        final rawSegments = <String>[];
+        for (final td in valueCells) {
+          final text = _cleanCellText(td.text.toString());
+          if (text.isNotEmpty && !rawSegments.contains(text)) {
+            rawSegments.add(text);
+          }
+        }
+        // findAll 会连带取到嵌套表格里的单元格，外层单元格文本又是
+        // 内层文本的拼接，这里去掉被其他单元格完整包含的片段。
+        final segments = <String>[];
+        for (var i = 0; i < rawSegments.length; i++) {
+          final text = rawSegments[i];
+          var covered = false;
+          for (var j = 0; j < rawSegments.length; j++) {
+            if (i != j && rawSegments[j].contains(text)) {
+              covered = true;
+              break;
+            }
+          }
+          if (!covered) segments.add(text);
+        }
+        final value = segments
+            .join('  ')
+            .replaceAll(
+              RegExp(r'\[查看列表\]|\[查看结构\]|\[隐藏列表\]|\[全部展开\]|\[全部关闭\]'),
+              ' ',
+            )
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+        if (value.isEmpty) continue;
+        rows.add(TorrentInfoRow(label: label, value: value));
+        if (rows.length >= 30) break;
+      }
+    } catch (_) {
+      return const [];
+    }
+    return rows;
+  }
+
+  /// 解析详情页内嵌的 AniDB 信息块（U2 等站点）。
+  ///
+  /// 页面结构大致为：
+  /// - `div#posteranidb`：评分星图 + 海报图；
+  /// - `div#kanidb`：若干分区（信息 / 主役声优 / 主要职员），
+  ///   每行是「标签: 值」或「声优 .... 角色」。
+  AniDbInfo? _parseAniDbInfo(dynamic soup) {
+    try {
+      final dynamic kanidb = soup.find('div', id: 'kanidb');
+      final dynamic posterDiv = soup.find('div', id: 'posteranidb');
+      if (kanidb == null && posterDiv == null) return null;
+
+      String? posterUrl;
+      if (posterDiv != null) {
+        for (final img in posterDiv.findAll('img')) {
+          final src = (img.attributes['src'] ?? '').toString().trim();
+          if (src.isEmpty ||
+              src.contains('anidb_pic') ||
+              src.contains('trans.gif')) {
+            continue;
+          }
+          final resolved = WebAdapterCore.resolveHttpUrl(
+            src,
+            _siteConfig.baseUrl,
+          );
+          if (resolved != null) {
+            posterUrl = resolved;
+            break;
+          }
+        }
+      }
+
+      String? animeId;
+      String? pageUrl;
+      final idRegExp = RegExp(r'anidb\.net/(?:anime/)?a(\d+)');
+      for (final a in soup.findAll('a')) {
+        final href = (a.attributes['href'] ?? '').toString();
+        final match = idRegExp.firstMatch(href);
+        if (match == null) continue;
+        animeId ??= match.group(1);
+        pageUrl ??= href.startsWith('http')
+            ? href
+            : 'https://anidb.net/a${match.group(1)}';
+      }
+
+      final sections = kanidb == null
+          ? <AniDbSection>[]
+          : _parseAniDbSections(kanidb.innerHtml.toString());
+      if (sections.isEmpty && posterUrl == null) return null;
+      return AniDbInfo(
+        animeId: animeId,
+        pageUrl: pageUrl,
+        posterUrl: posterUrl,
+        sections: sections,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  List<AniDbSection> _parseAniDbSections(String html) {
+    final sections = <AniDbSection>[];
+    var title = '';
+    var fields = <AniDbField>[];
+    var credits = <AniDbCredit>[];
+
+    void flush() {
+      if (title.isNotEmpty && (fields.isNotEmpty || credits.isNotEmpty)) {
+        sections.add(
+          AniDbSection(
+            title: title,
+            fields: List<AniDbField>.of(fields),
+            credits: List<AniDbCredit>.of(credits),
+          ),
+        );
+      }
+      fields = <AniDbField>[];
+      credits = <AniDbCredit>[];
+    }
+
+    final sizeTitleRegExp = RegExp(r'size="3"', caseSensitive: false);
+    final fieldRegExp = RegExp(
+      r'^<strong><font[^>]*>\s*(.+?)\s*[:：]\s*</font></strong>(.*)$',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    // 两种声优/职员行：
+    // - 带链接：`... </font></a> 人名 .... <font>角色</font>`
+    // - U2 原始块：`<font>.</font> 人名 ....<strong><font>...... 角色</font></strong>`
+    final creditRegExp = RegExp(
+      r'</font>\s*([^<]+?)\s*</a>.*?<font[^>]*>\s*\.*\s*([^<]*?)\s*</font>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    final plainCreditRegExp = RegExp(
+      r'^<font[^>]*>\s*\.*\s*</font>\s*([^<]+?)\s*\.{2,}\s*<strong>\s*<font[^>]*>\s*\.*\s*([^<]*?)\s*</font>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+
+    final chunks = html.split(RegExp(r'<br\s*/?>', caseSensitive: false));
+    for (final chunk in chunks) {
+      final line = chunk.trim();
+      if (line.isEmpty) continue;
+
+      if (sizeTitleRegExp.hasMatch(line)) {
+        flush();
+        title = _stripTags(line).replaceAll(RegExp(r'[:：]$'), '').trim();
+        continue;
+      }
+
+      final fieldMatch = fieldRegExp.firstMatch(line);
+      if (fieldMatch != null) {
+        final label = _stripTags(fieldMatch.group(1)!);
+        final valueHtml = fieldMatch.group(2)!;
+        fields.add(
+          AniDbField(
+            label: label,
+            value: _stripTags(valueHtml),
+            links: _extractAniDbLinks(valueHtml),
+          ),
+        );
+        continue;
+      }
+
+      final creditMatch = line.contains('</a>')
+          ? creditRegExp.firstMatch(line)
+          : null;
+      final effectiveCreditMatch =
+          creditMatch ?? plainCreditRegExp.firstMatch(line);
+      if (effectiveCreditMatch != null) {
+        final name = _stripTags(effectiveCreditMatch.group(1)!);
+        final role = _stripTags(effectiveCreditMatch.group(2)!);
+        if (name.isNotEmpty) {
+          credits.add(AniDbCredit(name: name, role: role));
+          continue;
+        }
+      }
+    }
+    flush();
+    return sections;
+  }
+
+  List<AniDbLink> _extractAniDbLinks(String html) {
+    final links = <AniDbLink>[];
+    final linkRegExp = RegExp(
+      r'<a[^>]*href="([^"]*)"[^>]*>(.*?)</a>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    for (final match in linkRegExp.allMatches(html)) {
+      final text = _stripTags(match.group(2)!);
+      if (text.isEmpty) continue;
+      links.add(AniDbLink(text: text, url: match.group(1)));
+    }
+    return links;
+  }
+
+  String _stripTags(String html) {
+    return html
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  /// 取详情页简介里的第一张图作为封面。
+  Future<String?> _resolveDetailCover(String id) async {
+    final baseUrl = _siteConfig.baseUrl.endsWith('/')
+        ? _siteConfig.baseUrl.substring(0, _siteConfig.baseUrl.length - 1)
+        : _siteConfig.baseUrl;
+    final url = '$baseUrl/details.php?id=$id&hit=1';
+    try {
+      final response = await _dio.get<dynamic>(url);
+      final data = response.data;
+      if (data == null) return null;
+      final soup = BeautifulSoup(data is String ? data : data.toString());
+
+      // 优先取详情简介容器内的第一张图
+      dynamic container;
+      try {
+        final detailConfig = await _getFinderConfig('detail');
+        final rowsConfig = detailConfig['rows'] as Map<String, dynamic>?;
+        final selector = rowsConfig?['selector'] as String?;
+        if (selector != null && selector.isNotEmpty) {
+          container = findFirstElementBySelector(soup, selector);
+        }
+      } catch (_) {}
+      container ??=
+          soup.find('div', id: 'kdescr') ?? soup.find('td', id: 'kdescr');
+
+      dynamic image;
+      if (container != null) {
+        final images = container.findAll('img');
+        for (final img in images) {
+          final src = (img.attributes['src'] ?? '').toString().trim();
+          if (src.isEmpty) continue;
+          if (src.contains('trans.gif') || src.contains('pic/smilies')) {
+            continue;
+          }
+          image = img;
+          break;
+        }
+      }
+      if (image != null) {
+        final raw = (image.attributes['src'] ?? '').toString().trim();
+        final resolved = WebAdapterCore.resolveHttpUrl(
+          raw,
+          _siteConfig.baseUrl,
+        );
+        if (resolved != null) {
+          // 只接受图片类链接，避免误取站内跳转
+          final lower = resolved.toLowerCase();
+          if (RegExp(r'\.(jpe?g|png|webp|gif|bmp)(\?|$)').hasMatch(lower) ||
+              lower.contains('/pic/')) {
+            // 简介里的外链图可能早已失效（如旧 Google 相册链接），
+            // 探测通过才采用，否则继续尝试 AniDB 信息块海报。
+            if (await _probeImage(resolved)) return resolved;
+          }
+        }
+      }
+
+      // 简介里没有图片时，取详情页「AniDB 信息」块中的动画封面
+      return _extractAniDbBlockImage(soup);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// U2 等站点会在详情页嵌入 AniDB 信息块，其中带一张动画封面图
+  /// （位于指向 anidb.net/a{id} 的链接附近）。
+  Future<String?> _extractAniDbBlockImage(dynamic soup) async {
+    try {
+      // U2 的 AniDB 信息块：<div id="posteranidb"> 里交替排列
+      // 评分星图（pic/anidb_pic/*.gif）和真实海报（anidb/images/<id>.jpg），
+      // 只接受海报，跳过评分小图。
+      dynamic container = soup.find('div', id: 'posteranidb');
+      if (container != null) {
+        final poster = await _firstPosterIn(container);
+        if (poster != null) return poster;
+      }
+
+      final anchors = soup.findAll('a');
+      dynamic link;
+      for (final a in anchors) {
+        final href = (a.attributes['href'] ?? '').toString();
+        if (href.contains('anidb.net/a')) {
+          link = a;
+          break;
+        }
+      }
+      if (link == null) return null;
+
+      dynamic node = link;
+      for (var depth = 0; depth < 4 && node != null; depth++) {
+        node = node.parent;
+        if (node == null) break;
+        final poster = await _firstPosterIn(node);
+        if (poster != null) return poster;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 在节点内找到第一张可用海报图（排除评分/图标/表情）。
+  Future<String?> _firstPosterIn(dynamic node) async {
+    final images = node.findAll('img');
+    for (final img in images) {
+      final src = (img.attributes['src'] ?? '').toString().trim();
+      if (src.isEmpty) continue;
+      if (src.contains('trans.gif') ||
+          src.contains('pic/smilies') ||
+          src.contains('anidb_pic')) {
+        continue;
+      }
+      final resolved = WebAdapterCore.resolveHttpUrl(src, _siteConfig.baseUrl);
+      if (resolved == null) continue;
+      final lower = resolved.toLowerCase();
+      if (RegExp(r'\.(jpe?g|png|webp|gif|bmp)(\?|$)').hasMatch(lower) ||
+          lower.contains('/pic/')) {
+        if (await _probeImage(resolved)) return resolved;
+      }
+    }
+    return null;
+  }
+
+  /// 轻量探测图片地址是否可取：HEAD 2xx 且 Content-Type 为图片。
+  Future<bool> _probeImage(String url) async {
+    try {
+      final response = await _dio.head<dynamic>(
+        url,
+        options: Options(
+          validateStatus: (_) => true,
+          sendTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 8),
+        ),
+      );
+      final status = response.statusCode ?? 0;
+      if (status < 200 || status >= 300) return false;
+      final type = (response.headers.value('content-type') ?? '').toLowerCase();
+      return type.startsWith('image/');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// AniDB 图片 CDN：`images/main/<animeId>.jpg` 命中率约 3/4，
+  /// 未命中返回 404、被 Cloudflare 拦截返回 403，都需要探测后再用。
+  Future<String?> _resolveAniDbCover(String? anidbId) async {
+    if (anidbId == null || anidbId.isEmpty) return null;
+    final url = 'https://cdn.anidb.net/images/main/$anidbId.jpg';
+    try {
+      final response = await _dio.head<dynamic>(
+        url,
+        options: Options(
+          validateStatus: (_) => true,
+          sendTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 8),
+        ),
+      );
+      if (response.statusCode == 200) return url;
+      return null;
+    } catch (_) {
       return null;
     }
   }

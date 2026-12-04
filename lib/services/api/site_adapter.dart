@@ -69,6 +69,13 @@ abstract class SiteAdapter {
   }) async {
     return null;
   }
+
+  /// 解析种子封面图地址。
+  /// 某些站点（如 U2）列表页不提供封面，需要逐条抓详情页取首图。
+  /// 默认不支持，由具备该能力的适配器覆写。
+  Future<String?> fetchTorrentCover(String id, {String? anidbId}) async {
+    return null;
+  }
 }
 
 /// 站点适配器工厂

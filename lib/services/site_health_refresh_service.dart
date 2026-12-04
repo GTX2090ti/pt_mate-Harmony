@@ -5,6 +5,7 @@ import 'package:logger/logger.dart';
 
 import '../models/app_models.dart';
 import 'api/api_service.dart';
+import 'site_data_history_service.dart';
 import 'storage/storage_service.dart';
 
 class SiteHealthRefreshService {
@@ -167,6 +168,8 @@ class SiteHealthRefreshService {
       expectedSecureStorageEpoch: epoch,
     );
 
+    _recordSnapshotsQuietly(statuses);
+
     if (persistLastRefreshTime) {
       storage.requireSecureStorageOperationEpoch(epoch);
       await storage.saveLastSiteHealthRefreshCheck(
@@ -229,7 +232,26 @@ class SiteHealthRefreshService {
     await storage.mergeHealthStatuses({
       site.id: status.toJson(),
     }, expectedSecureStorageEpoch: epoch);
+    _recordSnapshotsQuietly({site.id: status});
     return status;
+  }
+
+  /// 把拉到的用户资料记入站点数据历史，失败不影响健康检查。
+  void _recordSnapshotsQuietly(Map<String, HealthStatus> statuses) {
+    final profiles = <String, MemberProfile>{};
+    for (final entry in statuses.entries) {
+      final profile = entry.value.profile;
+      if (profile == null) continue;
+      profiles[entry.key] = profile;
+    }
+    if (profiles.isEmpty) return;
+    SiteDataHistoryService.instance.recordSnapshots(profiles).catchError((
+      Object e,
+    ) {
+      if (kDebugMode) {
+        _logger.w('记录站点数据快照失败: $e');
+      }
+    });
   }
 
   Future<HealthStatus> checkSingleSite(

@@ -270,8 +270,20 @@ class NexusPHPAdapter with NexusPHPHelper implements SiteAdapter {
   TorrentItem _parseTorrentItem(Map<String, dynamic> item) {
     // 解析促销信息
     String discountText = 'Normal';
+    String? discountUntil;
+    final promotionNow = item['promotion_now'] as Map<String, dynamic>?;
     final promotionInfo = item['promotion_info'] as Map<String, dynamic>?;
-    if (promotionInfo != null) {
+    if (promotionNow != null && promotionNow['type'] != null) {
+      // promotion_now 为当前生效的促销，类型与截止时间都更可靠
+      final typeText = promotionNow['type'].toString();
+      if (typeText.toLowerCase().contains('2x') &&
+          typeText.toLowerCase().contains('free')) {
+        discountText = 'Free*2';
+      } else {
+        discountText = typeText;
+      }
+      discountUntil = promotionNow['until']?.toString();
+    } else if (promotionInfo != null) {
       final originalText = promotionInfo['text'] as String? ?? 'Normal';
       // 映射促销信息以兼容现有的显示逻辑
       if (originalText.toLowerCase().contains('2x') &&
@@ -280,6 +292,7 @@ class NexusPHPAdapter with NexusPHPHelper implements SiteAdapter {
       } else {
         discountText = originalText;
       }
+      discountUntil = promotionInfo['until']?.toString();
     }
 
     // 解析下载状态
@@ -325,7 +338,12 @@ class NexusPHPAdapter with NexusPHPHelper implements SiteAdapter {
       name: name,
       smallDescr: smallDescr,
       discount: parseDiscountType(discountText),
-      discountEndTime: null, // 暂时没有
+      discountEndTime: (discountUntil == null || discountUntil.isEmpty)
+          ? null
+          : Formatters.parseDateTimeCustom(
+              discountUntil,
+              fieldName: 'discountEndTime',
+            ),
       downloadUrl: item['download_url'] as String?,
       seeders: item['seeders'] as int,
       leechers: item['leechers'] as int,
@@ -588,6 +606,12 @@ class NexusPHPAdapter with NexusPHPHelper implements SiteAdapter {
     String? detailUrl,
   }) async {
     // 该接口只返回简介等字段，没有用户上传字幕的信息。
+    return null;
+  }
+
+  @override
+  Future<String?> fetchTorrentCover(String id, {String? anidbId}) async {
+    // 列表接口本身提供 cover 字段，无需额外抓详情。
     return null;
   }
 }

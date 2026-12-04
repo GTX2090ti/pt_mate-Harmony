@@ -6,6 +6,7 @@ import 'package:logger/logger.dart';
 
 import '../services/site_config_service.dart';
 import '../utils/format.dart';
+import 'anidb_info.dart';
 
 final Logger _logger = Logger();
 
@@ -73,12 +74,19 @@ class MemberProfile {
       return FormatUtil.parseInt(v) ?? 0;
     }
 
+    // 兼容早前把 bytes 硬编码成 0 的缓存：bytes 缺失/为 0 时按人读字符串还原
+    int parseBytes(dynamic rawValue, String humanReadable) {
+      final parsed = parseInt(rawValue);
+      if (parsed > 0) return parsed;
+      return FormatUtil.parseSizeToBytes(humanReadable) ?? parsed;
+    }
+
     return MemberProfile(
       username: username,
       bonus: parseDouble(bonusVal),
       shareRate: parseDouble(shareVal),
-      uploadedBytes: parseInt(uploadedVal),
-      downloadedBytes: parseInt(downloadedVal),
+      uploadedBytes: parseBytes(uploadedVal, uploadedStr.toString()),
+      downloadedBytes: parseBytes(downloadedVal, downloadedStr.toString()),
       uploadedBytesString: uploadedStr.toString(),
       downloadedBytesString: downloadedStr.toString(),
       userId: json['userId']?.toString(),
@@ -122,12 +130,28 @@ class MemberProfile {
 }
 
 // 种子详情
+/// 种子详情页「种子信息」表格的一行（如：发布时间、文件数、热度等）。
+class TorrentInfoRow {
+  final String label;
+  final String value;
+
+  const TorrentInfoRow({required this.label, required this.value});
+}
+
 class TorrentDetail {
   final String descr;
   final String? descrHtml; // 可选的HTML描述，用于原生HTML渲染
   final String? webviewUrl; // 可选的webview URL，用于嵌入式显示
+  final AniDbInfo? aniDbInfo; // 可选的 AniDB 动画信息（U2 等站点详情页内嵌）
+  final List<TorrentInfoRow> infoRows; // 详情页「种子信息」表格
 
-  TorrentDetail({required this.descr, this.descrHtml, this.webviewUrl});
+  TorrentDetail({
+    required this.descr,
+    this.descrHtml,
+    this.webviewUrl,
+    this.aniDbInfo,
+    this.infoRows = const [],
+  });
 }
 
 // 下载状态枚举
@@ -162,6 +186,7 @@ class TorrentItem {
   final DateTime createdDate; // 种子创建时间
   final String? doubanRating; // 豆瓣评分
   final String? imdbRating; // IMDB评分
+  final String? anidbId; // AniDB 动画 ID（U2 等站点列表行带 anidb 链接，用于兜底封面）
   final bool isTop; // 是否置顶（M-Team：toppingLevel>0）
   final List<TagType> tags; // 种子标签
   final int comments; // 评论数量
@@ -188,6 +213,7 @@ class TorrentItem {
     this.collection = false,
     this.doubanRating = 'N/A',
     this.imdbRating = 'N/A',
+    this.anidbId,
     this.isTop = false,
     this.tags = const [],
     this.comments = 0,
@@ -211,6 +237,7 @@ class TorrentItem {
     DownloadStatus? downloadStatus,
     bool? collection,
     DateTime? createdDate,
+    String? anidbId,
     bool? isTop,
     List<TagType>? tags,
     int? comments,
@@ -233,6 +260,7 @@ class TorrentItem {
       downloadStatus: downloadStatus ?? this.downloadStatus,
       collection: collection ?? this.collection,
       createdDate: createdDate ?? this.createdDate,
+      anidbId: anidbId ?? this.anidbId,
       isTop: isTop ?? this.isTop,
       tags: tags ?? this.tags,
       comments: comments ?? this.comments,
@@ -312,6 +340,19 @@ enum DiscountType {
         return '80%';
       case DiscountType.percent90:
         return '90%';
+    }
+  }
+
+  // 是否属于「下载免费」类促销：下载量不计或全免。
+  // FREE / 2xFREE / ZERO 不计下载量；折扣类（百分比、2x50%）只打折，不计入免费。
+  bool get isDownloadFree {
+    switch (this) {
+      case DiscountType.free:
+      case DiscountType.twoXFree:
+      case DiscountType.zero:
+        return true;
+      default:
+        return false;
     }
   }
 
