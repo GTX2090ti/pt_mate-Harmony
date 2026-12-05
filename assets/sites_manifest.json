@@ -10,6 +10,7 @@
     "dubhe.json",
     "frds.json",
     "freefarm.json",
+    "hdarea.json",
     "hddolby.json",
     "hdfans.json",
     "hdkyl.json",
@@ -38,8 +39,8 @@
     "ttg.json",
     "u2share.json",
     "ubits.json",
+    "xingtan.json",
     "xingyunge.json",
-    "zmpt.json",
-    "xingtan.json"
+    "zmpt.json"
   ]
 }

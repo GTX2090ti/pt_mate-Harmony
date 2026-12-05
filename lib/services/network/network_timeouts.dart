@@ -27,4 +27,7 @@ class NetworkTimeouts {
 
   /// 图片加载的响应超时。
   static const Duration imageReceive = Duration(seconds: 30);
+
+  /// 应用更新安装包（OTA/APK）下载的响应超时：大文件，需要比站点长。
+  static const Duration updateDownloadReceive = Duration(seconds: 60);
 }

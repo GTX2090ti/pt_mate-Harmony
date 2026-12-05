@@ -302,14 +302,13 @@ class BackupService {
             (await getDownloadsDirectory())?.path ??
             Platform.environment['HOME'] ??
             Directory.current.path;
-        result = await FilePicker.platform.saveFile(
+        final savedUri = await FilePicker.saveFile(
           dialogTitle: '导出备份文件',
           fileName: prepared.fileName,
           initialDirectory: initialDirectory,
-          type: FileType.custom,
-          allowedExtensions: ['json'],
           bytes: Uint8List.fromList(utf8.encode(prepared.content)),
         );
+        result = savedUri?.toFilePath();
 
         if (result != null) {
           _storageService.requireSecureStorageOperationEpoch(
@@ -323,13 +322,12 @@ class BackupService {
         // [移植适配-OHOS] release 下 debugPrint 不输出，改用 print 保证 hilog 可见
         // ignore: avoid_print
         print('📤 备份导出: 调用 FilePicker.saveFile (fileName=${prepared.fileName})');
-        result = await FilePicker.platform.saveFile(
+        final savedUri = await FilePicker.saveFile(
           dialogTitle: '导出备份文件',
           fileName: prepared.fileName,
-          type: FileType.custom,
-          allowedExtensions: ['json'],
-          bytes: utf8.encode(prepared.content),
+          bytes: Uint8List.fromList(utf8.encode(prepared.content)),
         );
+        result = savedUri?.toFilePath();
         debugPrint('📤 备份导出: FilePicker.saveFile 返回=$result');
       }
 
@@ -367,13 +365,12 @@ class BackupService {
       // action. This rejects incomplete or structurally invalid snapshots.
       BackupData.fromJson(jsonDecode(content) as Map<String, dynamic>);
       onProgress?.call('请选择本地备份保存位置...');
-      final path = await FilePicker.platform.saveFile(
+      final savedUri = await FilePicker.saveFile(
         dialogTitle: '迁移前导出安全备份',
         fileName: fileName,
-        type: FileType.custom,
-        allowedExtensions: ['json'],
-        bytes: utf8.encode(content),
+        bytes: Uint8List.fromList(utf8.encode(content)),
       );
+      final path = savedUri?.toFilePath();
       if (path == null) return null;
       return LegacyMigrationBackupExport(path: path, backup: backup);
     } on SecureStorageUnavailableException {
@@ -386,14 +383,15 @@ class BackupService {
   // 从文件导入备份
   Future<BackupData?> importBackup() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final picked = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['json'],
         dialogTitle: '选择备份文件',
       );
+      final pickedPath = picked.isEmpty ? null : picked.first.path;
 
-      if (result != null && result.files.single.path != null) {
-        final file = File(result.files.single.path!);
+      if (pickedPath != null) {
+        final file = File(pickedPath);
         final content = await file.readAsString();
         var json = jsonDecode(content) as Map<String, dynamic>;
 
@@ -713,14 +711,13 @@ class BackupService {
               (await getDownloadsDirectory())?.path ??
               Platform.environment['HOME'] ??
               Directory.current.path;
-          final result = await FilePicker.platform.saveFile(
+          final savedUri = await FilePicker.saveFile(
             dialogTitle: '导出备份文件',
             fileName: prepared.fileName,
             initialDirectory: initialDirectory,
-            type: FileType.custom,
-            allowedExtensions: ['json'],
             bytes: Uint8List.fromList(utf8.encode(prepared.content)),
           );
+          final result = savedUri?.toFilePath();
 
           if (result != null) {
             _storageService.requireSecureStorageOperationEpoch(
@@ -733,13 +730,12 @@ class BackupService {
         }
 
         onProgress?.call('正在导出备份...');
-        return await FilePicker.platform.saveFile(
+        final savedUri = await FilePicker.saveFile(
           dialogTitle: '导出备份文件',
           fileName: prepared.fileName,
-          type: FileType.custom,
-          allowedExtensions: ['json'],
-          bytes: utf8.encode(prepared.content),
+          bytes: Uint8List.fromList(utf8.encode(prepared.content)),
         );
+        return savedUri?.toFilePath();
       }
     } on SecureStorageUnavailableException catch (e) {
       debugPrint('⛔ WebDAV 导出失败(secure storage): $e');

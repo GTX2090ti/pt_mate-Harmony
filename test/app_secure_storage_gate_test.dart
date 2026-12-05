@@ -85,6 +85,101 @@ void main() {
     expect(find.byType(ServerSettingsPage), findsOneWidget);
   });
 
+  testWidgets('Android plaintext initialization opens the app with notice', (
+    tester,
+  ) async {
+    const profileChannel = MethodChannel('pt_mate/secure_storage_profile');
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(profileChannel, null),
+    );
+    storage.resetForTest();
+    storage.overrideSecureStorageTransactionsForTest(false);
+    storage.overridePlatformForTest(TargetPlatform.android);
+    storage.overrideAndroidSecureStorageProfileForTest(null);
+    final plaintextValues = <String, String>{};
+    var probeCount = 0;
+    var securePluginCalls = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorageChannel, (_) async {
+          securePluginCalls++;
+          return null;
+        });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(profileChannel, (call) async {
+          final args = call.arguments as Map<dynamic, dynamic>?;
+          switch (call.method) {
+            case 'getLegacyAndroidMigrationState':
+              return <String, Object?>{'status': 'none', 'failureCode': null};
+            case 'probeAndroidSecureStorage':
+              probeCount++;
+              return <String, Object?>{
+                'status': probeCount == 1 ? 'fresh' : 'ready',
+                'profile': probeCount == 1 ? 'fresh' : 'plaintext',
+                'keyCipher': null,
+                'storageCipher': null,
+                'hasEncryptedEntries': false,
+                'hasWrappedKeys': false,
+                'failureCode': null,
+              };
+            case 'probeModernSecureStorageCapability':
+              return <String, Object?>{
+                'status': 'unavailable',
+                'failureCode': 'capability_probe_failed',
+                'failureStep': 'oaepDecrypt',
+                'failureType': 'BadPaddingException',
+                'elapsedMs': 116,
+              };
+            case 'enableAndroidPlaintextFallback':
+              return <String, Object?>{
+                'status': 'ready',
+                'profile': 'plaintext',
+                'keyCipher': null,
+                'storageCipher': null,
+                'hasEncryptedEntries': false,
+                'hasWrappedKeys': false,
+                'failureCode': null,
+              };
+            case 'readAndroidPlaintextSensitive':
+              return plaintextValues[args?['key']];
+            case 'commitAndroidPlaintextSensitive':
+              for (final entry in (args?['mutations'] as Map).entries) {
+                if (entry.value == null) {
+                  plaintextValues.remove(entry.key);
+                } else {
+                  plaintextValues[entry.key as String] = entry.value as String;
+                }
+              }
+              return <String, Object?>{'status': 'ready', 'failureCode': null};
+            case 'flushAndroidSecureStorage':
+              return <String, Object?>{'status': 'ready', 'failureCode': null};
+            default:
+              fail('unexpected native call: ${call.method}');
+          }
+        });
+
+    await storage.initializeSecureStorage(
+      trigger: SecureStorageTrigger.startup,
+    );
+    await storage.saveDeviceId('plaintext-device-id');
+    expect(await storage.loadDeviceId(), 'plaintext-device-id');
+    expect(plaintextValues[StorageKeys.deviceId], 'plaintext-device-id');
+    expect(storage.secureStorageState, SecureStorageState.ready);
+    expect(storage.isAndroidPlaintextFallback, isTrue);
+    expect(securePluginCalls, 0);
+
+    await tester.pumpWidget(const MTeamApp());
+    await _pumpUntilFound(tester, find.byType(ServerSettingsPage));
+
+    expect(find.text('暂时无法读取安全存储'), findsNothing);
+    expect(find.text('进入备份恢复'), findsNothing);
+    expect(
+      find.text('此 Android 设备未通过 OAEP+GCM 能力检查。凭据正使用明文本地存储；请勿导出或共享应用数据。'),
+      findsOneWidget,
+    );
+    expect(find.byType(ServerSettingsPage), findsOneWidget);
+  });
+
   testWidgets('resume failure blocks the currently visible nested route', (
     tester,
   ) async {
@@ -129,6 +224,8 @@ void main() {
     // Automatic restore and Cookie Cloud have been drained above. Startup
     // cleanup is generation-guarded and is covered independently by the
     // storage-service concurrency tests.
+    final auditLines = <String>[];
+    storage.overrideSecureStorageAuditObserverForTest(auditLines.add);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(secureStorageChannel, (call) async {
           if (call.method == 'read') {
@@ -140,6 +237,9 @@ void main() {
     await tester.pump();
 
     expect(find.text('暂时无法读取安全存储'), findsOneWidget);
+    expect(auditLines, hasLength(1));
+    expect(auditLines.single, contains('trigger=resume'));
+    expect(auditLines.single, contains('lifecycle='));
     expect(underlyingFocus.hasFocus, isFalse);
     final accessibleLabels = tester.semantics
         .simulatedAccessibilityTraversal()
@@ -151,6 +251,8 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(underlyingTapCount, 0);
+    await tester.runAsync(appState.retrySecureStorageForTest);
+    expect(auditLines.last, contains('trigger=retry'));
   });
 
   testWidgets(

@@ -1,0 +1,275 @@
+import 'package:beautiful_soup_dart/beautiful_soup.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pt_mate/models/app_models.dart';
+import 'package:pt_mate/services/api/html_extractor.dart';
+import 'package:pt_mate/services/api/nexusphp_web_adapter.dart';
+import 'package:pt_mate/services/torrent_cover_service.dart';
+
+/// 列表/详情封面解析的通用能力回归。
+///
+/// 之前「抓详情页首图补封面」只对 u2share 生效，其它网页型站点的列表没有封面
+/// 时永远不补抓；详情页取图也只读 `src`，懒加载站点（data-src/data-original）
+/// 一律解析不出封面。这里把两条判定固定住。
+void main() {
+  SiteConfig site({
+    required SiteType type,
+    bool showCover = true,
+    bool supportTorrentDetail = true,
+    String id = 'site-x',
+  }) {
+    return SiteConfig(
+      id: id,
+      name: id,
+      baseUrl: 'https://example.com/',
+      siteType: type,
+      features: SiteFeatures(
+        showCover: showCover,
+        supportTorrentDetail: supportTorrentDetail,
+      ),
+    );
+  }
+
+  group('TorrentCoverService.siteSupportsLazyCover', () {
+    test('网页型站点 + 开封面 + 可开详情 → 支持补抓', () {
+      expect(
+        TorrentCoverService.siteSupportsLazyCover(
+          site(type: SiteType.nexusphpweb),
+        ),
+        isTrue,
+      );
+      expect(
+        TorrentCoverService.siteSupportsLazyCover(site(type: SiteType.web)),
+        isTrue,
+      );
+    });
+
+    test('API 型站点 → 不支持（详情页没有可解析的 HTML）', () {
+      expect(
+        TorrentCoverService.siteSupportsLazyCover(
+          site(type: SiteType.nexusphp),
+        ),
+        isFalse,
+      );
+      expect(
+        TorrentCoverService.siteSupportsLazyCover(site(type: SiteType.mteam)),
+        isFalse,
+      );
+    });
+
+    test('站点没开封面 → 不支持', () {
+      expect(
+        TorrentCoverService.siteSupportsLazyCover(
+          site(type: SiteType.nexusphpweb, showCover: false),
+        ),
+        isFalse,
+      );
+    });
+
+    test('站点不支持打开详情页 → 不支持', () {
+      expect(
+        TorrentCoverService.siteSupportsLazyCover(
+          site(type: SiteType.nexusphpweb, supportTorrentDetail: false),
+        ),
+        isFalse,
+      );
+    });
+
+    test('U2 原有行为不变', () {
+      expect(
+        TorrentCoverService.siteSupportsLazyCover(
+          SiteConfig(
+            id: 'u2share',
+            name: 'U2',
+            baseUrl: 'https://u2.dmhy.org/',
+            siteType: SiteType.nexusphpweb,
+            templateId: 'u2share',
+          ),
+        ),
+        isTrue,
+      );
+    });
+
+    test('null 站点 → 不支持', () {
+      expect(TorrentCoverService.siteSupportsLazyCover(null), isFalse);
+    });
+  });
+
+  group('NexusPHPWebAdapter.imageSourceOf（src → data-src → data-original）', () {
+    dynamic imgOf(String html) => BeautifulSoup(html).find('img');
+
+    test('普通 src 直接取', () {
+      expect(
+        NexusPHPWebAdapter.imageSourceOf(imgOf('<img src="a.jpg">')),
+        'a.jpg',
+      );
+    });
+
+    test('只有 data-src 时回退取 data-src', () {
+      expect(
+        NexusPHPWebAdapter.imageSourceOf(imgOf('<img data-src="lazy.jpg">')),
+        'lazy.jpg',
+      );
+    });
+
+    test('src 是占位图时跳过，继续取 data-src', () {
+      expect(
+        NexusPHPWebAdapter.imageSourceOf(
+          imgOf('<img src="pic/trans.gif" data-src="real.jpg">'),
+        ),
+        'real.jpg',
+      );
+    });
+
+    test('只有 data-original 时回退取 data-original', () {
+      expect(
+        NexusPHPWebAdapter.imageSourceOf(
+          imgOf('<img data-original="orig.jpg">'),
+        ),
+        'orig.jpg',
+      );
+    });
+
+    test('站点配置的属性优先', () {
+      expect(
+        NexusPHPWebAdapter.imageSourceOf(
+          imgOf('<img src="a.jpg" data-src="b.jpg">'),
+          preferredAttribute: 'data-src',
+        ),
+        'b.jpg',
+      );
+    });
+
+    test('内联 data: 占位被跳过', () {
+      expect(
+        NexusPHPWebAdapter.imageSourceOf(
+          imgOf('<img src="data:image/gif;base64,R0lGOD" data-src="c.jpg">'),
+        ),
+        'c.jpg',
+      );
+    });
+
+    test('没有任何可用地址返回 null', () {
+      expect(NexusPHPWebAdapter.imageSourceOf(imgOf('<img>')), isNull);
+    });
+  });
+
+  group('详情页海报兜底：豆瓣卡片海报 vs 头像小图', () {
+    test('豆瓣竖版海报算封面候选', () {
+      expect(
+        NexusPHPWebAdapter.isAvatarLike(
+          url:
+              'https://img9.doubanio.com/view/photo/s_ratio_poster/public/p2912345678.jpg',
+        ),
+        isFalse,
+      );
+    });
+
+    test('豆瓣演员头像被排除（celebrity + 小尺寸）', () {
+      expect(
+        NexusPHPWebAdapter.isAvatarLike(
+          url: 'https://img1.doubanio.com/view/celebrity/s_ratio_celebrity/public/p123.jpg',
+        ),
+        isTrue,
+      );
+      expect(
+        NexusPHPWebAdapter.isAvatarLike(
+          url: 'https://img1.doubanio.com/view/photo/m/public/p123.jpg',
+        ),
+        isTrue,
+      );
+    });
+
+    test('按宽高排除头像缩略图', () {
+      expect(
+        NexusPHPWebAdapter.isAvatarLike(
+          url: 'https://img9.doubanio.com/view/photo/p1.jpg',
+          width: '60',
+          height: '90',
+        ),
+        isTrue,
+      );
+      expect(
+        NexusPHPWebAdapter.isAvatarLike(
+          url: 'https://img9.doubanio.com/view/photo/s_ratio_poster/public/p1.jpg',
+          width: '250',
+          height: '375',
+        ),
+        isFalse,
+      );
+    });
+  });
+
+  // hdarea 真实列表行结构（来自线上页面）：
+  // 1 分类图标 / 2 海报缩略图(data-full) / 3 标题单元格(table.torrentname) /
+  // 4 评论数 / 5 时间 / 6 大小(<br/> 分隔数字与单位) / 7 做种 / 8 下载 / 9 完成 / 10 发布者
+  group('hdarea 真实列表行解析', () {
+    const rowHtml = '''
+<table class="torrents"><tbody>
+<tr class="nonstick_outer_bg">
+  <td><a href="?cat=402"><img src="pic/cattrans.gif"></a></td>
+  <td><img class="torrent-poster-thumb" src="imdb/thumb/37065422.jpg?v=1"
+       data-full="https://doubaninfo.com/dbposter/doubaninfo_com_37065422.jpg"
+       data-bak="https://img9.doubanio.com/x.jpg"></td>
+  <td width="100%"><table class="torrentname"><tbody><tr><td>
+    <img class="pro_free" alt="Free" onmouseover="showtip(this, '&lt;span title=&quot;2026-12-06 14:25:38&quot;&gt;23时58分&lt;/span&gt;')">
+    <a href="details.php?id=481759" title="Honey S01E05"><b>Honey S01E05 HDR 2160p iP WEB-DL H.265-RAWR</b></a>
+    <div class="torrent-smalldescr">这里可是佛罗里达 [第三季 第01集] | 类型：喜剧 | 2026 6.2 /10 6.4 /10</div>
+  </td></tr></tbody></table></td>
+  <td><a href="comment.php?action=add&amp;pid=1">0</a></td>
+  <td><span title="2026-12-05 14:25:38">1分</span></td>
+  <td class="rowfollow">2.15<br />GB</td>
+  <td><b><a href="x"><font>1</font></a></b></td>
+  <td><b><a href="y"><font>4</font></a></b></td>
+  <td>0</td>
+  <td><i>匿名</i></td>
+</tr>
+</tbody></table>
+''';
+
+    late dynamic row;
+    final extractor = HtmlExtractor();
+
+    setUpAll(() {
+      final soup = BeautifulSoup(rowHtml);
+      row = soup.find('tr', class_: 'nonstick_outer_bg');
+    });
+
+    String? field(String selector, String attribute) {
+      final value = extractor
+          .extractFieldSync(row, FieldConfig(selector: selector, attribute: attribute))
+          .raw;
+      return value?.trim();
+    }
+
+    test('行选择器命中 tr.nonstick_outer_bg', () {
+      expect(row, isNotNull);
+    });
+
+    test('封面取 data-full 的竖版海报', () {
+      final cover = field('img.torrent-poster-thumb', 'data-full');
+      expect(cover, contains('doubaninfo.com/dbposter/'));
+      expect(cover, contains('37065422'));
+    });
+
+    test('大小取 td:6，<br/> 拼接的 2.15GB 能解析成字节', () {
+      final sizeText = field('td:nth-child(6)', 'text');
+      expect(sizeText, contains('2.15'));
+      final bytes = TypedConverter.parseSizeToBytes(sizeText);
+      expect(bytes, (2.15 * 1024 * 1024 * 1024).round());
+    });
+
+    test('时间取 td:5 span[title]，做种/下载取 td:7 / td:8', () {
+      expect(field('td:nth-child(5) > span[title]', 'title'), '2026-12-05 14:25:38');
+      expect(field('td:nth-child(7)', 'text'), '1');
+      expect(field('td:nth-child(8)', 'text'), '4');
+    });
+
+    test('促销徽章与结束时间从同一 img 取', () {
+      expect(field('img[class^="pro_"]', 'alt'), 'Free');
+      final tip = field('img[class^="pro_"]', 'onmouseover');
+      expect(tip, isNotNull);
+      final match = RegExp(r'<span title="(.*?)">').firstMatch(tip!);
+      expect(match?.group(1), '2026-12-06 14:25:38');
+    });
+  });
+}

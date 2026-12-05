@@ -10,6 +10,8 @@ import '../services/storage/storage_service.dart';
 import '../models/app_models.dart';
 import '../services/settings/display_settings_manager.dart';
 import '../services/theme/theme_manager.dart';
+import '../widgets/app_accent.dart';
+import '../widgets/network_timeout_settings_tile.dart';
 import '../widgets/qb_speed_indicator.dart';
 import '../widgets/responsive_layout.dart';
 import '../services/logging/log_file_service.dart';
@@ -29,7 +31,8 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return ResponsiveLayout(
       currentRoute: '/settings',
-      appBar: AppBar(
+      appBar: buildAccentAppBar(
+        context,
         title: const Text('设置'),
         actions: const [QbSpeedIndicator()],
       ),
@@ -84,7 +87,7 @@ class _AndroidPlaintextStorageWarning extends StatelessWidget {
           leading: Icon(Icons.warning_amber_rounded, color: colors.error),
           title: const Text('Android 明文凭据存储'),
           subtitle: const Text(
-            '此设备不支持 OAEP+GCM 安全存储。Cookie、API Key 和密码正以明文保存在仅限本应用的本地存储中，请勿导出或共享应用数据。',
+            '此设备未通过 OAEP+GCM 能力检查。Cookie、API Key 和密码正以明文保存在仅限本应用的本地存储中，请勿导出或共享应用数据。',
           ),
         ),
       ),
@@ -250,18 +253,24 @@ class _SettingsBody extends StatelessWidget {
         Text('网络设置', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         Card(
-          child: ListTile(
-            leading: const Icon(Icons.language),
-            title: const Text('网络代理设置'),
-            subtitle: const Text('自定义代理网络地址'),
-            trailing: const Icon(Icons.arrow_forward_ios),
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (context) => const NetworkSettingsPage(),
-                ),
-              );
-            },
+          child: Column(
+            children: [
+              const NetworkTimeoutSettingsTile(),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.language),
+                title: const Text('网络代理设置'),
+                subtitle: const Text('自定义代理网络地址'),
+                trailing: const Icon(Icons.arrow_forward_ios),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => const NetworkSettingsPage(),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 16),

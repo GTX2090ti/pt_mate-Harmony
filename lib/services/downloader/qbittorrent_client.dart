@@ -9,6 +9,7 @@ import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../models/app_models.dart';
+import '../network/network_timeout_settings.dart';
 import '../network/timeout_retry.dart';
 import '../../utils/format.dart';
 
@@ -47,16 +48,15 @@ class QbittorrentClient
   }
 
   static Dio _createDio(QbittorrentConfig config) {
-    final dio = Dio(
+    final dio = NetworkTimeoutSettings.instance.createDio(
       BaseOptions(
-        connectTimeout: NetworkTimeouts.connect,
-        receiveTimeout: NetworkTimeouts.downloaderReceive,
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
         },
         followRedirects: true,
         maxRedirects: 5,
       ),
+      NetworkTimeouts.downloaderReceive,
     );
     // 仅在用户明确允许时才禁用证书验证
     if (config.allowSelfSignedCert) {

@@ -1,11 +1,13 @@
 import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'device_id_service.dart';
-import 'network/network_timeouts.dart';
+import 'network/network_timeout_settings.dart';
 
 class UpdateService {
   static const String _baseUrl = 'https://ptmate.fly2sky.dpdns.org';
@@ -21,14 +23,11 @@ class UpdateService {
 
   static final Logger _logger = Logger();
 
-  final Dio _dio = Dio(
+  final Dio _dio = NetworkTimeoutSettings.instance.createDio(
     BaseOptions(
-      connectTimeout: NetworkTimeouts.connect,
-      receiveTimeout: NetworkTimeouts.siteReceive,
       headers: {
         'Content-Type': 'application/json',
-        'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
       },
     ),
   );

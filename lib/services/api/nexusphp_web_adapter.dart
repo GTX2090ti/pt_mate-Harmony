@@ -8,14 +8,15 @@ import 'site_adapter.dart';
 import 'api_exceptions.dart';
 import '../site_config_service.dart';
 import 'base_web_adapter.dart';
+
 import 'package:dio/dio.dart';
 import 'package:beautiful_soup_dart/beautiful_soup.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import '../logging/log_file_service.dart';
 import 'nexusphp_helper.dart';
 import 'external_subtitle_detector.dart';
-import '../network/network_timeouts.dart';
 import 'html_extractor.dart';
 import 'torrent_extractor.dart';
 import 'web_adapter.dart';
@@ -156,11 +157,9 @@ class NexusPHPWebAdapter extends SiteAdapter
     }
 
     final swDio = Stopwatch()..start();
-    // 与通用 Web 适配器共享 Cookie 注入和登录重定向识别；NexusPHPWeb
-    // 仍沿用原有较短的页面请求超时与安全的内容类型转换器。
+    // 与通用 Web 适配器共享 Cookie 注入、登录重定向识别和统一的超时设置；
+    // NexusPHPWeb 仅额外保留安全的内容类型转换器。
     _dio = WebAdapterCore.createCookieDio(_siteConfig);
-    _dio.options.connectTimeout = NetworkTimeouts.connect;
-    _dio.options.receiveTimeout = NetworkTimeouts.siteReceive;
     _dio.transformer = _SafeContentTypeTransformer();
     swDio.stop();
     if (kDebugMode) {
@@ -1126,6 +1125,9 @@ class NexusPHPWebAdapter extends SiteAdapter
       '评论',
       '感谢者',
       '其它版本',
+      // 部分站点（如 hdarea）写的是「其他版本（关联资源）」，与上面的「其它版本」
+      // 不是同一个字，靠精确匹配漏掉了，会渲染成一整段“共 N 个其它版本…”的文本。
+      '其他版本',
       '邀请',
       '友情链接',
       '自主声明优惠',
@@ -1162,7 +1164,11 @@ class NexusPHPWebAdapter extends SiteAdapter
             .replaceAll(RegExp(r'^[\s:：]+'), '')
             .replaceAll(RegExp(r'[\s:：]+$'), '');
         if (label.isEmpty || label.length > 12) continue;
-        if (noisyLabels.contains(label) || label.startsWith('感谢者')) {
+        if (noisyLabels.contains(label) ||
+            label.startsWith('感谢者') ||
+            // 站点常把它写成「其他版本（关联资源）」，带括号后缀，按前缀过滤。
+            label.startsWith('其他版本') ||
+            label.startsWith('其它版本')) {
           continue;
         }
         if (!seen.add(label)) continue;
@@ -1388,55 +1394,153 @@ class NexusPHPWebAdapter extends SiteAdapter
       if (data == null) return null;
       final soup = BeautifulSoup(data is String ? data : data.toString());
 
-      // 优先取详情简介容器内的第一张图
-      dynamic container;
+      Map<String, dynamic>? detailConfig;
       try {
-        final detailConfig = await _getFinderConfig('detail');
-        final rowsConfig = detailConfig['rows'] as Map<String, dynamic>?;
-        final selector = rowsConfig?['selector'] as String?;
-        if (selector != null && selector.isNotEmpty) {
-          container = findFirstElementBySelector(soup, selector);
-        }
+        detailConfig = await _getFinderConfig('detail');
       } catch (_) {}
+
+      // 1) 站点 JSON 显式配了详情页封面（infoFinder.detail.cover）就直接用它，
+      //    语义与列表行的 cover 一致：{"selector": ..., "attribute": "data-src"}。
+      final coverConfig = detailConfig?['cover'];
+      if (coverConfig is Map<String, dynamic>) {
+        final coverSelector = coverConfig['selector'] as String?;
+        if (coverSelector != null && coverSelector.isNotEmpty) {
+          final node = findFirstElementBySelector(soup, coverSelector);
+          final img = _firstImageIn(node);
+          final resolved = await _resolveCoverCandidate(
+            img,
+            coverConfig['attribute'] as String?,
+          );
+          if (resolved != null) return resolved;
+        }
+      }
+
+      // 2) 退回简介容器里的第一张图
+      dynamic container;
+      final rowsConfig = detailConfig?['rows'] as Map<String, dynamic>?;
+      final rowsSelector = rowsConfig?['selector'] as String?;
+      if (rowsSelector != null && rowsSelector.isNotEmpty) {
+        container = findFirstElementBySelector(soup, rowsSelector);
+      }
       container ??=
           soup.find('div', id: 'kdescr') ?? soup.find('td', id: 'kdescr');
 
-      dynamic image;
       if (container != null) {
-        final images = container.findAll('img');
-        for (final img in images) {
-          final src = (img.attributes['src'] ?? '').toString().trim();
-          if (src.isEmpty) continue;
-          if (src.contains('trans.gif') || src.contains('pic/smilies')) {
-            continue;
-          }
-          image = img;
-          break;
+        for (final img in container.findAll('img')) {
+          final resolved = await _resolveCoverCandidate(img, null);
+          if (resolved != null) return resolved;
         }
       }
-      if (image != null) {
-        final raw = (image.attributes['src'] ?? '').toString().trim();
-        final resolved = WebAdapterCore.resolveHttpUrl(
-          raw,
-          _siteConfig.baseUrl,
-        );
-        if (resolved != null) {
-          // 只接受图片类链接，避免误取站内跳转
-          final lower = resolved.toLowerCase();
-          if (RegExp(r'\.(jpe?g|png|webp|gif|bmp)(\?|$)').hasMatch(lower) ||
-              lower.contains('/pic/')) {
-            // 简介里的外链图可能早已失效（如旧 Google 相册链接），
-            // 探测通过才采用，否则继续尝试 AniDB 信息块海报。
-            if (await _probeImage(resolved)) return resolved;
-          }
-        }
-      }
+
+      // 3) 通用兜底：部分站点（如 hdarea）把竖版海报放在页面顶部的「豆瓣信息卡」
+      //    里，既不在简介 #kdescr、也没有可写的站点选择器（卡片结构随站点模板变）。
+      //    这里扫全页取第一张来自海报图床的图，按尺寸/URL 特征排除头像小图。
+      final posterFallback = await _firstPosterFallback(soup);
+      if (posterFallback != null) return posterFallback;
 
       // 简介里没有图片时，取详情页「AniDB 信息」块中的动画封面
       return _extractAniDbBlockImage(soup);
     } catch (_) {
       return null;
     }
+  }
+
+  /// 取节点自身（或其中第一张）img 元素。
+  static dynamic _firstImageIn(dynamic node) {
+    if (node == null) return null;
+    if (node.name.toString().toLowerCase() == 'img') return node;
+    final images = node.findAll('img');
+    return images.isEmpty ? null : images.first;
+  }
+
+  /// 图片地址回退链：站点配置的属性 → src → data-src → data-original。
+  ///
+  /// 很多 NexusPHP 站点把海报做成懒加载（`data-src` / `data-original`），
+  /// 只读 `src` 会拿到空串或占位图，封面就永远解析不出来。
+  @visibleForTesting
+  static String? imageSourceOf(dynamic img, {String? preferredAttribute}) {
+    if (img == null) return null;
+    final attributes = <String>[
+      if (preferredAttribute != null && preferredAttribute.trim().isNotEmpty)
+        preferredAttribute.trim(),
+      'src',
+      'data-src',
+      'data-original',
+    ];
+    for (final name in attributes) {
+      final value = (img.attributes[name] ?? '').toString().trim();
+      if (value.isEmpty) continue;
+      // 内联占位（1x1 gif 等）和站点的小图标不是封面。
+      if (value.startsWith('data:')) continue;
+      if (value.contains('trans.gif') || value.contains('pic/smilies')) {
+        continue;
+      }
+      return value;
+    }
+    return null;
+  }
+
+  /// 海报图床域名：豆瓣信息卡、Amazon、AniDB 的海报都从这里出。
+  static const List<String> _posterHosts = [
+    'doubanio.com',
+    'doubaninfo.com',
+    'media-amazon.com',
+    'anidb.net',
+  ];
+
+  /// 判断一张图是不是「头像/剧照小图」而不是海报。
+  @visibleForTesting
+  static bool isAvatarLike({String? url, String? width, String? height}) {
+    final w = int.tryParse(width ?? '');
+    final h = int.tryParse(height ?? '');
+    // 头像/演员缩略图通常几十像素宽（豆瓣卡里约 60×90），海报至少 200 宽。
+    if (w != null && h != null && w <= 120 && h <= 180) return true;
+    final lower = (url ?? '').toLowerCase();
+    if (lower.isEmpty) return false;
+    if (lower.contains('avatar') || lower.contains('celebrity')) return true;
+    if (lower.contains('portrait')) return true;
+    // 豆瓣的演员头像/剧照小图在 /view/photo/m/ 与 /view/group_topic/ 下。
+    if (lower.contains('/view/photo/m/') || lower.contains('/view/group_topic/')) {
+      return true;
+    }
+    return false;
+  }
+
+  /// 全页扫一遍，取第一张来自海报图床、且不是头像的图。
+  Future<String?> _firstPosterFallback(dynamic soup) async {
+    for (final img in soup.findAll('img')) {
+      final raw = imageSourceOf(img, preferredAttribute: 'data-src');
+      if (raw == null) continue;
+      final resolved = WebAdapterCore.resolveHttpUrl(raw, _siteConfig.baseUrl);
+      if (resolved == null) continue;
+      final host = (Uri.tryParse(resolved)?.host ?? '').toLowerCase();
+      if (host.isEmpty || !_posterHosts.any(host.contains)) continue;
+      if (isAvatarLike(
+        url: resolved,
+        width: (img.attributes['width'] ?? '').toString(),
+        height: (img.attributes['height'] ?? '').toString(),
+      )) {
+        continue;
+      }
+      if (await _probeImage(resolved)) return resolved;
+    }
+    return null;
+  }
+
+  /// 把候选图 URL 解析成绝对地址，校验像图片并探测可达后才采用。
+  Future<String?> _resolveCoverCandidate(dynamic img, String? preferred) async {
+    final raw = imageSourceOf(img, preferredAttribute: preferred);
+    if (raw == null) return null;
+    final resolved = WebAdapterCore.resolveHttpUrl(raw, _siteConfig.baseUrl);
+    if (resolved == null) return null;
+    // 只接受图片类链接，避免误取站内跳转
+    final lower = resolved.toLowerCase();
+    if (!RegExp(r'\.(jpe?g|png|webp|gif|bmp)(\?|$)').hasMatch(lower) &&
+        !lower.contains('/pic/')) {
+      return null;
+    }
+    // 简介里的外链图可能早已失效（如旧 Google 相册链接），探测通过才采用。
+    return await _probeImage(resolved) ? resolved : null;
   }
 
   /// U2 等站点会在详情页嵌入 AniDB 信息块，其中带一张动画封面图

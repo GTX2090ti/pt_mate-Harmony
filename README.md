@@ -1,12 +1,12 @@
 # PT-Mate 鸿蒙版（个人自用）
 
-基于 [JustLookAtNow/pt_mate](https://github.com/JustLookAtNow/pt_mate) 适配的 **HarmonyOS 鸿蒙原生版本**，Flutter 3.41.10-ohos 构建，仅供个人自用，在原版基础上添加了多项下载管理与使用体验增强功能。
+基于 [JustLookAtNow/pt_mate](https://github.com/JustLookAtNow/pt_mate) 适配的 **HarmonyOS 鸿蒙原生版本**，Flutter 3.50.0+ohos-1.4.3（Dart 3.14.0）构建，仅供个人自用，在原版基础上添加了多项下载管理与使用体验增强功能。
 
-📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v1.2.12**（应用版本 `2.29.8+251`）。
+📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v1.2.13**（应用版本 `2.29.9+258`）。
 
 ## 鸿蒙化适配
 
-- 基于 Flutter 3.41.10-ohos-1.0.1 完成鸿蒙真机适配，支持深色模式
+- 基于 Flutter 3.50.0+ohos-1.4.3（Dart 3.14.0）完成鸿蒙真机适配，支持深色模式
 - WebView 组件替换为 br\_v6.1.5\_ohos 本地副本，解决第三方 WebView 兼容问题
 - 上游没有 ohos 平台实现的插件，由本仓库补写 ArkTS 原生实现：`shared_preferences`、`flutter_secure_storage`、`file_picker`、`package_info`、`path_provider`（见 `ohos/entry/src/main/ets/plugins/`），另有本地 Dart 包 `packages/file_picker_ohos`、`packages/flutter_secure_storage_ohos`、`packages/flutter_inappwebview_ohos`
 
@@ -33,6 +33,12 @@
 - 分类 / 标签 / 排序快捷 chip 行，分类为单选并含「全部」；筛选面板为浮动卡片式，筛选状态持久化
 - 种子列表滑动方式可切换：左滑收藏、右滑下载，或在设置中关闭
 - 批量修改分类、批量添加分类与标签，全选只作用于筛选后的可见任务
+<p align="center">
+  <img src="screenshots/2.png" width="800" alt="Torrent browsing in the desktop layout">
+</p>
+<p align="center">
+  <img src="screenshots/3.png" width="300" alt="Torrent browsing in the mobile layout">
+</p>
 
 ### qBittorrent 集成
 
@@ -50,6 +56,12 @@
 - **性能优化**：下载管理页的筛选与排序结果按条件缓存，滚动时不再每帧重排上千条任务；站点解析预编译正则，大列表解析提速约 4 倍；下载器与磁盘守卫配置改为缓存读取；种子列表项隔离重绘，滚动更流畅
 - **外链一键复制**：`url_launcher` 官方插件没有鸿蒙端口，唤起外部浏览器必然失败；现在点开仓库、Releases、Telegram 等任意外链，失败时自动把链接写入剪贴板并提示，无需手动选中复制
 - **封面画廊可直接操作**：浏览种子封面时，底部信息条新增「收藏」与「下载」按钮，翻页到任意一张封面都能就地收藏或下发给下载器，不必退回列表页
+
+### 上游同步与站点适配（ohos-v1.2.13）
+
+- 全量同步上游 2.29.9：图片磁盘缓存（L1 内存 + L2 硬盘，7 天过期）、业务请求 Dio 超时统一、逐站保存站点刷新结果、WebDAV 错误提示修复
+- 新增内置站点配置 `assets/sites/hdarea.json`，列表字段、促销徽章、下载链接按真实页面结构对齐
+- 封面能力通用化：列表优先用行内海报（`data-full`）、详情页支持 `src → data-src → data-original` 回退、详情封面可由站点 JSON 的 `detail.cover` 指定、海报图床兜底（豆瓣/Amazon/AniDB/doubaninfo）
 
 ## 已修复的问题
 
@@ -78,6 +90,12 @@
 15. **WebDAV 报错不可读**（ohos-v1.2.8）：配置或密码异常时只显示笼统失败，且 WebDAV 上传失败会静默回退到本地导出，让用户误以为已备份到云端；现改为明确抛出可读错误并交由调用方提示
 16. **鸿蒙点外链只报错**（ohos-v1.2.9）：鸿蒙上唤起外部浏览器必然失败，原先只提示「请手动复制链接」，用户还得自己选中复制；现改为自动复制到剪贴板并明确提示
 17. **流量下首个请求空等超时**（ohos-v1.2.11）：代理可达性原先只有「可达 / 不可达」两态，冷启动尚未探测时流量下首个请求会一直等到超时；现改为三态慢启动（未探测时按直连发起），探测失败进入 10 秒冷却后自动重探，连接超时统一为 10 秒
+
+### 站点适配（ohos-v1.2.13）
+
+- hdarea 列表大小显示 0.00 GB：列序按真实 DOM 改到第 6 列，时间/做种/下载同步校正
+- hdarea 站点没有封面：列表行自带 `data-full` 竖版海报，不再依赖详情页
+- 种子详情「其他版本（关联资源）」多余行：代码只过滤了「其它版本」，与站点的「其他」一字之差导致漏过滤
 
 ## 快速开始（开发）
 

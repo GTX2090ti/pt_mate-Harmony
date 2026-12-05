@@ -115,9 +115,10 @@ class SiteHealthRefreshService {
 
     Future<void> runSite(SiteConfig site) async {
       try {
-        final status = await checkSingleSite(
+        final status = await _refreshSingleSiteInCurrentEpoch(
           site,
-          expectedSecureStorageEpoch: epoch,
+          recreateAdapter: false,
+          epoch: epoch,
         );
         storage.requireSecureStorageOperationEpoch(epoch);
         statuses[site.id] = status;
@@ -163,13 +164,8 @@ class SiteHealthRefreshService {
     }
     storage.requireSecureStorageOperationEpoch(epoch);
 
-    await storage.mergeHealthStatuses(
-      statuses.map((siteId, status) => MapEntry(siteId, status.toJson())),
-      expectedSecureStorageEpoch: epoch,
-    );
-
-    _recordSnapshotsQuietly(statuses);
-
+    // 逐站保存：每个站点在 _refreshSingleSiteInCurrentEpoch 里已经带着
+    // 安全存储代次校验写入 storage，这里不再整批 merge，避免覆盖并发结果。
     if (persistLastRefreshTime) {
       storage.requireSecureStorageOperationEpoch(epoch);
       await storage.saveLastSiteHealthRefreshCheck(

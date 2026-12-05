@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../models/app_models.dart';
 import 'downloader/torrent_file_downloader_mixin.dart';
+import 'network/network_timeout_settings.dart';
 import 'storage/storage_service.dart';
 
 /// 本地下载服务
@@ -25,7 +26,7 @@ class LocalDownloadService with TorrentFileDownloaderMixin {
     'pt_mate/local_downloads',
   );
 
-  late final Dio _dio = Dio();
+  late final Dio _dio = NetworkTimeoutSettings.instance.createDio();
 
   /// 请求存储权限（仅 Android 9 及以下需要）。
   Future<bool> requestStoragePermission() async {
@@ -303,14 +304,13 @@ class LocalDownloadService with TorrentFileDownloaderMixin {
 
   Future<String?> _saveWithPicker(String fileName, List<int> data) async {
     final initialDirectory = await _resolveInitialDirectory();
-    final result = await FilePicker.platform.saveFile(
+    final savedUri = await FilePicker.saveFile(
       dialogTitle: '保存种子文件',
       fileName: fileName,
       initialDirectory: initialDirectory,
-      type: FileType.custom,
-      allowedExtensions: ['zip', 'torrent'],
       bytes: Uint8List.fromList(data),
     );
+    final result = savedUri?.toFilePath();
 
     if (result == null) {
       return null;

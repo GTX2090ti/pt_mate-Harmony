@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 
 import '../../models/app_models.dart';
+import '../network/network_timeout_settings.dart';
 import '../network/timeout_retry.dart';
 import '../network/network_timeouts.dart';
 
@@ -38,10 +39,8 @@ class TransmissionClient
     required this.password,
     Function(TransmissionConfig)? onConfigUpdated,
   }) : _onConfigUpdated = onConfigUpdated {
-    _dio = Dio(
+    _dio = NetworkTimeoutSettings.instance.createDio(
       BaseOptions(
-        connectTimeout: NetworkTimeouts.connect,
-        receiveTimeout: NetworkTimeouts.downloaderReceive,
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
           'Content-Type': 'application/json',
@@ -49,6 +48,7 @@ class TransmissionClient
         followRedirects: true,
         maxRedirects: 5,
       ),
+      NetworkTimeouts.downloaderReceive,
     );
   }
 

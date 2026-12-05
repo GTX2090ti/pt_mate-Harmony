@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'app.dart';
 import 'services/storage/storage_service.dart';
 import 'services/logging/log_file_service.dart';
+import 'services/network/network_timeout_settings.dart';
 import 'services/network/proxy_service.dart';
 
 void main() async {
@@ -51,6 +52,8 @@ void main() async {
             'Secure storage '
             'profile=${StorageService.instance.secureStorageProfile?.name ?? 'unknown'}, '
             'state=${StorageService.instance.secureStorageState.name}, '
+            'stage=${StorageService.instance.secureStorageFailureStage?.name ?? 'unknown'}, '
+            'type=${StorageService.instance.secureStorageFailureType ?? 'unknown'}, '
             'code=$secureStorageFailureCode',
           );
         }
