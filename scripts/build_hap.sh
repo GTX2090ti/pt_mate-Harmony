@@ -25,7 +25,9 @@ done
 
 # ---- 工具链环境 ----
 DEVECO="${DEVECO_STUDIO_HOME:-D:/DevEco Studio}"
-FLUTTER_ROOT="${FLUTTER_HOME:-D:/HarmonyDev/flutter_flutter_341}"
+# 主线工具链：Flutter 3.44.9+ohos-1.0.0（Dart 3.12.2）。旧的 3.41.10 仍在
+# D:/HarmonyDev/flutter_flutter_341，需要时用 FLUTTER_HOME 覆盖回来。
+FLUTTER_ROOT="${FLUTTER_HOME:-D:/HarmonyDev/flutter_flutter_344}"
 
 if [ ! -d "$DEVECO/tools/hvigor/bin" ]; then
   echo "找不到 DevEco Studio 工具链：$DEVECO" >&2
@@ -42,8 +44,12 @@ export DEVECO_SDK_HOME="$DEVECO_WIN\sdk"
 export NODE_HOME="$DEVECO_WIN\tools\node"
 
 # ---- 构建 ----
-echo "==> 构建 HAP (release)"
-"$FLUTTER_ROOT/bin/flutter.bat" build hap --release
+# 必须带 --no-codesign：3.44 的 flutter 工具在收产物前会强制检查 ohos 工程的
+# signingConfigs，没有配置就报「请通过DevEco Studio打开ohos工程后配置调试签名」
+# 并直接退出，产物不会落到 build/ohos/hap/。我们本来就用 HoKit 在构建后单独签名，
+# 所以这里跳过 flutter 侧签名，产出 entry-default-unsigned.hap。
+echo "==> 构建 HAP (release, 跳过 flutter 侧签名)"
+"$FLUTTER_ROOT/bin/flutter.bat" build hap --release --no-codesign
 
 SRC="build/ohos/hap/entry-default-unsigned.hap"
 if [ ! -f "$SRC" ]; then
