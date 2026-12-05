@@ -25,9 +25,10 @@ done
 
 # ---- 工具链环境 ----
 DEVECO="${DEVECO_STUDIO_HOME:-D:/DevEco Studio}"
-# 主线工具链：Flutter 3.44.9+ohos-1.0.0（Dart 3.12.2）。旧的 3.41.10 仍在
-# D:/HarmonyDev/flutter_flutter_341，需要时用 FLUTTER_HOME 覆盖回来。
-FLUTTER_ROOT="${FLUTTER_HOME:-D:/HarmonyDev/flutter_flutter_344}"
+# 主线工具链：Flutter 3.50.0+ohos-1.4.3（Dart 3.14.0），见 sync/upstream-2.29.9。
+# 旧的 3.41.10 / 3.44.9 仍留在 D:/HarmonyDev/flutter_flutter_341、_344，
+# 需要回滚时用 FLUTTER_HOME 覆盖。
+FLUTTER_ROOT="${FLUTTER_HOME:-D:/HarmonyDev/flutter_flutter_350}"
 
 if [ ! -d "$DEVECO/tools/hvigor/bin" ]; then
   echo "找不到 DevEco Studio 工具链：$DEVECO" >&2

@@ -114,7 +114,6 @@ class _UpdateNotificationDialogState extends State<UpdateNotificationDialog> {
                 ),
                 child: MarkdownBody(
                   data: widget.updateResult.releaseNotes!,
-                  styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)),
                   onTapLink: (text, href, title) {
                     if (href == null) return;
                     _launchUrl(context, href);

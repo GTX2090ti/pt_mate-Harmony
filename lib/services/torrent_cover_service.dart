@@ -33,12 +33,21 @@ class TorrentCoverService {
   final List<Completer<void>> _waiters = <Completer<void>>[];
 
   /// 判断站点是否支持「抓详情页首图」方式补封面。
+  ///
+  /// 通用判定：网页型站点（详情页有可解析的 HTML）、站点开了封面显示、
+  /// 并且支持打开种子详情，就允许逐条补抓。具体某一条要不要抓，由调用方
+  /// 按「列表行自带 cover 是否为空」决定（见 TorrentListItem._canResolveLazy），
+  /// 所以没封面的站点不会在搜索完成时批量打请求。
   static bool siteSupportsLazyCover(SiteConfig? site) {
     if (site == null) return false;
-    if (site.siteType != SiteType.nexusphpweb) return false;
-    if (site.templateId == 'u2share') return true;
-    if (site.id.startsWith('u2share')) return true;
-    return site.baseUrl.contains('u2.dmhy.org');
+    // API 型站点没有可解析的详情页 HTML。
+    if (site.siteType != SiteType.nexusphpweb && site.siteType != SiteType.web) {
+      return false;
+    }
+    // 站点自己没开封面，或打不开详情页，就没必要补抓。
+    if (!site.features.showCover) return false;
+    if (!site.features.supportTorrentDetail) return false;
+    return true;
   }
 
   // v3：修正 AniDB 信息块误取评分星图的问题后，旧缓存里的失效外链需要重新解析。

@@ -8,6 +8,8 @@ import 'package:webdav_client/webdav_client.dart' as webdav;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_models.dart';
+import 'network/network_timeout_settings.dart';
+import 'network/network_timeouts.dart';
 import 'storage/storage_service.dart';
 
 // 连接测试结果类
@@ -67,9 +69,11 @@ class WebDAVService {
           user: config.username,
           password: password,
         );
-    client.setConnectTimeout(30000);
-    client.setSendTimeout(30000);
-    client.setReceiveTimeout(30000);
+// 统一走 NetworkTimeoutSettings；WebDAV 要传整个备份文件，receive 取 30s。
+    NetworkTimeoutSettings.instance.attachTo(
+      client.c,
+      receiveTimeout: NetworkTimeouts.downloaderReceive,
+    );
     lastClientFailureReason = null;
     return client;
   }

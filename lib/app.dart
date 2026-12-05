@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+// [移植适配-OHOS] 上游改用了 material_ui，但该包所有版本都用穷尽式 switch 匹配
+// TargetPlatform，鸿蒙 fork 多一个 TargetPlatform.ohos 会直接编译不过。
+// material_ui 本身只是 Flutter material 的副本，这里换回官方 material，视觉等价。
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 

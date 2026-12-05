@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:logger/logger.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -276,6 +277,8 @@ class _LegacyCookieCloudSecrets {
 
 enum SecureStorageState { unknown, ready, unavailable }
 
+enum SecureStorageTrigger { startup, resume, retry, migration, runtime }
+
 enum SecureStorageFailureStage {
   profileProbe,
   cipherInitialization,
@@ -300,12 +303,16 @@ class SecureStorageStatus {
     this.failureCode,
     this.failureStage,
     this.failureType,
+    this.failureStep,
+    this.elapsedMs,
   });
 
   final SecureStorageState state;
   final String? failureCode;
   final SecureStorageFailureStage? failureStage;
   final String? failureType;
+  final String? failureStep;
+  final int? elapsedMs;
 }
 
 enum SecureReadStatus { found, missing, unavailable }
@@ -336,12 +343,16 @@ class SecureStorageUnavailableException implements Exception {
     this.cause,
     this.stage,
     this.failureType,
+    this.failureStep,
+    this.elapsedMs,
   ]);
 
   final String code;
   final Object? cause;
   final SecureStorageFailureStage? stage;
   final String? failureType;
+  final String? failureStep;
+  final int? elapsedMs;
 
   @override
   String toString() => 'SecureStorageUnavailableException($code)';
@@ -369,6 +380,7 @@ class StorageService {
   static final Object _secureStorageOperationEpochZoneKey = Object();
   static final Object _linuxPlaintextFallbackReplayZoneKey = Object();
   static final Object _secureStorageFailureStageZoneKey = Object();
+  static final Object _secureStorageTriggerZoneKey = Object();
   static final Object _legacySecureValuesZoneKey = Object();
   static const Duration _secureStorageTimeout = Duration(seconds: 5);
   static const Duration _secureStorageInitializationTimeout = Duration(
@@ -420,6 +432,10 @@ class StorageService {
   String? _secureStorageFailureCode;
   SecureStorageFailureStage? _secureStorageFailureStage;
   String? _secureStorageFailureType;
+  String? _secureStorageFailureStep;
+  int? _secureStorageFailureElapsedMs;
+  String? _secureStorageFailureAuditLine;
+  String? _androidPlaintextFallbackAuditLine;
   bool _secureStorageUnavailableLatched = false;
   int _secureStorageOperationGeneration = 0;
   final ValueNotifier<SecureStorageStatus> _secureStorageStatusNotifier =
@@ -532,6 +548,17 @@ class StorageService {
 
   String? get secureStorageFailureType => _secureStorageFailureType;
 
+  String? get secureStorageFailureStep => _secureStorageFailureStep;
+
+  int? get secureStorageFailureElapsedMs => _secureStorageFailureElapsedMs;
+
+  /// Captured when the failure occurs, including before file logging starts.
+  String? get secureStorageFailureAuditLine => _secureStorageFailureAuditLine;
+
+  /// Retains the fallback decision until startup file logging is initialized.
+  String? get androidPlaintextFallbackAuditLine =>
+      _androidPlaintextFallbackAuditLine;
+
   /// 在用户已选择并验证备份、且再次确认后，清理白名单内的旧 Android
   /// PKCS#1/CBC 安全存储。原生侧会再次核验当前 profile，modern、fresh、
   /// plaintext 与 inconsistent 状态都会拒绝该操作。
@@ -565,6 +592,7 @@ class StorageService {
     await initializeSecureStorage(
       force: true,
       allowPendingLegacyMigration: true,
+      trigger: SecureStorageTrigger.migration,
     );
   }
 
@@ -589,13 +617,32 @@ class StorageService {
 
   Future<LegacyAndroidMigrationTarget> probeLegacyMigrationTarget() async {
     final capability = await _androidProfileResolver.probeModernCapability();
-    if (capability.isSupported) return LegacyAndroidMigrationTarget.oaepGcm;
-    if (capability.isExplicitlyUnsupported) {
-      return LegacyAndroidMigrationTarget.plaintext;
-    }
-    throw SecureStorageUnavailableException(
-      capability.failureCode ?? 'android_capability_probe_failed',
+    return _targetForAndroidCapability(
+      capability,
+      trigger: SecureStorageTrigger.migration,
     );
+  }
+
+  LegacyAndroidMigrationTarget _targetForAndroidCapability(
+    AndroidSecureStorageCapabilityResult capability, {
+    SecureStorageTrigger? trigger,
+  }) {
+    if (capability.isSupported) return LegacyAndroidMigrationTarget.oaepGcm;
+    // Selecting a target must not mark an existing store unreadable. The native
+    // plaintext initializer still requires empty storage or a confirmed reset.
+    final diagnosticLine = _buildSecureStorageFailureAuditLine(
+      code: capability.failureCode ?? 'android_capability_probe_failed',
+      stage: SecureStorageFailureStage.profileProbe,
+      failureType: capability.failureType,
+      failureStep: capability.failureStep,
+      elapsedMs: capability.elapsedMs,
+      trigger: trigger,
+      state: _secureStorageState,
+    );
+    final auditLine = '$diagnosticLine, fallback=plaintext';
+    _androidPlaintextFallbackAuditLine = auditLine;
+    _writeSecureStorageFailureAudit(auditLine);
+    return LegacyAndroidMigrationTarget.plaintext;
   }
 
   Future<void> beginLegacyAndroidMigration(
@@ -617,6 +664,7 @@ class StorageService {
     await initializeSecureStorage(
       force: true,
       allowPendingLegacyMigration: true,
+      trigger: SecureStorageTrigger.migration,
     );
     try {
       await _androidProfileResolver.markLegacyMigrationTargetInitialized();
@@ -644,6 +692,7 @@ class StorageService {
     await initializeSecureStorage(
       force: true,
       allowPendingLegacyMigration: true,
+      trigger: SecureStorageTrigger.migration,
     );
     if (state.phase == LegacyAndroidMigrationPhase.backupConfirmed ||
         state.phase == LegacyAndroidMigrationPhase.legacyCleared) {
@@ -681,6 +730,8 @@ class StorageService {
         null,
         _secureStorageFailureStage,
         _secureStorageFailureType,
+        _secureStorageFailureStep,
+        _secureStorageFailureElapsedMs,
       );
     }
     return _secureStorageOperationGeneration;
@@ -853,22 +904,33 @@ class StorageService {
     String? failureCode,
     SecureStorageFailureStage? failureStage,
     String? failureType,
+    String? failureStep,
+    int? elapsedMs,
   }) {
     final changed =
         _secureStorageState != state ||
         _secureStorageFailureCode != failureCode ||
         _secureStorageFailureStage != failureStage ||
-        _secureStorageFailureType != failureType;
+        _secureStorageFailureType != failureType ||
+        _secureStorageFailureStep != failureStep ||
+        _secureStorageFailureElapsedMs != elapsedMs;
     _secureStorageState = state;
     _secureStorageFailureCode = failureCode;
     _secureStorageFailureStage = failureStage;
     _secureStorageFailureType = failureType;
+    _secureStorageFailureStep = failureStep;
+    _secureStorageFailureElapsedMs = elapsedMs;
+    if (state != SecureStorageState.unavailable) {
+      _secureStorageFailureAuditLine = null;
+    }
     if (changed) {
       _secureStorageStatusNotifier.value = SecureStorageStatus(
         state: state,
         failureCode: failureCode,
         failureStage: failureStage,
         failureType: failureType,
+        failureStep: failureStep,
+        elapsedMs: elapsedMs,
       );
     }
   }
@@ -1049,6 +1111,12 @@ class StorageService {
             ? error.failureType
             : null) ??
         classification.failureType;
+    final failureStep = error is SecureStorageUnavailableException
+        ? error.failureStep
+        : null;
+    final elapsedMs = error is SecureStorageUnavailableException
+        ? error.elapsedMs
+        : null;
     // Linux is the sole supported plaintext fallback. A keyring failure moves
     // the current run into that explicitly supported mode; it is not a new
     // run, so the operation that observed the failure must be allowed to
@@ -1061,23 +1129,54 @@ class StorageService {
     if (!preservesCurrentOperationEpoch) {
       _secureStorageOperationGeneration++;
     }
+    _secureStorageFailureAuditLine = _buildSecureStorageFailureAuditLine(
+      code: failureCode,
+      stage: resolvedStage,
+      failureType: resolvedFailureType,
+      failureStep: failureStep,
+      elapsedMs: elapsedMs,
+    );
     _setSecureStorageStatus(
       SecureStorageState.unavailable,
       failureCode: failureCode,
       failureStage: resolvedStage,
       failureType: resolvedFailureType,
+      failureStep: failureStep,
+      elapsedMs: elapsedMs,
     );
     if (_hasLoggedSecureStorageUnavailable) {
       return;
     }
     _hasLoggedSecureStorageUnavailable = true;
-    final auditLine =
-        'Secure storage '
+    _writeSecureStorageFailureAudit(_secureStorageFailureAuditLine!);
+  }
+
+  String _buildSecureStorageFailureAuditLine({
+    required String code,
+    SecureStorageFailureStage? stage,
+    String? failureType,
+    String? failureStep,
+    int? elapsedMs,
+    SecureStorageTrigger? trigger,
+    SecureStorageState state = SecureStorageState.unavailable,
+  }) {
+    final source =
+        trigger ??
+        Zone.current[_secureStorageTriggerZoneKey] as SecureStorageTrigger? ??
+        SecureStorageTrigger.runtime;
+    return 'Secure storage '
         'profile=${_secureStorageProfile?.name ?? 'unknown'}, '
-        'state=${SecureStorageState.unavailable.name}, '
-        'stage=${_secureStorageFailureStage?.name ?? 'unknown'}, '
-        'type=${_secureStorageFailureType ?? 'unknown'}, '
-        'code=$_secureStorageFailureCode';
+        'state=${state.name}, '
+        'stage=${stage?.name ?? 'unknown'}, '
+        'type=${failureType ?? 'unknown'}, '
+        'code=$code, '
+        'failureStep=${failureStep ?? 'unknown'}, '
+        'elapsedMs=${elapsedMs ?? 'unknown'}, '
+        'trigger=${source.name}, '
+        'lifecycle=${WidgetsBinding.instance.lifecycleState?.name ?? 'unknown'}';
+  }
+
+  void _writeSecureStorageFailureAudit(String auditLine) {
     _secureStorageAuditObserverForTest?.call(auditLine);
     if (kDebugMode) _logger.w(auditLine);
     LogFileService.instance.append(auditLine);
@@ -1139,6 +1238,7 @@ class StorageService {
           ? error.code
           : 'secure_storage_flush_failed';
       _markSecureStorageUnavailable(error, code: code);
+      if (error is SecureStorageUnavailableException) rethrow;
       throw SecureStorageUnavailableException(code, error);
     }
   }
@@ -1243,6 +1343,8 @@ class StorageService {
           error.cause ?? error,
           error.stage ?? stage,
           error.failureType ?? classification.failureType,
+          error.failureStep,
+          error.elapsedMs,
         );
       }
       throw SecureStorageUnavailableException(
@@ -1257,6 +1359,7 @@ class StorageService {
   Future<void> initializeSecureStorage({
     bool force = false,
     bool allowPendingLegacyMigration = false,
+    SecureStorageTrigger trigger = SecureStorageTrigger.runtime,
   }) async {
     if (_legacySecureValues != null) return;
     _requireExpectedSecureStorageOperationEpoch();
@@ -1268,6 +1371,8 @@ class StorageService {
         null,
         _secureStorageFailureStage,
         _secureStorageFailureType,
+        _secureStorageFailureStep,
+        _secureStorageFailureElapsedMs,
       );
     }
 
@@ -1281,11 +1386,16 @@ class StorageService {
           null,
           _secureStorageFailureStage,
           _secureStorageFailureType,
+          _secureStorageFailureStep,
+          _secureStorageFailureElapsedMs,
         );
       }
-      await _initializeSecureStorageUnlocked(
-        force: force,
-        allowPendingLegacyMigration: allowPendingLegacyMigration,
+      await runZoned(
+        () => _initializeSecureStorageUnlocked(
+          force: force,
+          allowPendingLegacyMigration: allowPendingLegacyMigration,
+        ),
+        zoneValues: <Object?, Object?>{_secureStorageTriggerZoneKey: trigger},
       );
     });
   }
@@ -1332,11 +1442,12 @@ class StorageService {
                 final pendingTarget = allowPendingLegacyMigration
                     ? migrationState.target
                     : null;
-                final capability = pendingTarget == null
-                    ? await _androidProfileResolver.probeModernCapability()
-                    : null;
-                if (pendingTarget == LegacyAndroidMigrationTarget.oaepGcm ||
-                    capability?.isSupported == true) {
+                final target =
+                    pendingTarget ??
+                    _targetForAndroidCapability(
+                      await _androidProfileResolver.probeModernCapability(),
+                    );
+                if (target == LegacyAndroidMigrationTarget.oaepGcm) {
                   final initialized = await _androidProfileResolver
                       .initializeFreshOaepGcm();
                   if (!initialized.isReady ||
@@ -1347,9 +1458,7 @@ class StorageService {
                           'android_fresh_initialization_invalid',
                     );
                   }
-                } else if (pendingTarget ==
-                        LegacyAndroidMigrationTarget.plaintext ||
-                    capability?.isExplicitlyUnsupported == true) {
+                } else {
                   final initialized = await _androidProfileResolver
                       .enablePlaintextFallback();
                   if (!initialized.isReady ||
@@ -1360,11 +1469,6 @@ class StorageService {
                           'android_plaintext_enable_failed',
                     );
                   }
-                } else {
-                  throw SecureStorageUnavailableException(
-                    capability?.failureCode ??
-                        'android_capability_probe_failed',
-                  );
                 }
                 probe = await _androidProfileResolver.probe();
                 if (!probe.isReady ||
@@ -1507,7 +1611,14 @@ class StorageService {
         _secureStorageProfile = SecureStorageProfile.linuxPlaintextFallback;
         return;
       }
-      throw SecureStorageUnavailableException(code, error, stage, failureType);
+      throw SecureStorageUnavailableException(
+        code,
+        error,
+        stage,
+        failureType,
+        error is SecureStorageUnavailableException ? error.failureStep : null,
+        error is SecureStorageUnavailableException ? error.elapsedMs : null,
+      );
     }
   }
 
@@ -5947,6 +6058,7 @@ class StorageService {
     // Invalidate any late platform completion from the previous test run.
     _secureStorageOperationGeneration++;
     _hasLoggedSecureStorageUnavailable = false;
+    _androidPlaintextFallbackAuditLine = null;
     _cookieCloudBundleCreatedThisRun = false;
     _secureStorageProfile = null;
     _androidSecureOptions = null;

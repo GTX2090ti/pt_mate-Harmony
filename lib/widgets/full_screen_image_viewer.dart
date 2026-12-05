@@ -80,8 +80,7 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
         backgroundColor: Colors.transparent,
         body: Center(
           child: GestureDetector(
-            onDoubleTapDown: (details) =>
-                _onDoubleTapAt(details.localPosition),
+            onDoubleTapDown: (details) => _onDoubleTapAt(details.localPosition),
             child: InteractiveViewer(
               transformationController: _transformationController,
               minScale: 0.5,

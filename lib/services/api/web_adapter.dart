@@ -7,11 +7,11 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:logger/logger.dart';
 
 import '../../models/app_models.dart';
+import '../network/network_timeout_settings.dart';
 import '../site_config_service.dart';
 import 'api_exceptions.dart';
 import 'html_extractor.dart';
 import 'site_adapter.dart';
-import '../network/network_timeouts.dart';
 
 /// 配置不完整或不适用于通用 Web 适配器时抛出的异常。
 ///
@@ -37,12 +37,9 @@ class WebAdapterCore {
   static final RegExp _placeholderRegExp = RegExp(r'\{([A-Za-z0-9_]+)\}');
 
   static Dio createCookieDio(SiteConfig config) {
-    final dio = Dio(
+    final dio = NetworkTimeoutSettings.instance.createDio(
       BaseOptions(
         baseUrl: config.baseUrl,
-        connectTimeout: NetworkTimeouts.connect,
-        receiveTimeout: NetworkTimeouts.siteReceive,
-        sendTimeout: NetworkTimeouts.siteSend,
         responseType: ResponseType.plain,
         headers: {'User-Agent': _defaultUserAgent},
       ),

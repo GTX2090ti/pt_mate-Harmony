@@ -48,8 +48,11 @@ AppUpdateFlowController _buildController() {
   return AppUpdateFlowController(
     notificationService: _FakeNotificationService(),
     clearDownloadedApks: () async => 0,
-    startAndroidUpdate:
-        ({required updateResult, required onProgress, cancelToken}) async {},
+    startAndroidUpdate: ({
+      required updateResult,
+      required onProgress,
+      cancelToken,
+    }) async {},
   );
 }
 

@@ -10,21 +10,20 @@ import 'package:webdav_client/webdav_client.dart' as webdav;
 
 import '../support/webdav_test_support.dart';
 
-/// [移植适配-OHOS] 本仓库的 file_picker 是鸿蒙定制副本，`saveFile` 的签名
-/// 与上游 6.x 不同（返回 String?、没有 Windows/Linux/Web 选项），
-/// 因此记录桩按本地签名实现，只关心「有没有真的弹出保存对话框」。
-class _RecordingFilePicker extends FilePicker {
+class _RecordingFilePicker extends FilePickerPlatform {
   int saveCount = 0;
 
   @override
-  Future<String?> saveFile({
+  Future<Uri?> saveFile({
+    required String fileName,
+    required Uint8List bytes,
+    String mimeType = 'application/octet-stream',
     String? dialogTitle,
-    String? fileName,
     String? initialDirectory,
-    FileType type = FileType.any,
-    List<String>? allowedExtensions,
-    Uint8List? bytes,
-    bool lockParentWindow = false,
+    Function(FilePickerStatus)? onFileSaving,
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
   }) async {
     saveCount++;
     return null;
@@ -171,10 +170,12 @@ void main() {
   });
 
   test('mobile upload failure never opens a local file picker', () async {
+    final originalPicker = FilePickerPlatform.instance;
     final picker = _RecordingFilePicker();
-    FilePicker.platform = picker;
+    FilePickerPlatform.instance = picker;
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() {
+      FilePickerPlatform.instance = originalPicker;
       debugDefaultTargetPlatformOverride = null;
     });
     harness.client.onWrite = (_) async => throw const HandshakeException();

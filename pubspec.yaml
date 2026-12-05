@@ -16,11 +16,13 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2.29.8+253
+version: 2.29.9+258
 
 environment:
-  # [移植适配-OHOS] 上游要求 Dart 3.13；鸿蒙定制 SDK 暂无 Dart≥3.13 版本，暂放宽到 ^3.11.0，升级工具链后恢复。
-  sdk: ^3.11.0
+  # 上游 2.29.9 要求 Dart ^3.14.0；主线已切到 Flutter 3.50.0+ohos-1.4.3（Dart 3.14.0）。
+  # flutter 约束比上游放宽一个补丁号：鸿蒙版是 3.50.0，material_ui 只要求 >=3.47.0。
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -31,58 +33,65 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # material_ui 只带 GlobalMaterialLocalizations，widgets/cupertino 两套 delegate
+  # 仍来自 flutter_localizations，所以这个 SDK 包要保留。
   flutter_localizations:
     sdk: flutter
-
+  # [移植适配-OHOS] 上游 2.29.9 引入了 material_ui，但该包所有版本都用穷尽式
+  # switch 匹配 TargetPlatform，鸿蒙 fork 多出 TargetPlatform.ohos 会编译失败
+  # （material_ui-1.12.0 报 134 处、1.11.1 报 168 处 not exhaustively matched）。
+  # material_ui 只是 Flutter material 的副本，因此继续用官方 flutter/material。
+  # material_ui: ^1.11.1
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
+  cupertino_icons: ^2.0.0
   provider: ^6.1.2
   dio: ^5.11.1
-  shared_preferences: ^2.3.2
+  shared_preferences: ^2.5.6
   path_provider: ^2.1.4
   permission_handler: ^13.0.2
   flutter_secure_storage: ^11.2.0
   intl: ^0.20.2
   http_parser: ^4.1.0
-  dynamic_color: ^1.7.0
+  # [移植适配-OHOS] dynamic_color 2.x 依赖 material_ui（同样撞 TargetPlatform.ohos），
+  # 固定回 1.9.0：该版本的 ColorScheme 仍来自 flutter/material，功能一致。
+  dynamic_color: 1.9.0
   flutter_colorpicker: ^1.1.0
-  url_launcher: ^6.3.1
-  package_info_plus: ^8.3.0
-  # flutter_local_notifications: ^22.0.1 # 无 ohos 端口，鸿蒙移植禁用（移植自留 TODO stub）
-  # flutter_downloader: ^1.11.8 # lib 零引用，移除
-  # ota_update: ^7.0.2 # 无 ohos 端口，鸿蒙移植禁用
-  device_info_plus: ^11.3.0
+  url_launcher: ^6.3.3
+  package_info_plus: ^10.2.2
+  # [移植适配-OHOS] 以下三个包无鸿蒙端口，lib/ 零引用，保持禁用：
+  # flutter_local_notifications: ^23.0.4
+  # ota_update: ^7.0.2
+  # webview_flutter: ^4.9.0（统一用 flutter_inappwebview）
+  # webview_flutter_android: ^4.14.1
+  device_info_plus: ^13.3.0
   dart_jsonwebtoken: ^3.1.1
-  # [移植适配-OHOS] flutter_test 固定 clock 1.1.2，上移约束会导致版本求解失败。
-  clock: ^1.1.2
-  crypto: ^3.0.3
+  clock: ^1.1.3
+  crypto: ^3.0.8
   encrypt: ^5.0.3
   flutter_bbcode: ^1.5.1
   bbob_dart: ^0.2.1
-  archive: ^4.0.9
-  # webview_flutter: ^4.9.0 # lib 零引用（统一用 flutter_inappwebview），移除
-  # webview_flutter_android: ^4.12.0 # 同上
-  # [移植适配-OHOS] flutter_inappwebview 6.1.5 官方无 ohos 端口，
-  # 改用 OpenHarmony-SIG 维护的鸿蒙移植版 br_v6.1.5_ohos 分支（底层走系统 ArkWeb 内核）。
-  # 注：git 依赖在 Windows 无开发者模式下需 symlink 无法解析，落为本地副本 path 依赖。
+  archive: ^4.7.1
+  # [移植适配-OHOS] flutter_inappwebview 官方无 ohos 端口，改走 OpenHarmony-SIG
+  # 维护的鸿蒙移植版 br_v6.1.5_ohos 本地副本（底层走系统 ArkWeb 内核）。
+  # 上游已升到 6.x pub 版本，这里仍锁定本地副本。
   flutter_inappwebview:
     path: packages/flutter_inappwebview_ohos/flutter_inappwebview
   beautiful_soup_dart: ^0.3.0
-  file_picker: ^10.3.0
+  file_picker: ^13.4.1
   webdav_client: ^1.2.2
-  flutter_svg: ^2.0.10
+  flutter_svg: ^2.5.1
   uuid: ^4.5.1
   flutter_markdown_plus: ^1.0.7
-  logger: ^2.6.2
-  get_it: ^9.0.5
-  image: ^4.1.7
-  share_plus: ^11.0.0
-  xml: ^7.0.1
-  html: ^0.15.6
-  flutter_widget_from_html_core: ^0.17.0
-  toastification: ^3.0.3
+  logger: ^2.8.0
+  get_it: ^9.3.0
+  image: ^4.13.1
+  share_plus: ^13.3.1
+  xml: ^7.1.0
+  html: ^0.15.7
+  flutter_widget_from_html_core: ^0.17.4
+  toastification: ^3.2.2
   flutter_native_splash: ^2.4.1
 
 
@@ -160,11 +169,10 @@ dependency_overrides:
   # 配合 ArkTS 侧实现（plugins.it_nomads.com/flutter_secure_storage）完成闭环。
   flutter_secure_storage:
     path: packages/flutter_secure_storage_ohos
-  # [移植适配-OHOS] file_picker 10.x 无 ohos 实现：
-  #   - pickFiles 走 MethodChannel 但无接收端 → MissingPluginException
-  #   - saveFile  因 Platform.isAndroid/isIOS 均为 false，落到基类 throw UnimplementedError
-  # 本地副本补了 isOhos 分支，配合 ArkTS 侧 FilePickerOhos.ets（系统 DocumentViewPicker）闭环。
-  file_picker:
+  # [移植适配-OHOS] file_picker 13.x 是联邦式：主包走上游 pub 版本，
+  # ohos 能力由本地实现包 file_picker_ohos 提供（声明 implements: file_picker），
+  # 配合 ArkTS 侧 FilePickerOhos.ets（系统 DocumentViewPicker）闭环。
+  file_picker_ohos:
     path: packages/file_picker_ohos
 
 
