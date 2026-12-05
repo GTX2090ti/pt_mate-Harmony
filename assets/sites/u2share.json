@@ -18,6 +18,7 @@
     "categorySearch": true,
     "advancedSearch": true,
     "showCover": false,
+    "lazyCover": true,
     "nativeDetail": true
   },
   "discountMapping": {

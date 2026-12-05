@@ -4,6 +4,7 @@ import 'package:pt_mate/models/app_models.dart';
 import 'package:pt_mate/services/api/html_extractor.dart';
 import 'package:pt_mate/services/api/nexusphp_web_adapter.dart';
 import 'package:pt_mate/services/torrent_cover_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// 列表/详情封面解析的通用能力回归。
 ///
@@ -11,9 +12,12 @@ import 'package:pt_mate/services/torrent_cover_service.dart';
 /// 时永远不补抓；详情页取图也只读 `src`，懒加载站点（data-src/data-original）
 /// 一律解析不出封面。这里把两条判定固定住。
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   SiteConfig site({
     required SiteType type,
     bool showCover = true,
+    bool lazyCover = false,
     bool supportTorrentDetail = true,
     String id = 'site-x',
   }) {
@@ -24,42 +28,51 @@ void main() {
       siteType: type,
       features: SiteFeatures(
         showCover: showCover,
+        lazyCover: lazyCover,
         supportTorrentDetail: supportTorrentDetail,
       ),
     );
   }
 
   group('TorrentCoverService.siteSupportsLazyCover', () {
-    test('网页型站点 + 开封面 + 可开详情 → 支持补抓', () {
+    test('站点配置显式开启 lazyCover 才补抓', () {
       expect(
         TorrentCoverService.siteSupportsLazyCover(
-          site(type: SiteType.nexusphpweb),
+          site(type: SiteType.nexusphpweb, lazyCover: true),
         ),
         isTrue,
       );
       expect(
-        TorrentCoverService.siteSupportsLazyCover(site(type: SiteType.web)),
+        TorrentCoverService.siteSupportsLazyCover(
+          site(type: SiteType.web, lazyCover: true),
+        ),
         isTrue,
+      );
+    });
+
+    test('没配 lazyCover 的网页型站点默认不补抓', () {
+      expect(
+        TorrentCoverService.siteSupportsLazyCover(
+          site(type: SiteType.nexusphpweb),
+        ),
+        isFalse,
+      );
+      expect(
+        TorrentCoverService.siteSupportsLazyCover(site(type: SiteType.web)),
+        isFalse,
       );
     });
 
     test('API 型站点 → 不支持（详情页没有可解析的 HTML）', () {
       expect(
         TorrentCoverService.siteSupportsLazyCover(
-          site(type: SiteType.nexusphp),
+          site(type: SiteType.nexusphp, lazyCover: true),
         ),
         isFalse,
       );
       expect(
-        TorrentCoverService.siteSupportsLazyCover(site(type: SiteType.mteam)),
-        isFalse,
-      );
-    });
-
-    test('站点没开封面 → 不支持', () {
-      expect(
         TorrentCoverService.siteSupportsLazyCover(
-          site(type: SiteType.nexusphpweb, showCover: false),
+          site(type: SiteType.mteam, lazyCover: true),
         ),
         isFalse,
       );
@@ -68,13 +81,17 @@ void main() {
     test('站点不支持打开详情页 → 不支持', () {
       expect(
         TorrentCoverService.siteSupportsLazyCover(
-          site(type: SiteType.nexusphpweb, supportTorrentDetail: false),
+          site(
+            type: SiteType.nexusphpweb,
+            lazyCover: true,
+            supportTorrentDetail: false,
+          ),
         ),
         isFalse,
       );
     });
 
-    test('U2 原有行为不变', () {
+    test('U2 原有行为不变（列表不显示封面，但懒补开着）', () {
       expect(
         TorrentCoverService.siteSupportsLazyCover(
           SiteConfig(
@@ -83,6 +100,7 @@ void main() {
             baseUrl: 'https://u2.dmhy.org/',
             siteType: SiteType.nexusphpweb,
             templateId: 'u2share',
+            features: const SiteFeatures(showCover: false, lazyCover: true),
           ),
         ),
         isTrue,
@@ -270,6 +288,61 @@ void main() {
       expect(tip, isNotNull);
       final match = RegExp(r'<span title="(.*?)">').firstMatch(tip!);
       expect(match?.group(1), '2026-12-06 14:25:38');
+    });
+  });
+
+  group('TorrentCoverService 解析失败负缓存', () {
+    TorrentItem item(String id) => TorrentItem(
+      id: id,
+      name: 't',
+      smallDescr: '',
+      discountEndTime: null,
+      downloadUrl: null,
+      seeders: 0,
+      leechers: 0,
+      sizeBytes: 0,
+      createdDate: DateTime(2026, 1, 1),
+      imageList: const [],
+      cover: '',
+    );
+
+    test('10 分钟内算冷却，超过后允许重试', () {
+      final now = DateTime(2026, 12, 5, 12);
+      expect(
+        TorrentCoverService.isFailureCoolingDown(
+          now.subtract(const Duration(minutes: 9)),
+          now,
+        ),
+        isTrue,
+      );
+      expect(
+        TorrentCoverService.isFailureCoolingDown(
+          now.subtract(const Duration(minutes: 11)),
+          now,
+        ),
+        isFalse,
+      );
+    });
+
+    test('解析失败后同一目标不重复打详情页', () async {
+      SharedPreferences.setMockInitialValues({});
+      final service = TorrentCoverService.instance;
+      var calls = 0;
+      service.debugFetchCover = (_, _) async {
+        calls++;
+        throw StateError('network down');
+      };
+      addTearDown(() => service.debugFetchCover = null);
+
+      final failedSite = site(
+        type: SiteType.nexusphpweb,
+        lazyCover: true,
+        id: 'cover-fail-site',
+      );
+      final torrent = item('cover-fail-1');
+      expect(await service.resolve(failedSite, torrent), isNull);
+      expect(await service.resolve(failedSite, torrent), isNull);
+      expect(calls, 1);
     });
   });
 }

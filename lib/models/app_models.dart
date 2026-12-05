@@ -509,6 +509,7 @@ class SiteFeatures {
   final bool supportCategories; // 支持分类搜索
   final bool supportAdvancedSearch; // 支持高级搜索
   final bool showCover; // 列表显示封面与评分
+  final bool lazyCover; // 列表无封面时逐条抓详情页首图（仅对明确开启的站点）
   final bool supportCommentDetail; // 支持评论详情
   final bool nativeDetail; // 是否提取DOM原生渲染详情（而非WebView）
 
@@ -523,6 +524,7 @@ class SiteFeatures {
     this.supportCategories = true,
     this.supportAdvancedSearch = true,
     this.showCover = true,
+    this.lazyCover = false,
     this.supportCommentDetail = false,
     this.nativeDetail = false,
   });
@@ -538,6 +540,7 @@ class SiteFeatures {
     bool? supportCategories,
     bool? supportAdvancedSearch,
     bool? showCover,
+    bool? lazyCover,
     bool? supportCommentDetail,
     bool? nativeDetail,
   }) => SiteFeatures(
@@ -551,6 +554,7 @@ class SiteFeatures {
     supportCategories: supportCategories ?? this.supportCategories,
     supportAdvancedSearch: supportAdvancedSearch ?? this.supportAdvancedSearch,
     showCover: showCover ?? this.showCover,
+    lazyCover: lazyCover ?? this.lazyCover,
     supportCommentDetail: supportCommentDetail ?? this.supportCommentDetail,
     nativeDetail: nativeDetail ?? this.nativeDetail,
   );
@@ -566,6 +570,7 @@ class SiteFeatures {
     'supportCategories': supportCategories,
     'supportAdvancedSearch': supportAdvancedSearch,
     'showCover': showCover,
+    'lazyCover': lazyCover,
     'supportCommentDetail': supportCommentDetail,
     'nativeDetail': nativeDetail,
   };
@@ -592,6 +597,7 @@ class SiteFeatures {
         json['supportAdvancedSearch'] as bool? ??
         true,
     showCover: json['showCover'] as bool? ?? true,
+    lazyCover: json['lazyCover'] as bool? ?? false,
     supportCommentDetail:
         json['commentDetail'] ?? json['supportCommentDetail'] as bool? ?? false,
     nativeDetail: json['nativeDetail'] as bool? ?? false,
