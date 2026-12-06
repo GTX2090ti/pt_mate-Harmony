@@ -37,7 +37,7 @@
     "userInfo": {
       "path": "usercp.php",
       "rows": {
-        "selector": "table#info_block > span.medium"
+        "selector": "table#info_block"
       },
       "fields": {
         "userId": {
@@ -53,25 +53,41 @@
           "selector": "a[href^=\"userdetails.php?id=\"] > b",
           "attribute": "text"
         },
-        "uploadedText": {
-          "selector": "table#info_block > span.medium > span:contains(\"上传量\") > next",
-          "attribute": "text"
+        "ratio": {
+          "selector": "",
+          "attribute": "text",
+          "filter": {
+            "name": "regexp",
+            "args": "分享率\\s*[:：]\\s*([\\d.,]+)",
+            "value": "$1"
+          }
         },
-        "downloadedText": {
-          "selector": "table#info_block > span.medium > span:contains(\"下载量\") > next",
-          "attribute": "text"
+        "upload": {
+          "selector": "",
+          "attribute": "text",
+          "filter": {
+            "name": "regexp",
+            "args": "(上传|上傳)(量)?\\s*[:：]\\s*(.*?B)",
+            "value": "$3"
+          }
         },
-        "ratioText": {
-          "selector": "table#info_block > span.medium > span:contains(\"分享率\") > next",
-          "attribute": "text"
+        "download": {
+          "selector": "",
+          "attribute": "text",
+          "filter": {
+            "name": "regexp",
+            "args": "(下载|下載)(量)?\\s*[:：]\\s*(.*?B)",
+            "value": "$3"
+          }
         },
-        "bonusText": {
-          "selector": "table#info_block > span.medium > span:contains(\"魔力值\") > next",
-          "attribute": "text"
-        },
-        "seedingText": {
-          "selector": "table#info_block > span.medium > span:contains(\"做种\") > next",
-          "attribute": "text"
+        "bonus": {
+          "selector": "",
+          "attribute": "text",
+          "filter": {
+            "name": "regexp",
+            "args": "魔力值\\s*[:：]\\s*([\\d.,]+)",
+            "value": "$1"
+          }
         }
       }
     },
@@ -142,11 +158,11 @@
           "attribute": "text"
         },
         "collection": {
-          "selector": "table.torrentname > tbody > tr > img.bookmark",
+          "selector": "@@table.torrentname img.bookmark",
           "attribute": "src"
         },
         "isTop": {
-          "selector": "table.torrentname > img[title~=\"置顶|置頂\"]",
+          "selector": "@@table.torrentname img[title*=\"置顶\"], table.torrentname img[title*=\"置頂\"]",
           "attribute": "src"
         }
       }
@@ -178,7 +194,7 @@
         "selector": "div#kdescr"
       },
       "cover": {
-        "selector": ".movie-poster-col img",
+        "selector": "@@.movie-poster-col img",
         "attribute": "data-src"
       }
     }

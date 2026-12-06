@@ -182,6 +182,10 @@ class NexusPHPWebAdapter extends SiteAdapter
     _requestConfigCache.clear();
   }
 
+  /// 测试钩子：替换内部 Dio，避免单测真的联网。
+  @visibleForTesting
+  void debugUseDio(Dio dio) => _dio = dio;
+
   /// 加载优惠类型映射配置
   Future<void> _loadDiscountMapping() async {
     try {
@@ -1113,21 +1117,25 @@ class NexusPHPWebAdapter extends SiteAdapter
       .replaceAll(RegExp(r'\s*\n\s*'), ' ')
       .trim();
 
-  /// 解析详情页「种子信息」表格（NexusPHP 通用）。
+  /// 详情页信息行的标签规范化：去多余空白、去方括号内容、去首尾冒号。
+  @visibleForTesting
+  static String normalizeInfoLabel(String raw) => _cleanCellText(raw)
+      .replaceAll(RegExp(r'\[[^\]]*\]'), ' ')
+      .replaceAll(RegExp(r'^[\s:：]+'), '')
+      .replaceAll(RegExp(r'[\s:：]+$'), '');
+
+  /// 是否属于「互动/评论/附属」类行，这类行不进种子信息面板。
   ///
-  /// 标准 NexusPHP 详情页是一张两列表格：`td.rowhead` 为标签
-  /// （下载 / 基本信息 / 流量优惠 / 种子信息 / 热度表 / 同伴…），
-  /// 同行其余 `td` 为值。这里按 DOM 顺序收集，供详情页信息面板展示。
-  List<TorrentInfoRow> _parseInfoRows(dynamic soup) {
+  /// 注意：`其它版本` 与 `其他版本` 是同一个含义的两种写法，站点还会带
+  /// 「（关联资源）」后缀；只做精确集合匹配会漏掉后两种，导致详情页渲染出
+  /// 一整段「共 N 个其它版本…」的噪音文本，因此这里用前缀判定。
+  @visibleForTesting
+  static bool isNoisyInfoLabel(String label) {
     // 这些行属于互动/评论，不是种子属性，不放进信息面板。
     const noisyLabels = {
       '下载',
       '评论',
       '感谢者',
-      '其它版本',
-      // 部分站点（如 hdarea）写的是「其他版本（关联资源）」，与上面的「其它版本」
-      // 不是同一个字，靠精确匹配漏掉了，会渲染成一整段“共 N 个其它版本…”的文本。
-      '其他版本',
       '邀请',
       '友情链接',
       '自主声明优惠',
@@ -1142,6 +1150,24 @@ class NexusPHPWebAdapter extends SiteAdapter
       '行为',
       '商品链接',
     };
+    if (noisyLabels.contains(label)) return true;
+    if (label.startsWith('感谢者')) return true;
+    if (label.startsWith('其他版本')) return true;
+    if (label.startsWith('其它版本')) return true;
+    return false;
+  }
+
+  /// 测试入口：用详情页 HTML 直接跑信息行解析（该方法是私有的）。
+  @visibleForTesting
+  List<TorrentInfoRow> debugParseInfoRows(String html) =>
+      _parseInfoRows(BeautifulSoup(html));
+
+  /// 解析详情页「种子信息」表格（NexusPHP 通用）。
+  ///
+  /// 标准 NexusPHP 详情页是一张两列表格：`td.rowhead` 为标签
+  /// （下载 / 基本信息 / 流量优惠 / 种子信息 / 热度表 / 同伴…），
+  /// 同行其余 `td` 为值。这里按 DOM 顺序收集，供详情页信息面板展示。
+  List<TorrentInfoRow> _parseInfoRows(dynamic soup) {
     final rows = <TorrentInfoRow>[];
     final seen = <String>{};
     try {
@@ -1159,18 +1185,9 @@ class NexusPHPWebAdapter extends SiteAdapter
           if (head != null) valueCells.add(td);
         }
         if (head == null || valueCells.isEmpty) continue;
-        final label = _cleanCellText(head.text.toString())
-            .replaceAll(RegExp(r'\[[^\]]*\]'), ' ')
-            .replaceAll(RegExp(r'^[\s:：]+'), '')
-            .replaceAll(RegExp(r'[\s:：]+$'), '');
+        final label = normalizeInfoLabel(head.text.toString());
         if (label.isEmpty || label.length > 12) continue;
-        if (noisyLabels.contains(label) ||
-            label.startsWith('感谢者') ||
-            // 站点常把它写成「其他版本（关联资源）」，带括号后缀，按前缀过滤。
-            label.startsWith('其他版本') ||
-            label.startsWith('其它版本')) {
-          continue;
-        }
+        if (isNoisyInfoLabel(label)) continue;
         if (!seen.add(label)) continue;
         final rawSegments = <String>[];
         for (final td in valueCells) {
@@ -1399,6 +1416,10 @@ class NexusPHPWebAdapter extends SiteAdapter
         detailConfig = await _getFinderConfig('detail');
       } catch (_) {}
 
+      // 整条封面解析共用一份探测预算：简介里的失效外链不能一张张等满超时，
+      // 否则会长时间占住全局 2 个并发槽（见 _CoverProbeBudget）。
+      final probeBudget = _CoverProbeBudget();
+
       // 1) 站点 JSON 显式配了详情页封面（infoFinder.detail.cover）就直接用它，
       //    语义与列表行的 cover 一致：{"selector": ..., "attribute": "data-src"}。
       final coverConfig = detailConfig?['cover'];
@@ -1410,6 +1431,7 @@ class NexusPHPWebAdapter extends SiteAdapter
           final resolved = await _resolveCoverCandidate(
             img,
             coverConfig['attribute'] as String?,
+            probeBudget,
           );
           if (resolved != null) return resolved;
         }
@@ -1426,8 +1448,11 @@ class NexusPHPWebAdapter extends SiteAdapter
           soup.find('div', id: 'kdescr') ?? soup.find('td', id: 'kdescr');
 
       if (container != null) {
-        for (final img in container.findAll('img')) {
-          final resolved = await _resolveCoverCandidate(img, null);
+        // 海报一般在前几张，超出候选上限就不试了，避免死链逐张等超时。
+        for (final img in container
+            .findAll('img')
+            .take(_maxDescriptionCoverCandidates)) {
+          final resolved = await _resolveCoverCandidate(img, null, probeBudget);
           if (resolved != null) return resolved;
         }
       }
@@ -1435,11 +1460,11 @@ class NexusPHPWebAdapter extends SiteAdapter
       // 3) 通用兜底：部分站点（如 hdarea）把竖版海报放在页面顶部的「豆瓣信息卡」
       //    里，既不在简介 #kdescr、也没有可写的站点选择器（卡片结构随站点模板变）。
       //    这里扫全页取第一张来自海报图床的图，按尺寸/URL 特征排除头像小图。
-      final posterFallback = await _firstPosterFallback(soup);
+      final posterFallback = await _firstPosterFallback(soup, probeBudget);
       if (posterFallback != null) return posterFallback;
 
       // 简介里没有图片时，取详情页「AniDB 信息」块中的动画封面
-      return _extractAniDbBlockImage(soup);
+      return _extractAniDbBlockImage(soup, probeBudget);
     } catch (_) {
       return null;
     }
@@ -1488,6 +1513,16 @@ class NexusPHPWebAdapter extends SiteAdapter
     'anidb.net',
   ];
 
+  /// 单次封面解析最多探测几张候选图。简介里的外链图常常早已失效，
+  /// 逐张串行等超时会把全局 2 个并发槽占住几十秒；4 张 × 3s 封顶约 12s。
+  static const int _maxCoverProbes = 4;
+
+  /// 单张候选图的 HEAD 探测超时（原 8s 太长）。超时只影响封面，不必等满。
+  static const Duration _probeImageTimeout = Duration(seconds: 3);
+
+  /// 简介容器里最多试几张图（海报通常就在前几张）。
+  static const int _maxDescriptionCoverCandidates = 3;
+
   /// 判断一张图是不是「头像/剧照小图」而不是海报。
   @visibleForTesting
   static bool isAvatarLike({String? url, String? width, String? height}) {
@@ -1507,8 +1542,12 @@ class NexusPHPWebAdapter extends SiteAdapter
   }
 
   /// 全页扫一遍，取第一张来自海报图床、且不是头像的图。
-  Future<String?> _firstPosterFallback(dynamic soup) async {
+  Future<String?> _firstPosterFallback(
+    dynamic soup,
+    _CoverProbeBudget probeBudget,
+  ) async {
     for (final img in soup.findAll('img')) {
+      if (probeBudget.exhausted) return null;
       final raw = imageSourceOf(img, preferredAttribute: 'data-src');
       if (raw == null) continue;
       final resolved = WebAdapterCore.resolveHttpUrl(raw, _siteConfig.baseUrl);
@@ -1522,13 +1561,17 @@ class NexusPHPWebAdapter extends SiteAdapter
       )) {
         continue;
       }
-      if (await _probeImage(resolved)) return resolved;
+      if (await _probeImage(resolved, probeBudget)) return resolved;
     }
     return null;
   }
 
   /// 把候选图 URL 解析成绝对地址，校验像图片并探测可达后才采用。
-  Future<String?> _resolveCoverCandidate(dynamic img, String? preferred) async {
+  Future<String?> _resolveCoverCandidate(
+    dynamic img,
+    String? preferred,
+    _CoverProbeBudget probeBudget,
+  ) async {
     final raw = imageSourceOf(img, preferredAttribute: preferred);
     if (raw == null) return null;
     final resolved = WebAdapterCore.resolveHttpUrl(raw, _siteConfig.baseUrl);
@@ -1540,19 +1583,22 @@ class NexusPHPWebAdapter extends SiteAdapter
       return null;
     }
     // 简介里的外链图可能早已失效（如旧 Google 相册链接），探测通过才采用。
-    return await _probeImage(resolved) ? resolved : null;
+    return await _probeImage(resolved, probeBudget) ? resolved : null;
   }
 
   /// U2 等站点会在详情页嵌入 AniDB 信息块，其中带一张动画封面图
   /// （位于指向 anidb.net/a{id} 的链接附近）。
-  Future<String?> _extractAniDbBlockImage(dynamic soup) async {
+  Future<String?> _extractAniDbBlockImage(
+    dynamic soup,
+    _CoverProbeBudget probeBudget,
+  ) async {
     try {
       // U2 的 AniDB 信息块：<div id="posteranidb"> 里交替排列
       // 评分星图（pic/anidb_pic/*.gif）和真实海报（anidb/images/<id>.jpg），
       // 只接受海报，跳过评分小图。
       dynamic container = soup.find('div', id: 'posteranidb');
       if (container != null) {
-        final poster = await _firstPosterIn(container);
+        final poster = await _firstPosterIn(container, probeBudget);
         if (poster != null) return poster;
       }
 
@@ -1571,7 +1617,7 @@ class NexusPHPWebAdapter extends SiteAdapter
       for (var depth = 0; depth < 4 && node != null; depth++) {
         node = node.parent;
         if (node == null) break;
-        final poster = await _firstPosterIn(node);
+        final poster = await _firstPosterIn(node, probeBudget);
         if (poster != null) return poster;
       }
       return null;
@@ -1581,9 +1627,13 @@ class NexusPHPWebAdapter extends SiteAdapter
   }
 
   /// 在节点内找到第一张可用海报图（排除评分/图标/表情）。
-  Future<String?> _firstPosterIn(dynamic node) async {
+  Future<String?> _firstPosterIn(
+    dynamic node,
+    _CoverProbeBudget probeBudget,
+  ) async {
     final images = node.findAll('img');
     for (final img in images) {
+      if (probeBudget.exhausted) return null;
       final src = (img.attributes['src'] ?? '').toString().trim();
       if (src.isEmpty) continue;
       if (src.contains('trans.gif') ||
@@ -1596,21 +1646,26 @@ class NexusPHPWebAdapter extends SiteAdapter
       final lower = resolved.toLowerCase();
       if (RegExp(r'\.(jpe?g|png|webp|gif|bmp)(\?|$)').hasMatch(lower) ||
           lower.contains('/pic/')) {
-        if (await _probeImage(resolved)) return resolved;
+        if (await _probeImage(resolved, probeBudget)) return resolved;
       }
     }
     return null;
   }
 
   /// 轻量探测图片地址是否可取：HEAD 2xx 且 Content-Type 为图片。
-  Future<bool> _probeImage(String url) async {
+  ///
+  /// 超时压到 3 秒：失效外链通常直接超时，等满 8 秒会把并发槽拖住。
+  /// 探测次数受 [probeBudget] 限制，超出预算直接判失败。
+  Future<bool> _probeImage(String url, _CoverProbeBudget probeBudget) async {
+    if (probeBudget.exhausted) return false;
+    probeBudget.consume();
     try {
       final response = await _dio.head<dynamic>(
         url,
         options: Options(
           validateStatus: (_) => true,
-          sendTimeout: const Duration(seconds: 8),
-          receiveTimeout: const Duration(seconds: 8),
+          sendTimeout: _probeImageTimeout,
+          receiveTimeout: _probeImageTimeout,
         ),
       );
       final status = response.statusCode ?? 0;
@@ -1955,5 +2010,17 @@ class _SafeContentTypeTransformer extends BackgroundTransformer {
       }
     }
     return super.transformResponse(options, response);
+  }
+}
+
+/// 单次封面解析的探测预算：一条封面最多探测 NexusPHPWebAdapter._maxCoverProbes
+/// 张候选图，用完即停，避免失效外链把并发槽拖住。
+class _CoverProbeBudget {
+  int _remaining = NexusPHPWebAdapter._maxCoverProbes;
+
+  bool get exhausted => _remaining <= 0;
+
+  void consume() {
+    if (_remaining > 0) _remaining--;
   }
 }

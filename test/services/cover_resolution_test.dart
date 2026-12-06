@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:beautiful_soup_dart/beautiful_soup.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pt_mate/models/app_models.dart';
@@ -288,6 +291,95 @@ void main() {
       expect(tip, isNotNull);
       final match = RegExp(r'<span title="(.*?)">').firstMatch(tip!);
       expect(match?.group(1), '2026-12-06 14:25:38');
+    });
+  });
+
+  // 2026-12-05 审查 #4/#5：hdarea 的「收藏」「置顶」与详情封面选择器
+  // 要么层级少写了一层 td（img 恒为 null），要么用自定义引擎的 `.class`
+  // 精确匹配把 `.movie-poster-col img` 截断成容器。这里直接读站点配置，
+  // 用与线上同构的行/详情 HTML 把三条选择器钉住，避免以后再写回层级错误。
+  group('hdarea 站点配置选择器（收藏/置顶/详情封面）', () {
+    final Map<String, dynamic> siteJson =
+        jsonDecode(File('assets/sites/hdarea.json').readAsStringSync())
+            as Map<String, dynamic>;
+    final Map<String, dynamic> searchFields =
+        (siteJson['infoFinder']['search']['fields'] as Map).cast<String, dynamic>();
+
+    String? fieldOf(dynamic row, String key) {
+      final cfg = (searchFields[key] as Map).cast<String, dynamic>();
+      return HtmlExtractor()
+          .extractFieldSync(
+            row,
+            FieldConfig(
+              selector: cfg['selector'] as String,
+              attribute: cfg['attribute'] as String,
+            ),
+          )
+          .raw
+          ?.trim();
+    }
+
+    const rowHtml = '''
+<table class="torrents"><tbody>
+<tr class="nonstick_outer_bg">
+  <td><a href="?cat=402"><img src="pic/cattrans.gif"></a></td>
+  <td><img class="torrent-poster-thumb" src="imdb/thumb/1.jpg"
+       data-full="https://doubaninfo.com/dbposter/1.jpg"></td>
+  <td width="100%"><table class="torrentname"><tbody><tr><td>
+    <img class="sticky" title="置顶" src="pic/sticky.gif">
+    <img class="bookmark" alt="Bookmarked" src="pic/bookmark.gif">
+    <a href="details.php?id=481759" title="Honey S01E05"><b>Honey S01E05 HDR</b></a>
+  </td></tr></tbody></table></td>
+  <td><a href="comment.php?action=add">0</a></td>
+  <td><span title="2026-12-05 14:25:38">1分</span></td>
+  <td class="rowfollow">2.15<br />GB</td>
+</tr>
+</tbody></table>
+''';
+
+    test('收藏标记命中 td 内的 img.bookmark', () {
+      final row = BeautifulSoup(rowHtml)
+          .find('tr', class_: 'nonstick_outer_bg');
+      expect(fieldOf(row, 'collection'), 'pic/bookmark.gif');
+    });
+
+    test('置顶标记命中 td 内 title 含「置顶」的 img', () {
+      final row = BeautifulSoup(rowHtml)
+          .find('tr', class_: 'nonstick_outer_bg');
+      expect(fieldOf(row, 'isTop'), 'pic/sticky.gif');
+    });
+
+    test('无置顶/无收藏的行两个字段都为 null', () {
+      final row = BeautifulSoup(rowHtml.replaceAll(
+        RegExp(r'<img class="(sticky|bookmark)"[^>]*>'),
+        '',
+      )).find('tr', class_: 'nonstick_outer_bg');
+      expect(fieldOf(row, 'collection'), isNull);
+      expect(fieldOf(row, 'isTop'), isNull);
+    });
+
+    test('详情封面选择器能穿透「容器 + 多个 class」找到 img', () {
+      final cover =
+          ((siteJson['infoFinder']['detail'] as Map)['cover'] as Map)
+              .cast<String, dynamic>();
+      // 线上该元素常带额外 class，自定义引擎的精确 class 匹配会漏；
+      // 现在走 @@ 原生 CSS，作为后代选择器匹配。
+      final soup = BeautifulSoup('''
+<div class="movie-poster-col border-box">
+  <img class="poster" src="pic/lazy.gif"
+       data-src="https://img9.doubanio.com/poster/37065422.jpg">
+</div>
+''');
+      final node = HtmlExtractor().findFirstElementBySelector(
+        soup,
+        cover['selector'] as String,
+      );
+      expect(node, isNotNull);
+      expect(node!.name.toString().toLowerCase(), 'img');
+      expect(
+        node.attributes[cover['attribute'] as String],
+        'https://img9.doubanio.com/poster/37065422.jpg',
+      );
     });
   });
 
