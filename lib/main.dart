@@ -41,6 +41,13 @@ void main() async {
         }
       });
 
+      // 网络超时设置只存在内存里，必须在这里载入一次：否则冷启动后静默回默认
+      // 10s/15s，用户在设置页改的值重启即丢。必须在 runApp 之前，保证之后
+      // 创建的所有 Dio（update_service、各站点 adapter）拿到的是用户值。
+      await guardedStartupStep('loadNetworkTimeoutSettings', () async {
+        await NetworkTimeoutSettings.instance.load();
+      });
+
       // [移植适配-OHOS] 首帧优先：先 runApp，其余初始化放后台，避免白屏。
       runApp(const MTeamApp());
 
