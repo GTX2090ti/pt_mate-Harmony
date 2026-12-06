@@ -146,38 +146,26 @@ void main() {
 
     expect(find.byType(TorrentDetailPage), findsNothing);
     expect(controller.goBackCalls, 0);
-    expect(controller.stopLoadingCalls, 1);
-    expect(controller.loadUrls, ['about:blank']);
+    // 详情页不再内联加载站点网页，退出时没有网页需要停载/清理。
+    expect(controller.stopLoadingCalls, 0);
+    expect(controller.loadUrls, isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets('iOS 网页有历史时侧滑直接退出且忽略退出后的网页回调', (tester) async {
+  testWidgets('iOS 不再内联加载站点网页：侧滑直接退出且无网页调用', (tester) async {
     await openDetail(tester, siteConfig: webSite());
-    final webView = webViewPlatform.webView!;
+    expect(find.byType(InAppWebView), findsNothing);
     final controller = webViewPlatform.controller;
-    final wrappedController = webView.controllerFromPlatform(controller);
 
     await swipeBack(tester);
 
     expect(find.text('种子列表'), findsOneWidget);
     expect(controller.canGoBackCalls, 0);
     expect(controller.goBackCalls, 0);
-    expect(controller.stopLoadingCalls, 1);
-    expect(controller.loadUrls, ['about:blank']);
-
-    final url = WebUri('https://example.invalid/details.php?id=42');
-    webView.params.onLoadStart!(wrappedController, url);
-    webView.params.onLoadStop!(wrappedController, url);
-    webView.params.onReceivedError!(
-      wrappedController,
-      WebResourceRequest(url: url, isForMainFrame: true),
-      WebResourceError(type: WebResourceErrorType.UNKNOWN, description: '已退出'),
-    );
-    webView.params.onWebViewCreated!(wrappedController);
-    await tester.pump();
-    expect(tester.takeException(), isNull);
+    expect(controller.stopLoadingCalls, 0);
+    expect(controller.loadUrls, isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets('iOS 导航栏返回直接退出有历史的网页详情', (tester) async {
+  testWidgets('iOS 导航栏返回直接退出网页详情', (tester) async {
     await openDetail(tester, siteConfig: webSite());
 
     await tester.tap(find.byType(BackButton));
@@ -186,10 +174,10 @@ void main() {
     expect(find.byType(TorrentDetailPage), findsNothing);
     expect(webViewPlatform.controller.canGoBackCalls, 0);
     expect(webViewPlatform.controller.goBackCalls, 0);
-    expect(webViewPlatform.controller.stopLoadingCalls, 1);
+    expect(webViewPlatform.controller.stopLoadingCalls, 0);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets('Android 系统返回先退网页历史，无历史后退出并只清理一次', (tester) async {
+  testWidgets('Android 系统返回直接退出详情（不再有内联网页历史）', (tester) async {
     await openDetail(
       tester,
       siteConfig: webSite(),
@@ -200,19 +188,30 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    expect(find.byType(TorrentDetailPage), findsOneWidget);
-    expect(controller.goBackCalls, 1);
-    expect(controller.stopLoadingCalls, 0);
-
-    controller.hasHistory = false;
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-
     expect(find.byType(TorrentDetailPage), findsNothing);
     expect(find.text('种子列表'), findsOneWidget);
-    expect(controller.stopLoadingCalls, 1);
-    expect(controller.loadUrls, ['about:blank']);
+    expect(controller.goBackCalls, 0);
+    expect(controller.stopLoadingCalls, 0);
+    expect(controller.loadUrls, isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('详情页只保留一个悬浮按钮，气泡菜单纯图标可展开收起', (tester) async {
+    await openDetail(tester, siteConfig: webSite());
+
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+
+    // 气泡为纯图标，语义走 Tooltip；下载是唯一必出的动作。
+    expect(find.byTooltip('下载'), findsOneWidget);
+    expect(find.text('下载'), findsNothing);
+
+    // 再点一次 FAB 收起。
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('下载'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('iOS 详情请求未完成时仍可侧滑退出', (tester) async {
     final client = _PendingHttpClient();
@@ -228,7 +227,18 @@ void main() {
           siteType: SiteType.nexusphp,
         ),
       );
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byKey(const ValueKey('detail-skeleton')), findsOneWidget);
+
+      // 骨架卡必须等宽：曾经因为 Card 按最宽灰条收缩，两张卡右边缘错位。
+      final skeletonCards = find.descendant(
+        of: find.byKey(const ValueKey('detail-skeleton')),
+        matching: find.byType(Card),
+      );
+      expect(skeletonCards, findsNWidgets(2));
+      expect(
+        tester.getSize(skeletonCards.at(0)).width,
+        closeTo(tester.getSize(skeletonCards.at(1)).width, 0.5),
+      );
 
       await swipeBack(tester);
 

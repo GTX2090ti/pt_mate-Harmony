@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/app_models.dart';
 import '../pages/torrent_detail_page.dart';
+import '../utils/detail_page_route.dart';
 import '../services/api/api_service.dart';
 import '../services/downloader/disk_guard_service.dart';
 import '../services/downloader/downloader_config.dart';
@@ -32,7 +33,7 @@ abstract final class TorrentSiteActions {
 
       if (!context.mounted) return;
       await Navigator.of(context).push(
-        MaterialPageRoute(
+        DetailPageRoute(
           builder: (context) => TorrentDetailPage(
             torrentItem: torrent,
             siteFeatures: siteConfig.features,

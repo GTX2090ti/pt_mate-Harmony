@@ -35,6 +35,7 @@ import 'package:pt_mate/utils/notification_helper.dart';
 import '../services/downloader/disk_guard_service.dart';
 
 import '../utils/url_launcher_helper.dart';
+import '../utils/detail_page_route.dart';
 
 class AggregateSearchView extends StatefulWidget {
   const AggregateSearchView({
@@ -1064,7 +1065,7 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
       // 4. 跳转到详情页面
       if (!mounted) return;
       await Navigator.of(context).push(
-        MaterialPageRoute(
+        DetailPageRoute(
           builder: (context) => TorrentDetailPage(
             torrentItem: item.torrent,
             siteFeatures: siteConfig.features,

@@ -28,6 +28,7 @@ import '../widgets/full_screen_image_viewer.dart';
 import 'package:pt_mate/utils/notification_helper.dart';
 
 import '../utils/screen_utils.dart';
+import '../utils/detail_page_route.dart';
 
 // 自定义Quote标签处理器
 class CustomQuoteTag extends WrappedStyleTag {
@@ -459,6 +460,17 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
   final Set<String> _expandedAniDbSections = <String>{};
   late bool _isCollected; // 分离收藏状态为独立变量
 
+  /// 详情页右下角「操作」气泡菜单是否展开。
+  bool _actionsOpen = false;
+
+  /// 气泡菜单渲染在 Overlay 独立图层：开合只增删这一层，正文不重建，
+  /// 鸿蒙上也就不会出现「点按钮整屏闪一下」。
+  OverlayEntry? _actionsOverlay;
+  final GlobalKey _fabKey = GlobalKey();
+
+  /// 开合代数：用来让排队中的 postFrame 回调失效，避免快速连点时插入多个图层。
+  int _actionsEpoch = 0;
+
   // 评论相关状态
   bool _commentsLoading = false;
   String? _commentsError;
@@ -491,6 +503,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
 
   @override
   void dispose() {
+    _removeActionsOverlay(rebuild: false);
     _disposeWebView();
     super.dispose();
   }
@@ -517,7 +530,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
   }
 
   Future<void> _loadDetail() async {
-    if (mounted) {
+    // 首次进入时 _loading 已是 true，重复 setState 会让第一帧之后再整页重建，
+    // 鸿蒙上表现为页面「闪一下」；只有重试（有错误）或再次加载才需要置位。
+    if (mounted && (!_loading || _error != null)) {
       setState(() {
         _loading = true;
         _error = null;
@@ -2281,6 +2296,322 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
     );
   }
 
+  /// 打开站点原始详情页（应用内 WebView，仅手动触发）。
+  void _openSitePage() {
+    final url = _detail?.webviewUrl;
+    if (url == null || url.isEmpty) {
+      NotificationHelper.showInfo(context, '暂无可用链接');
+      return;
+    }
+    Navigator.of(context).push(
+      DetailPageRoute(
+        builder: (pageContext) => Scaffold(
+          appBar: buildAccentAppBar(
+            pageContext,
+            title: Text(
+              widget.torrentItem.name,
+              style: const TextStyle(fontSize: 16),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.link),
+                tooltip: '复制链接',
+                onPressed: _copyDetailLink,
+              ),
+            ],
+          ),
+          body: buildWebViewContent(url),
+        ),
+      ),
+    );
+  }
+
+  /// 详情页右下角「操作」气泡菜单：点开后从 FAB 向左铺开一行气泡按钮。
+  ///
+  /// 相比底部弹层，气泡不遮挡正文、手指不用下移，且能一眼看到全部动作。
+  /// 气泡按站点能力动态生成，顺序固定：下载 / 收藏 / 评论 / 网页。
+  List<Widget> _buildActionBubbles() {
+    final scheme = Theme.of(context).colorScheme;
+    final canOpenSitePage = _detail?.webviewUrl != null;
+
+    Widget bubble({
+      required IconData icon,
+      required String label,
+      required VoidCallback onTap,
+      bool primary = false,
+      bool active = false,
+    }) {
+      final Color bg = primary
+          ? scheme.primary
+          : active
+          ? scheme.primaryContainer
+          : scheme.surfaceContainerHigh;
+      final Color fg = primary
+          ? scheme.onPrimary
+          : active
+          ? scheme.onPrimaryContainer
+          : scheme.onSurface;
+      return Padding(
+        padding: const EdgeInsets.only(left: 8),
+        child: Tooltip(
+          message: label,
+          child: Material(
+            color: bg,
+            borderRadius: BorderRadius.circular(999),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+            onTap: () {
+              _closeActions();
+              onTap();
+            },
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: Icon(icon, size: 22, color: fg),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return <Widget>[
+      bubble(
+        icon: Icons.download_outlined,
+        label: '下载',
+        primary: true,
+        onTap: _onDownload,
+      ),
+      if (widget.siteFeatures.supportCollection)
+        bubble(
+          icon: _isCollected ? Icons.favorite : Icons.favorite_border,
+          label: _isCollected ? '已收藏' : '收藏',
+          active: _isCollected,
+          onTap: _onToggleCollection,
+        ),
+      if (widget.siteFeatures.supportCommentDetail)
+        bubble(icon: Icons.comment_outlined, label: '评论', onTap: _openComments),
+      if (canOpenSitePage)
+        bubble(icon: Icons.travel_explore, label: '网页', onTap: _openSitePage),
+    ];
+  }
+
+  /// 正文状态键：只有状态真正变化才触发 AnimatedSwitcher 过渡。
+  String get _bodyStateKey {
+    if (_loading) return 'loading';
+    if (_error != null) return 'error';
+    return 'content';
+  }
+
+  /// 加载中的骨架屏：版式与真实内容一致（信息卡 + 正文卡），
+  /// 避免「空屏 + 突然出现内容」造成的跳变与闪烁。
+  Widget _buildDetailSkeleton() {
+    final scheme = Theme.of(context).colorScheme;
+    Widget bar(double widthFactor, {double height = 10}) {
+      return FractionallySizedBox(
+        widthFactor: widthFactor,
+        alignment: Alignment.centerLeft,
+        child: Container(
+          height: height,
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+      );
+    }
+
+    // 版式对齐真实内容：padding 4 + 居中 + maxWidth 900；卡片必须撑满宽度，
+    // 否则 Card 会被最宽的那根灰条拉出不同宽度，两张卡右边缘对不齐（错位）。
+    return SingleChildScrollView(
+      key: const ValueKey('detail-skeleton'),
+      padding: const EdgeInsets.all(4),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        bar(0.42, height: 14),
+                        const SizedBox(height: 16),
+                        bar(0.95),
+                        const SizedBox(height: 10),
+                        bar(0.88),
+                        const SizedBox(height: 10),
+                        bar(0.66),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        bar(0.3, height: 12),
+                        const SizedBox(height: 14),
+                        bar(0.92),
+                        const SizedBox(height: 10),
+                        bar(0.8),
+                        const SizedBox(height: 10),
+                        bar(0.86),
+                        const SizedBox(height: 10),
+                        bar(0.7),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 正文只做重绘隔离，不再承载遮罩：气泡已经移到 Overlay 图层。
+  Widget _isolateBody(Widget child) {
+    return RepaintBoundary(child: child);
+  }
+
+  void _toggleActions() {
+    if (_actionsOpen) {
+      _closeActions();
+    } else {
+      _openActionsOverlay();
+    }
+  }
+
+  /// 把气泡插到根 Overlay 上，位置跟随 FAB（同一水平线、向左铺开）。
+  void _openActionsOverlay() {
+    _removeActionsOverlay(rebuild: false);
+    final epoch = _actionsEpoch;
+    setState(() => _actionsOpen = true);
+    // 需要等这一帧布局完成，才能拿到 FAB 的全局位置。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // 快速连点（开→关→开）时旧回调必须作废，否则会插入第二个图层。
+      if (!mounted || epoch != _actionsEpoch || !_actionsOpen) return;
+      final fabBox = _fabKey.currentContext?.findRenderObject() as RenderBox?;
+      if (fabBox == null || !fabBox.hasSize) {
+        setState(() => _actionsOpen = false);
+        return;
+      }
+      final overlay = Overlay.of(context, rootOverlay: true);
+
+      _actionsOverlay = OverlayEntry(
+        builder: (overlayContext) {
+          // 位置每次重建都重新算：旋转、分屏、输入法弹出后气泡仍贴着 FAB。
+          final box =
+              _fabKey.currentContext?.findRenderObject() as RenderBox?;
+          if (box == null || !box.hasSize) return const SizedBox.shrink();
+          final origin = box.localToGlobal(Offset.zero);
+          final fabSize = box.size;
+          final screenWidth = MediaQuery.sizeOf(overlayContext).width;
+
+          return Stack(
+            children: [
+              // 点空白处收起：纯手势，不上色。
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _closeActions,
+                ),
+              ),
+              Positioned(
+                // right 值 = 屏宽 - 气泡右边缘（FAB 左边再退 12dp）。
+                right: screenWidth - origin.dx + 12,
+                top: origin.dy + (fabSize.height - 48) / 2,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: origin.dx - 12),
+                  child: _BubbleMenuAppear(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      reverse: true,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: _buildActionBubbles(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+      overlay.insert(_actionsOverlay!);
+    });
+  }
+
+  void _closeActions() {
+    _removeActionsOverlay(rebuild: true);
+  }
+
+  void _removeActionsOverlay({required bool rebuild}) {
+    // 代数自增即让排队中的 postFrame 回调失效。
+    _actionsEpoch++;
+    _actionsOverlay?.remove();
+    _actionsOverlay = null;
+    if (rebuild && mounted && _actionsOpen) {
+      setState(() => _actionsOpen = false);
+    }
+  }
+
+  /// 站点没有可原生渲染的简介时的占位。
+  ///
+  /// 以前这里会直接把站点详情页塞进内嵌 WebView——从列表点进来后整页变成
+  /// 站点网页，观感等同「跳去浏览器」。现在不再自动加载网页：详情页只展示
+  /// 本地解析出的种子信息，需要看原页面由用户自己点右下角按钮。
+  Widget _buildNoInlineDetailFallback() {
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: scheme.outline.withValues(alpha: 0.3)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.article_outlined, size: 44, color: scheme.primary),
+            const SizedBox(height: 14),
+            Text('本站点未提供内联简介', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Text(
+              '简介只在站点网页里，这里不再自动加载。可切到「种子信息」查看已解析的属性，'
+              '或复制链接到外部浏览器查看原始页面。',
+              style: Theme.of(context).textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: _copyDetailLink,
+              icon: const Icon(Icons.link),
+              label: const Text('复制详情链接'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget buildWebViewContent(String webviewUrl) {
     // 检查是否为Android平台
     if (defaultTargetPlatform == TargetPlatform.linux ||
@@ -2428,6 +2759,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
           child: Container(
             margin: const EdgeInsets.all(16),
             decoration: BoxDecoration(
+              // 先铺底色：鸿蒙上 platform view 首帧上屏前是透明的，
+              // 露出下层会看到一帧闪烁。
+              color: Theme.of(context).colorScheme.surface,
               border: Border.all(
                 color: Theme.of(
                   context,
@@ -2435,110 +2769,112 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
               ),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: InAppWebView(
-                initialUrlRequest: URLRequest(
-                  url: WebUri(webviewUrl),
-                  headers:
-                      widget.siteConfig?.cookie != null &&
-                          widget.siteConfig!.cookie!.isNotEmpty
-                      ? {'Cookie': widget.siteConfig!.cookie!}
-                      : null,
-                ),
-                initialSettings: InAppWebViewSettings(
-                  javaScriptEnabled: true,
-                  domStorageEnabled: true,
-                  allowsInlineMediaPlayback: true,
-                  mediaPlaybackRequiresUserGesture: false,
-                  useOnDownloadStart: true,
-                  useShouldOverrideUrlLoading: true,
-                  forceDark: Theme.of(context).brightness == Brightness.dark
-                      ? ForceDark.ON
-                      : ForceDark.OFF,
-                  algorithmicDarkeningAllowed:
-                      Theme.of(context).brightness == Brightness.dark,
-                ),
-                onWebViewCreated: (controller) async {
-                  if (!mounted) return;
-                  _webViewController = controller;
+            child: RepaintBoundary(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: InAppWebView(
+                  initialUrlRequest: URLRequest(
+                    url: WebUri(webviewUrl),
+                    headers:
+                        widget.siteConfig?.cookie != null &&
+                            widget.siteConfig!.cookie!.isNotEmpty
+                        ? {'Cookie': widget.siteConfig!.cookie!}
+                        : null,
+                  ),
+                  initialSettings: InAppWebViewSettings(
+                    javaScriptEnabled: true,
+                    domStorageEnabled: true,
+                    allowsInlineMediaPlayback: true,
+                    mediaPlaybackRequiresUserGesture: false,
+                    useOnDownloadStart: true,
+                    useShouldOverrideUrlLoading: true,
+                    forceDark: Theme.of(context).brightness == Brightness.dark
+                        ? ForceDark.ON
+                        : ForceDark.OFF,
+                    algorithmicDarkeningAllowed:
+                        Theme.of(context).brightness == Brightness.dark,
+                  ),
+                  onWebViewCreated: (controller) async {
+                    if (!mounted) return;
+                    _webViewController = controller;
 
-                  if (widget.siteConfig?.cookie != null &&
-                      widget.siteConfig!.cookie!.isNotEmpty) {
-                    final cookieManager = CookieManager.instance();
-                    final baseUrl = widget.siteConfig!.baseUrl;
-                    final baseUri = Uri.parse(baseUrl);
-                    final cookiePairs = widget.siteConfig!.cookie!.split(';');
-                    for (final pair in cookiePairs) {
-                      final parts = pair.trim().split('=');
-                      if (parts.length == 2) {
-                        await cookieManager.setCookie(
-                          url: WebUri(baseUrl),
-                          name: parts[0].trim(),
-                          value: parts[1].trim(),
-                          domain: baseUri.host,
-                          isHttpOnly: true,
-                        );
+                    if (widget.siteConfig?.cookie != null &&
+                        widget.siteConfig!.cookie!.isNotEmpty) {
+                      final cookieManager = CookieManager.instance();
+                      final baseUrl = widget.siteConfig!.baseUrl;
+                      final baseUri = Uri.parse(baseUrl);
+                      final cookiePairs = widget.siteConfig!.cookie!.split(';');
+                      for (final pair in cookiePairs) {
+                        final parts = pair.trim().split('=');
+                        if (parts.length == 2) {
+                          await cookieManager.setCookie(
+                            url: WebUri(baseUrl),
+                            name: parts[0].trim(),
+                            value: parts[1].trim(),
+                            domain: baseUri.host,
+                            isHttpOnly: true,
+                          );
+                        }
                       }
                     }
-                  }
-                },
-                onLoadStart: (controller, url) {
-                  if (!mounted) return;
-                  setState(() {
-                    _webViewLoading = true;
-                    _webViewError = null;
-                  });
-                },
-                onLoadStop: (controller, url) {
-                  if (!mounted) return;
-                  setState(() {
-                    _webViewLoading = false;
-                    _webViewRetry = 0;
-                  });
-                },
-                onProgressChanged: (controller, progress) {
-                  // 可以在这里显示加载进度
-                },
-                onReceivedError: (controller, request, error) {
-                  if (!mounted) return;
-                  debugPrint(
-                    'WebView错误: ${error.description}, URL: ${request.url}, isForMainFrame: ${request.isForMainFrame}',
-                  );
-                  // 只有主页面加载错误才显示错误信息，子资源错误忽略
-                  if (request.isForMainFrame == true) {
-                    // 连接被拒等错误常常是瞬时抖动：先自动重试一次再报错。
-                    if (_webViewRetry < 1) {
-                      _webViewRetry += 1;
-                      setState(() {
-                        _webViewLoading = true;
-                        _webViewError = null;
-                      });
-                      Future.delayed(const Duration(milliseconds: 900), () {
-                        if (mounted) _webViewController?.reload();
-                      });
-                      return;
-                    }
+                  },
+                  onLoadStart: (controller, url) {
+                    if (!mounted) return;
+                    setState(() {
+                      _webViewLoading = true;
+                      _webViewError = null;
+                    });
+                  },
+                  onLoadStop: (controller, url) {
+                    if (!mounted) return;
                     setState(() {
                       _webViewLoading = false;
-                      _webViewError = '加载错误: ${error.description}';
+                      _webViewRetry = 0;
                     });
-                  } else {
-                    // 子资源加载失败，只打印日志，不影响页面显示
-                    debugPrint('子资源加载失败，忽略: ${request.url}');
-                  }
-                },
-                shouldOverrideUrlLoading: (controller, navigationAction) async {
-                  final url = navigationAction.request.url.toString();
+                  },
+                  onProgressChanged: (controller, progress) {
+                    // 可以在这里显示加载进度
+                  },
+                  onReceivedError: (controller, request, error) {
+                    if (!mounted) return;
+                    debugPrint(
+                      'WebView错误: ${error.description}, URL: ${request.url}, isForMainFrame: ${request.isForMainFrame}',
+                    );
+                    // 只有主页面加载错误才显示错误信息，子资源错误忽略
+                    if (request.isForMainFrame == true) {
+                      // 连接被拒等错误常常是瞬时抖动：先自动重试一次再报错。
+                      if (_webViewRetry < 1) {
+                        _webViewRetry += 1;
+                        setState(() {
+                          _webViewLoading = true;
+                          _webViewError = null;
+                        });
+                        Future.delayed(const Duration(milliseconds: 900), () {
+                          if (mounted) _webViewController?.reload();
+                        });
+                        return;
+                      }
+                      setState(() {
+                        _webViewLoading = false;
+                        _webViewError = '加载错误: ${error.description}';
+                      });
+                    } else {
+                      // 子资源加载失败，只打印日志，不影响页面显示
+                      debugPrint('子资源加载失败，忽略: ${request.url}');
+                    }
+                  },
+                  shouldOverrideUrlLoading: (controller, navigationAction) async {
+                    final url = navigationAction.request.url.toString();
 
-                  // 如果是下载链接，使用系统浏览器打开
-                  if (url.contains('download') || url.contains('.torrent')) {
-                    // 可以在这里处理下载逻辑
-                    return NavigationActionPolicy.CANCEL;
-                  }
+                    // 如果是下载链接，使用系统浏览器打开
+                    if (url.contains('download') || url.contains('.torrent')) {
+                      // 可以在这里处理下载逻辑
+                      return NavigationActionPolicy.CANCEL;
+                    }
 
-                  return NavigationActionPolicy.ALLOW;
-                },
+                    return NavigationActionPolicy.ALLOW;
+                  },
+                ),
               ),
             ),
           ),
@@ -2751,9 +3087,20 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
             ),
           ],
         ),
-        body: _buildBodyWithDetailTabs(
+        body: _isolateBody(
+          // 状态切换（加载中 → 内容 / 错误）用淡入淡出过渡。原来是硬切：
+          // 骨架/spinner 的整棵子树被直接换成 TabBarView，第一帧重绘看起来
+          // 就是「闪一下」。key 不变时不触发切换动画，避免评论等后续
+          // setState 反复闪。
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            switchInCurve: Curves.easeOut,
+            switchOutCurve: Curves.easeIn,
+            child: KeyedSubtree(
+              key: ValueKey(_bodyStateKey),
+              child: _buildBodyWithDetailTabs(
           _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? _buildDetailSkeleton()
               : _error != null
               ? Center(
                   child: Column(
@@ -2919,160 +3266,22 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
                   ),
                 )
               : _detail?.webviewUrl != null
-              ? buildWebViewContent(_detail!.webviewUrl!)
+              ? _buildNoInlineDetailFallback()
               : const Center(child: Text('暂无详情')),
+          ),
+            ),
+          ),
         ),
         floatingActionButton: Builder(
           builder: (context) {
-            final isDesktop = ScreenUtils.isLargeScreen(context);
-            return Column(
-              mainAxisAlignment: MainAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                // 在浏览器中打开按钮 - 当原生渲染（HTML或BBCode）且webviewUrl可用时显示
-                if (_detail?.webviewUrl != null &&
-                    ((_detail?.descrHtml != null &&
-                            _detail!.descrHtml!.isNotEmpty) ||
-                        (_detail?.descr != null &&
-                            _detail!.descr.toString().isNotEmpty))) ...[
-                  isDesktop
-                      ? FloatingActionButton.extended(
-                          heroTag: "openBrowser",
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (context) => Scaffold(
-                                  appBar: buildAccentAppBar(
-                                    context,
-                                    title: Text(
-                                      widget.torrentItem.name,
-                                      style: const TextStyle(fontSize: 16),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    actions: [
-                                      IconButton(
-                                        icon: const Icon(Icons.link),
-                                        tooltip: '复制链接',
-                                        onPressed: _copyDetailLink,
-                                      ),
-                                    ],
-                                  ),
-                                  body: buildWebViewContent(
-                                    _detail!.webviewUrl!,
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                          tooltip: '在浏览器中打开',
-                          icon: const Icon(Icons.open_in_browser),
-                          label: const Text('在浏览器中打开'),
-                        )
-                      : FloatingActionButton(
-                          heroTag: "openBrowser",
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (context) => Scaffold(
-                                  appBar: buildAccentAppBar(
-                                    context,
-                                    title: Text(
-                                      widget.torrentItem.name,
-                                      style: const TextStyle(fontSize: 16),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    actions: [
-                                      IconButton(
-                                        icon: const Icon(Icons.link),
-                                        tooltip: '复制链接',
-                                        onPressed: _copyDetailLink,
-                                      ),
-                                    ],
-                                  ),
-                                  body: buildWebViewContent(
-                                    _detail!.webviewUrl!,
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                          tooltip: '在浏览器中打开',
-                          child: const Icon(Icons.open_in_browser),
-                        ),
-                  const SizedBox(height: 16),
-                ],
-                // 评论按钮 - 仅在支持评论详情时显示
-                if (widget.siteFeatures.supportCommentDetail) ...[
-                  isDesktop
-                      ? FloatingActionButton.extended(
-                          heroTag: "comment",
-                          onPressed: _openComments,
-                          tooltip: '评论',
-                          icon: const Icon(Icons.comment),
-                          label: const Text('评论'),
-                        )
-                      : FloatingActionButton(
-                          heroTag: "comment",
-                          onPressed: _openComments,
-                          tooltip: '评论',
-                          child: const Icon(Icons.comment),
-                        ),
-                  const SizedBox(height: 16),
-                ],
-                // 收藏按钮
-                if (widget.siteFeatures.supportCollection) ...[
-                  isDesktop
-                      ? FloatingActionButton.extended(
-                          heroTag: "favorite",
-                          onPressed: _onToggleCollection,
-                          backgroundColor: _isCollected ? Colors.red : null,
-                          tooltip: _isCollected ? '取消收藏' : '收藏',
-                          icon: Icon(
-                            _isCollected
-                                ? Icons.favorite
-                                : Icons.favorite_border,
-                            color: _isCollected ? Colors.white : null,
-                          ),
-                          label: Text(
-                            _isCollected ? '取消收藏' : '收藏',
-                            style: TextStyle(
-                              color: _isCollected ? Colors.white : null,
-                            ),
-                          ),
-                        )
-                      : FloatingActionButton(
-                          heroTag: "favorite",
-                          onPressed: _onToggleCollection,
-                          backgroundColor: _isCollected ? Colors.red : null,
-                          tooltip: _isCollected ? '取消收藏' : '收藏',
-                          child: Icon(
-                            _isCollected
-                                ? Icons.favorite
-                                : Icons.favorite_border,
-                            color: _isCollected ? Colors.white : null,
-                          ),
-                        ),
-                  const SizedBox(height: 16),
-                ],
-                // 下载按钮
-                isDesktop
-                    ? FloatingActionButton.extended(
-                        heroTag: "download",
-                        onPressed: _onDownload,
-                        tooltip: '下载',
-                        icon: const Icon(Icons.download_outlined),
-                        label: const Text('下载'),
-                      )
-                    : FloatingActionButton(
-                        heroTag: "download",
-                        onPressed: _onDownload,
-                        tooltip: '下载',
-                        child: const Icon(Icons.download_outlined),
-                      ),
-              ],
+            // 气泡不再挂在 FAB 旁边：开合会重建正文。改成点按钮后在 Overlay
+            // 图层上按 FAB 位置铺开（见 _openActionsOverlay），正文零重建。
+            return FloatingActionButton(
+              key: _fabKey,
+              heroTag: 'detail-actions',
+              onPressed: _toggleActions,
+              tooltip: _actionsOpen ? '收起操作' : '操作',
+              child: Icon(_actionsOpen ? Icons.close : Icons.more_horiz),
             );
           },
         ),
@@ -3124,6 +3333,32 @@ class _AniDbPosterState extends State<_AniDbPoster> {
           ),
         );
       },
+    );
+  }
+}
+
+/// 气泡菜单入场的淡入 + 左移，仅作用在 Overlay 图层，不触碰正文。
+class _BubbleMenuAppear extends StatelessWidget {
+  const _BubbleMenuAppear({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, inner) {
+        return Opacity(
+          opacity: value,
+          child: Transform.translate(
+            offset: Offset(12 * (1 - value), 0),
+            child: inner,
+          ),
+        );
+      },
+      child: child,
     );
   }
 }

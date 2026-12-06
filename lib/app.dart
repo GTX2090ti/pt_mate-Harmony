@@ -64,6 +64,7 @@ import 'widgets/update_notification_dialog.dart';
 import 'package:pt_mate/utils/notification_helper.dart';
 
 import 'utils/screen_utils.dart';
+import 'utils/detail_page_route.dart';
 import 'utils/url_launcher_helper.dart';
 
 // 全局日志实例，供本文件内多个类使用
@@ -2857,7 +2858,7 @@ class _HomePageState extends State<HomePage> {
     }
 
     await Navigator.of(context).push(
-      MaterialPageRoute(
+      DetailPageRoute(
         builder: (context) => TorrentDetailPage(
           torrentItem: item,
           siteFeatures: _currentSite?.features ?? SiteFeatures.mteamDefault,
