@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/app_models.dart';
 import '../utils/backup_migrators.dart';
+import '../utils/file_picker_utils.dart';
 import 'downloader/downloader_config.dart';
 import 'storage/storage_service.dart';
 import 'webdav_service.dart';
@@ -308,7 +309,7 @@ class BackupService {
           initialDirectory: initialDirectory,
           bytes: Uint8List.fromList(utf8.encode(prepared.content)),
         );
-        result = savedUri?.toFilePath();
+        result = savedUri == null ? null : filePickerLocation(savedUri);
 
         if (result != null) {
           _storageService.requireSecureStorageOperationEpoch(
@@ -327,7 +328,7 @@ class BackupService {
           fileName: prepared.fileName,
           bytes: Uint8List.fromList(utf8.encode(prepared.content)),
         );
-        result = savedUri?.toFilePath();
+        result = savedUri == null ? null : filePickerLocation(savedUri);
         debugPrint('📤 备份导出: FilePicker.saveFile 返回=$result');
       }
 
@@ -370,9 +371,11 @@ class BackupService {
         fileName: fileName,
         bytes: Uint8List.fromList(utf8.encode(content)),
       );
-      final path = savedUri?.toFilePath();
-      if (path == null) return null;
-      return LegacyMigrationBackupExport(path: path, backup: backup);
+      if (savedUri == null) return null;
+      return LegacyMigrationBackupExport(
+        path: filePickerLocation(savedUri),
+        backup: backup,
+      );
     } on SecureStorageUnavailableException {
       rethrow;
     } catch (error) {
@@ -383,16 +386,17 @@ class BackupService {
   // 从文件导入备份
   Future<BackupData?> importBackup() async {
     try {
-      final picked = await FilePicker.pickFiles(
+      final result = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['json'],
         dialogTitle: '选择备份文件',
       );
-      final pickedPath = picked.isEmpty ? null : picked.first.path;
 
-      if (pickedPath != null) {
-        final file = File(pickedPath);
-        final content = await file.readAsString();
+      if (result != null) {
+        // 用 PlatformFile 自身的读取通道，而不是拼本地路径：Android 的
+        // SAF 文档返回的是 content:// URI，没有可读的文件路径；鸿蒙侧
+        // 实现的 OhosPlatformFile 则落到沙箱真实路径，两边都能读。
+        final content = utf8.decode(await result.readAsBytes());
         var json = jsonDecode(content) as Map<String, dynamic>;
 
         // 检查是否需要数据迁移
@@ -717,7 +721,7 @@ class BackupService {
             initialDirectory: initialDirectory,
             bytes: Uint8List.fromList(utf8.encode(prepared.content)),
           );
-          final result = savedUri?.toFilePath();
+          final result = savedUri == null ? null : filePickerLocation(savedUri);
 
           if (result != null) {
             _storageService.requireSecureStorageOperationEpoch(
@@ -735,7 +739,7 @@ class BackupService {
           fileName: prepared.fileName,
           bytes: Uint8List.fromList(utf8.encode(prepared.content)),
         );
-        return savedUri?.toFilePath();
+        return savedUri == null ? null : filePickerLocation(savedUri);
       }
     } on SecureStorageUnavailableException catch (e) {
       debugPrint('⛔ WebDAV 导出失败(secure storage): $e');

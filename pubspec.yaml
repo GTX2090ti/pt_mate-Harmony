@@ -80,6 +80,15 @@ dependencies:
     path: packages/flutter_inappwebview_ohos/flutter_inappwebview
   beautiful_soup_dart: ^0.3.0
   file_picker: ^13.4.1
+  # [移植适配-OHOS] file_picker 13.x 的 ohos 端联邦式实现。
+  # 必须写进 dependencies（而不是只写 dependency_overrides）：flutter 的插件
+  # 发现只遍历 dependencies 依赖图，只在 overrides 里的包不会进
+  # dart_plugin_registrant，FilePickerOhos.registerWith() 永远不会被调用。
+  # 后果是 ohos 上 FilePickerPlatform.instance 停留在 file_picker_platform_interface
+  # 的空实现 MethodChannelFilePicker（4.3.0 里它只剩通道、不含任何方法体），
+  # pickFiles()/saveFile() 一律抛 UnimplementedError，备份导入与导出双双失败。
+  file_picker_ohos:
+    path: packages/file_picker_ohos
   webdav_client: ^1.2.2
   flutter_svg: ^2.5.1
   uuid: ^4.5.1
@@ -172,6 +181,8 @@ dependency_overrides:
   # [移植适配-OHOS] file_picker 13.x 是联邦式：主包走上游 pub 版本，
   # ohos 能力由本地实现包 file_picker_ohos 提供（声明 implements: file_picker），
   # 配合 ArkTS 侧 FilePickerOhos.ets（系统 DocumentViewPicker）闭环。
+  # 注意：光有这条 override 不够——flutter 的插件发现只遍历 dependencies 依赖图，
+  # file_picker_ohos 必须同时列在 dependencies: 里才会进 dart_plugin_registrant。
   file_picker_ohos:
     path: packages/file_picker_ohos
 
