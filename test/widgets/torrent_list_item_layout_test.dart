@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:pt_mate/models/app_models.dart';
 import 'package:pt_mate/services/settings/display_settings_manager.dart';
 import 'package:pt_mate/services/storage/storage_service.dart';
+import 'package:pt_mate/utils/motion.dart';
 import 'package:pt_mate/widgets/torrent_list_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -31,6 +32,7 @@ void main() {
     bool isAggregateMode = false,
     String? siteName,
     List<SiteConfig> siteConfigs = const [],
+    VoidCallback? onTap,
   }) {
     return MaterialApp(
       home: Scaffold(
@@ -54,6 +56,7 @@ void main() {
                 showCoverSetting: false,
                 isAggregateMode: isAggregateMode,
                 siteName: siteName,
+                onTap: onTap,
               ),
             ),
           ),
@@ -140,6 +143,40 @@ void main() {
       createWidgetUnderTest(width: 360, torrent: createDiscountTorrent()),
     );
     expect(find.text('FREE'), findsOneWidget);
+  });
+
+  testWidgets('按下列表项时轻微缩放，松开后恢复', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      createWidgetUnderTest(
+        width: 360,
+        torrent: createDiscountTorrent(),
+        onTap: () {},
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    AnimatedScale scaleWidget() => tester.widget<AnimatedScale>(
+      find.descendant(
+        of: find.byType(TorrentListItem),
+        matching: find.byType(AnimatedScale),
+      ),
+    );
+    expect(scaleWidget().scale, 1.0);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(TorrentListItem)),
+    );
+    await tester.pump();
+    expect(scaleWidget().scale, AppMotion.pressScale);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(scaleWidget().scale, 1.0);
   });
 
   testWidgets('mobile torrent size stays on one line on narrow screens', (

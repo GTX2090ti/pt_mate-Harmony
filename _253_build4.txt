@@ -1,0 +1,18 @@
+/c/Users/qaz22/.profile: line 2: /c/Users/qaz22/.local/bin/env: No such file or directory
+==> 构建 HAP (release, 跳过 flutter 侧签名)
+Flutter assets will be downloaded from https://storage.flutter-io.cn. Make sure you trust this source!
+[!] Warning: Building for device with codesigning disabled. You will have to manually codesign before deploying to device.
+start hap build...
+Running Hvigor task assembleHap...                                 61.1s
+√ Built build\ohos\hap\entry-default-unsigned.hap (36.3MB).
+==> 产物: hap/PTMate-253-unsigned.hap
+-rw-r--r-- 1 qaz22 197609 37M 12月  5 13:34 hap/PTMate-253-unsigned.hap
+-rw-r--r-- 1 qaz22 197609  90 12月  5 13:34 hap/PTMate-253-unsigned.hap.sha256
+==> 归档历史版本
+归档: PTMate-252-signed.hap
+归档: PTMate-252-unsigned.hap
+---
+顶层保留 1 个版本，最新为: PTMate-253-unsigned.hap
+已归档 2 个，跳过 0 个（同名已存在）
+归档目录: /d/DSHX/PT-MATE/hap/archive（58 个包）
+==> 完成

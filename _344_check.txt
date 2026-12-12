@@ -1,0 +1,13 @@
+/c/Users/qaz22/.profile: line 2: /c/Users/qaz22/.local/bin/env: No such file or directory
+-rw-r--r-- 1 qaz22 197609 36817902 12月  4 22:11 build/ohos/hap/entry-default-unsigned.hap
+92da91735e9ee4483c2e40a6ec1297f5617b79e82ed028e5be80abce6fbe4f8f *build/ohos/hap/entry-default-unsigned.hap
+--- module.json ---
+{"app":{"iconId":16777217,"minPatchAPIVersion":0,"debug":false,"targetPatchAPIVersion":0,"minMinorAPIVersion":0,"minAPIVersion":50100018,"icon":"$media:app_icon","buildMode":"release","label":"$string:app_name","bundleType":"app","versionName":"2.29.8","versionCode":252,"appEnvironments":[],"compileSdkType":"HarmonyOS","labelId":16777216,"compileSdkVersion":"26.0.0.105","targetAPIVersion":260000026,"vendor":"example","bundleName":"com.github.justlookatnow.pt_mate","apiReleaseType":"Release","targetMinorAPIVersion":0},"module":{"virtualMachine":"ark13.0.1.0","mainElement":"EntryAbility","installationFree":false,"deliveryWithInstall":true,"requestPermissions":[{"name":"ohos.permission.INTERNET"}],"description":"$string:module_desc","compileMode":"esmodule","type":"entry","dependencies":[],"a
+--- 插件符号 ---
+SharedPreferencesOhos=5
+SecureStorageOhos=5
+FilePickerOhos=5
+PackageInfoOhos=5
+PathProviderOhos=5
+ManualPluginRegistrant=5
+InAppWebViewFlutterPlugin=5

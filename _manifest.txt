@@ -1,0 +1,97 @@
+/c/Users/qaz22/.profile: line 2: /c/Users/qaz22/.local/bin/env: No such file or directory
+🔍 正在扫描网站配置文件...
+📋 找到 42 个网站配置文件:
+   - afun.json
+   - agsvpt.json
+   - audiences.json
+   - btschool.json
+   - cbg.json
+   - cspt.json
+   - dicmusic.json
+   - dubhe.json
+   - frds.json
+   - freefarm.json
+   - hdarea.json
+   - hddolby.json
+   - hdfans.json
+   - hdkyl.json
+   - hhanclub.json
+   - htpt.json
+   - hxpt.json
+   - jpopsuki.json
+   - lajidui.json
+   - luckpt.json
+   - momentpt.json
+   - monikadesign.json
+   - mteam.json
+   - nicept.json
+   - opencd.json
+   - ourbits.json
+   - piggo.json
+   - ptfans.json
+   - ptgtk.json
+   - ptskit.json
+   - pttime.json
+   - ptzone.json
+   - qingwapt.json
+   - rousi.json
+   - rousipro.json
+   - ssd.json
+   - ttg.json
+   - u2share.json
+   - ubits.json
+   - xingtan.json
+   - xingyunge.json
+   - zmpt.json
+🔧 正在生成 sites_manifest.json...
+✅ sites_manifest.json 生成完成!
+
+📄 生成的内容:
+{
+  "sites": [
+    "afun.json",
+    "agsvpt.json",
+    "audiences.json",
+    "btschool.json",
+    "cbg.json",
+    "cspt.json",
+    "dicmusic.json",
+    "dubhe.json",
+    "frds.json",
+    "freefarm.json",
+    "hdarea.json",
+    "hddolby.json",
+    "hdfans.json",
+    "hdkyl.json",
+    "hhanclub.json",
+    "htpt.json",
+    "hxpt.json",
+    "jpopsuki.json",
+    "lajidui.json",
+    "luckpt.json",
+    "momentpt.json",
+    "monikadesign.json",
+    "mteam.json",
+    "nicept.json",
+    "opencd.json",
+    "ourbits.json",
+    "piggo.json",
+    "ptfans.json",
+    "ptgtk.json",
+    "ptskit.json",
+    "pttime.json",
+    "ptzone.json",
+    "qingwapt.json",
+    "rousi.json",
+    "rousipro.json",
+    "ssd.json",
+    "ttg.json",
+    "u2share.json",
+    "ubits.json",
+    "xingtan.json",
+    "xingyunge.json",
+    "zmpt.json"
+  ]
+}
+
+❌ 错误: 生成的 JSON 格式不正确

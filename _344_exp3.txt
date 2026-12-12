@@ -1,0 +1,15 @@
+/c/Users/qaz22/.profile: line 2: /c/Users/qaz22/.local/bin/env: No such file or directory
+--- 当前(带 override) ---
+pointycastle="4.0.0"
+encrypt="5.0.3"
+dart_jsonwebtoken="3.4.1"
+xml="7.0.1"
+webdav_client="1.2.2"
+D exit=0
+--- 去掉 pointycastle override 后 ---
+pointycastle="3.9.1"
+encrypt="5.0.3"
+dart_jsonwebtoken="3.1.1"
+xml="7.0.1"
+webdav_client="1.2.2"
+restore exit=0

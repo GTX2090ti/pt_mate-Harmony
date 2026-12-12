@@ -1,0 +1,4 @@
+/c/Users/qaz22/.profile: line 2: /c/Users/qaz22/.local/bin/env: No such file or directory
+Changed 1 dependency!
+7 packages have newer versions incompatible with dependency constraints.
+Try `dart pub outdated` for more information.

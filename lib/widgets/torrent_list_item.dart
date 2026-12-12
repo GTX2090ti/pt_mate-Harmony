@@ -14,6 +14,7 @@ import '../services/torrent_cover_service.dart';
 import 'dart:math' as math;
 
 import '../utils/format.dart';
+import '../utils/motion.dart';
 import 'cached_network_image.dart';
 import 'full_screen_image_viewer.dart';
 import 'torrent_swipe_actions.dart';
@@ -36,6 +37,64 @@ bool _hasRatingValue(String? r) {
   if (m == null) return false;
   final v = double.tryParse(m.group(1)!);
   return v != null && v > 0;
+}
+
+/// 列表项轻量按压反馈：按下时轻微缩小，松手/滑动即恢复。
+///
+/// 用 [Listener] 监听原始指针而不是再加一个手势识别器，因此不会和列表项
+/// 已有的点击、长按、左右滑动抢手势；缩放在合成层完成，重绘开销很小。
+class _PressFeedback extends StatefulWidget {
+  const _PressFeedback({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_PressFeedback> createState() => _PressFeedbackState();
+}
+
+class _PressFeedbackState extends State<_PressFeedback> {
+  bool _pressed = false;
+  Offset? _downPosition;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  void _handleDown(PointerDownEvent event) {
+    _downPosition = event.position;
+    _setPressed(true);
+  }
+
+  void _handleMove(PointerMoveEvent event) {
+    if (!_pressed) return;
+    final start = _downPosition;
+    // 一旦明显移动（滚动或滑动操作），立刻取消按压态，避免整段滚动都缩着。
+    if (start != null && (event.position - start).distance > 8) {
+      _setPressed(false);
+    }
+  }
+
+  void _handleUp() {
+    _downPosition = null;
+    _setPressed(false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: _handleDown,
+      onPointerMove: _handleMove,
+      onPointerUp: (_) => _handleUp(),
+      onPointerCancel: (_) => _handleUp(),
+      child: AnimatedScale(
+        scale: _pressed ? AppMotion.pressScale : 1.0,
+        duration: AppMotion.scaledDuration(context, AppMotion.pressDuration),
+        curve: Curves.easeOut,
+        child: widget.child,
+      ),
+    );
+  }
 }
 
 Color _resolveAggregateSiteColor(BuildContext context, String siteName) {
@@ -220,6 +279,11 @@ class TorrentListItem extends StatelessWidget {
         ],
       ),
     );
+
+    // 仅在可点击时包一层轻量按压反馈；不可点击的条目保持原样。
+    if (onTap != null) {
+      mainContent = _PressFeedback(child: mainContent);
+    }
 
     // 移动布局可选择按钮菜单或直接执行双向滑动操作。
     if (isMobile) {

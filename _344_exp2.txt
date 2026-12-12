@@ -1,0 +1,24 @@
+/c/Users/qaz22/.profile: line 2: /c/Users/qaz22/.local/bin/env: No such file or directory
+  image: ^4.1.7
+  share_plus: ^11.0.0
+  xml: ^7.0.1
+  html: ^0.15.6
+  flutter_widget_from_html_core: ^0.17.0
+  # [上游] webdav_client 1.2.2 still declares xml ^6.2.2, but only uses DOM APIs
+  # retained by xml 7. Keep the project on the audited xml 7 line.
+  # xml: ^7.0.1
+  # [上游] encrypt 5.0.3 still caps PointyCastle at 3.x. Its AES surface used here is
+  # compatible with 4.x, which is required by dart_jsonwebtoken 3.4.1.
+C exit=1
+Because webdav_client 1.2.2 depends on xml ^6.2.2 and no versions of webdav_client match >1.2.2 <2.0.0, webdav_client ^1.2.2 requires xml ^6.2.2.
+So, because pt_mate depends on both webdav_client ^1.2.2 and xml ^7.0.1, version solving failed.
+--- C 解析结果 ---
+  dart_jsonwebtoken:	  encrypt:
+  pointycastle:	  webdav_client:
+  xml:	
+D exit=0
+--- D 解析结果 ---
+  dart_jsonwebtoken:	  encrypt:
+  pointycastle:	  webdav_client:
+  xml:	
+=== 还原完成 ===

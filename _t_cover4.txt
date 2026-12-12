@@ -1,0 +1,49 @@
+/c/Users/qaz22/.profile: line 2: /c/Users/qaz22/.local/bin/env: No such file or directory
+Flutter assets will be downloaded from https://storage.flutter-io.cn. Make sure you trust this source!
+00:00 +0: loading D:/DSHX/PT-MATE/test/services/cover_resolution_test.dart
+00:00 +0: TorrentCoverService.siteSupportsLazyCover 网页型站点 + 开封面 + 可开详情 → 支持补抓
+00:00 +1: TorrentCoverService.siteSupportsLazyCover API 型站点 → 不支持（详情页没有可解析的 HTML）
+00:00 +2: TorrentCoverService.siteSupportsLazyCover 站点没开封面 → 不支持
+00:00 +3: TorrentCoverService.siteSupportsLazyCover 站点不支持打开详情页 → 不支持
+00:00 +4: TorrentCoverService.siteSupportsLazyCover U2 原有行为不变
+00:00 +5: TorrentCoverService.siteSupportsLazyCover null 站点 → 不支持
+00:00 +6: NexusPHPWebAdapter.imageSourceOf（src → data-src → data-original） 普通 src 直接取
+00:00 +7: NexusPHPWebAdapter.imageSourceOf（src → data-src → data-original） 只有 data-src 时回退取 data-src
+00:00 +8: NexusPHPWebAdapter.imageSourceOf（src → data-src → data-original） src 是占位图时跳过，继续取 data-src
+00:00 +9: NexusPHPWebAdapter.imageSourceOf（src → data-src → data-original） 只有 data-original 时回退取 data-original
+00:00 +10: NexusPHPWebAdapter.imageSourceOf（src → data-src → data-original） 站点配置的属性优先
+00:00 +11: NexusPHPWebAdapter.imageSourceOf（src → data-src → data-original） 内联 data: 占位被跳过
+00:00 +12: NexusPHPWebAdapter.imageSourceOf（src → data-src → data-original） 没有任何可用地址返回 null
+00:00 +13: 详情页海报兜底：豆瓣卡片海报 vs 头像小图 豆瓣竖版海报算封面候选
+00:00 +14: 详情页海报兜底：豆瓣卡片海报 vs 头像小图 豆瓣演员头像被排除（celebrity + 小尺寸）
+00:00 +15: 详情页海报兜底：豆瓣卡片海报 vs 头像小图 按宽高排除头像缩略图
+00:00 +16: hdarea 真实列表行解析 (setUpAll)
+00:00 +16: hdarea 真实列表行解析 行选择器命中 tr.nonstick_outer_bg
+00:00 +17: hdarea 真实列表行解析 封面取 data-full 的竖版海报
+00:00 +17 -1: hdarea 真实列表行解析 封面取 data-full 的竖版海报 [E]
+  Expected: contains 'doubaninfo.com/dbposter/'
+    Actual: <null>
+     Which: is not a string, map or iterable
+  
+  package:matcher                                     expect
+  package:flutter_test/src/widget_tester.dart 478:18  expect
+  test\services\cover_resolution_test.dart 250:7      main.<fn>.<fn>
+  
+00:00 +17 -1: hdarea 真实列表行解析 大小取 td:6，<br/> 拼接的 2.15GB 能解析成字节
+00:00 +18 -1: hdarea 真实列表行解析 时间取 td:5 span[title]，做种/下载取 td:7 / td:8
+00:00 +19 -1: hdarea 真实列表行解析 促销徽章与结束时间从同一 img 取
+00:00 +19 -2: hdarea 真实列表行解析 促销徽章与结束时间从同一 img 取 [E]
+  Expected: 'Free'
+    Actual: <null>
+     Which: not an <Instance of 'String'>
+  
+  package:matcher                                     expect
+  package:flutter_test/src/widget_tester.dart 478:18  expect
+  test\services\cover_resolution_test.dart 268:7      main.<fn>.<fn>
+  
+00:00 +19 -2: hdarea 真实列表行解析 (tearDownAll)
+00:00 +19 -2: Some tests failed.
+
+Failing tests:
+  D:/DSHX/PT-MATE/test/services/cover_resolution_test.dart: hdarea 真实列表行解析 促销徽章与结束时间从同一 img 取
+  D:/DSHX/PT-MATE/test/services/cover_resolution_test.dart: hdarea 真实列表行解析 封面取 data-full 的竖版海报

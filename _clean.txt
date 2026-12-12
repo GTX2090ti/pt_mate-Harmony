@@ -1,0 +1,7 @@
+/c/Users/qaz22/.profile: line 2: /c/Users/qaz22/.local/bin/env: No such file or directory
+TO_REMOVE:
+.anidb_card.jpeg
+.cred_probe.txt
+To https://github.com/GTX2090ti/pt_mate-Harmony.git
+   c562ba6..e685847  master -> master
+HEAD=e685847 FILES=0

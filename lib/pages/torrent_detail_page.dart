@@ -29,6 +29,7 @@ import 'package:pt_mate/utils/notification_helper.dart';
 
 import '../utils/screen_utils.dart';
 import '../utils/detail_page_route.dart';
+import '../utils/motion.dart';
 
 // 自定义Quote标签处理器
 class CustomQuoteTag extends WrappedStyleTag {
@@ -410,7 +411,8 @@ class TorrentDetailPage extends StatefulWidget {
   State<TorrentDetailPage> createState() => _TorrentDetailPageState();
 }
 
-class _TorrentDetailPageState extends State<TorrentDetailPage> {
+class _TorrentDetailPageState extends State<TorrentDetailPage>
+    with SingleTickerProviderStateMixin {
   // 静态正则对象，避免在频繁调用的渲染和清理方法中重复编译
   static final RegExp _colorTagRegExp = RegExp(
     r'\[color=([a-zA-Z]+)\]',
@@ -471,6 +473,23 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
   /// 开合代数：用来让排队中的 postFrame 回调失效，避免快速连点时插入多个图层。
   int _actionsEpoch = 0;
 
+  /// 气泡菜单的进场/退场动画由页面持有，Overlay 只把同一组动画挂到图层上。
+  /// 连续快速开合时始终只有一个控制器在跑，不会叠加或残留。
+  late final AnimationController _actionsAnim = AnimationController(
+    vsync: this,
+    duration: AppMotion.bubbleEnterDuration,
+    reverseDuration: AppMotion.bubbleExitDuration,
+  );
+  late final Animation<double> _actionsOpacity = CurvedAnimation(
+    parent: _actionsAnim,
+    curve: AppMotion.bubbleEnterCurve,
+    reverseCurve: AppMotion.bubbleExitCurve,
+  );
+  late final Animation<double> _actionsScale = Tween<double>(
+    begin: AppMotion.bubbleScaleFrom,
+    end: 1,
+  ).animate(_actionsOpacity);
+
   // 评论相关状态
   bool _commentsLoading = false;
   String? _commentsError;
@@ -503,7 +522,8 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
 
   @override
   void dispose() {
-    _removeActionsOverlay(rebuild: false);
+    _removeActionsOverlay();
+    _actionsAnim.dispose();
     _disposeWebView();
     super.dispose();
   }
@@ -2498,7 +2518,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
 
   /// 把气泡插到根 Overlay 上，位置跟随 FAB（同一水平线、向左铺开）。
   void _openActionsOverlay() {
-    _removeActionsOverlay(rebuild: false);
+    _removeActionsOverlay();
     final epoch = _actionsEpoch;
     setState(() => _actionsOpen = true);
     // 需要等这一帧布局完成，才能拿到 FAB 的全局位置。
@@ -2538,6 +2558,8 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: origin.dx - 12),
                   child: _BubbleMenuAppear(
+                    opacity: _actionsOpacity,
+                    scale: _actionsScale,
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       reverse: true,
@@ -2554,21 +2576,44 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
         },
       );
       overlay.insert(_actionsOverlay!);
+      // 图层插入后再启动动画，确保第一帧从 scale/opacity 起点开始。
+      if (AppMotion.reduceMotion(context)) {
+        _actionsAnim.value = 1;
+      } else {
+        _actionsAnim.forward(from: 0);
+      }
     });
   }
 
-  void _closeActions() {
-    _removeActionsOverlay(rebuild: true);
+  /// 关闭气泡：先播放退场动画，结束后再移除 Overlay 图层。
+  ///
+  /// 退场期间重复调用直接返回，避免快速连点把动画瞬间切断；
+  /// 若期间又重新打开，代数会变化，旧回调不会误删新图层。
+  Future<void> _closeActions() async {
+    if (!_actionsOpen) return;
+    final epoch = _actionsEpoch;
+    setState(() => _actionsOpen = false);
+
+    if (AppMotion.reduceMotion(context)) {
+      _removeActionsOverlay();
+      return;
+    }
+    try {
+      await _actionsAnim.reverse().orCancel;
+    } on TickerCanceled {
+      // 动画被新的 forward 打断（快速重新打开），交给新的开合流程。
+      return;
+    }
+    if (!mounted || epoch != _actionsEpoch || _actionsOpen) return;
+    _removeActionsOverlay();
   }
 
-  void _removeActionsOverlay({required bool rebuild}) {
-    // 代数自增即让排队中的 postFrame 回调失效。
+  void _removeActionsOverlay() {
+    // 代数自增即让排队中的 postFrame 回调和退场回调失效。
     _actionsEpoch++;
     _actionsOverlay?.remove();
     _actionsOverlay = null;
-    if (rebuild && mounted && _actionsOpen) {
-      setState(() => _actionsOpen = false);
-    }
+    _actionsAnim.stop();
   }
 
   /// 站点没有可原生渲染的简介时的占位。
@@ -3093,9 +3138,18 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
           // 就是「闪一下」。key 不变时不触发切换动画，避免评论等后续
           // setState 反复闪。
           AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            switchInCurve: Curves.easeOut,
-            switchOutCurve: Curves.easeIn,
+            duration: AppMotion.scaledDuration(
+              context,
+              AppMotion.crossfadeDuration,
+            ),
+            switchInCurve: AppMotion.crossfadeInCurve,
+            switchOutCurve: AppMotion.crossfadeOutCurve,
+            // 让新旧状态都铺满正文区域：交叉淡化期间尺寸一致，不会因为
+            // 骨架/错误页高度不同而产生布局跳动。
+            layoutBuilder: (currentChild, previousChildren) => Stack(
+              fit: StackFit.expand,
+              children: [...previousChildren, ?currentChild],
+            ),
             child: KeyedSubtree(
               key: ValueKey(_bodyStateKey),
               child: _buildBodyWithDetailTabs(
@@ -3337,28 +3391,30 @@ class _AniDbPosterState extends State<_AniDbPoster> {
   }
 }
 
-/// 气泡菜单入场的淡入 + 左移，仅作用在 Overlay 图层，不触碰正文。
+/// 气泡菜单的淡入 + 缩放，仅作用在 Overlay 图层，不触碰正文。
+///
+/// 动画由详情页的 [AnimationController] 驱动：进场/退场共用同一组曲线，
+/// 快速开合时不会出现多个动画实例叠加。
 class _BubbleMenuAppear extends StatelessWidget {
-  const _BubbleMenuAppear({required this.child});
+  const _BubbleMenuAppear({
+    required this.opacity,
+    required this.scale,
+    required this.child,
+  });
 
+  final Animation<double> opacity;
+  final Animation<double> scale;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 150),
-      curve: Curves.easeOutCubic,
-      builder: (context, value, inner) {
-        return Opacity(
-          opacity: value,
-          child: Transform.translate(
-            offset: Offset(12 * (1 - value), 0),
-            child: inner,
-          ),
-        );
-      },
-      child: child,
+    return FadeTransition(
+      opacity: opacity,
+      child: ScaleTransition(
+        scale: scale,
+        alignment: AppMotion.bubbleScaleOrigin,
+        child: child,
+      ),
     );
   }
 }

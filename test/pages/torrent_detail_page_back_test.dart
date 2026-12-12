@@ -213,6 +213,33 @@ void main() {
     expect(find.byTooltip('下载'), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+  testWidgets('气泡菜单收起播放退场动画，快速开合不残留', (tester) async {
+    await openDetail(
+      tester,
+      siteConfig: webSite(),
+      platform: TargetPlatform.android,
+    );
+
+    // 打开：等淡入/缩放完成。
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('下载'), findsOneWidget);
+
+    // 点空白处关闭：130ms 退场动画期间气泡仍在树上，结束后才移除。
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(find.byTooltip('下载'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('下载'), findsNothing);
+
+    // 快速开合：退场途中再次点击不应插入第二个图层。
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pump();
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('下载'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('iOS 详情请求未完成时仍可侧滑退出', (tester) async {
     final client = _PendingHttpClient();
     final previousOverrides = HttpOverrides.current;

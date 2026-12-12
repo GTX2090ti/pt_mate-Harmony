@@ -1,0 +1,31 @@
+/c/Users/qaz22/.profile: line 2: /c/Users/qaz22/.local/bin/env: No such file or directory
+UPDATED flutter_inappwebview/pubspec.yaml
+UPDATED flutter_inappwebview_ohos/lib/src/in_app_webview/in_app_webview.dart
+ADDED /d/DSHX/PT-MATE/packages/flutter_inappwebview_ohos/flutter_inappwebview_ohos/ohos/.cxx
+ADDED /d/DSHX/PT-MATE/packages/flutter_inappwebview_ohos/flutter_inappwebview_ohos/ohos/build
+UPDATED flutter_inappwebview_ohos/ohos/BuildProfile.ets
+ADDED /d/DSHX/PT-MATE/packages/flutter_inappwebview_ohos/flutter_inappwebview_ohos/ohos/har
+ADDED /d/DSHX/PT-MATE/packages/flutter_inappwebview_ohos/flutter_inappwebview_ohos/ohos/oh_modules
+ADDED flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/types/CustomSchemeRegistry.ets
+UPDATED flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/types/CustomSchemeResponse.ets
+UPDATED flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/types/WebViewAssetLoaderExt.ets
+UPDATED flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/webview/in_app_webview/FlutterWebView.ets
+UPDATED flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/webview/in_app_webview/InAppWebView.ets
+UPDATED flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/webview/in_app_webview/InAppWebViewClient.ets
+UPDATED flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/webview/in_app_webview/InAppWebViewSettings.ets
+UPDATED flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/webview/in_app_webview/OhosWebView.ets
+UPDATED flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/webview/in_app_webview/WebNodeController.ets
+UPDATED flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/webview/InAppWebViewManager.ets
+ADDED flutter_inappwebview_android/android/src/main/java/com/pichillilorenzo/flutter_inappwebview_android/chrome_custom_tabs/ChromeCustomTabsActivitySingleInstance.java
+ADDED flutter_inappwebview_android/android/src/main/java/com/pichillilorenzo/flutter_inappwebview_android/chrome_custom_tabs/ChromeCustomTabsChannelDelegate.java
+ADDED flutter_inappwebview_android/android/src/main/java/com/pichillilorenzo/flutter_inappwebview_android/chrome_custom_tabs/NoHistoryCustomTabsActivityCallbacks.java
+ADDED flutter_inappwebview_android/android/src/main/java/com/pichillilorenzo/flutter_inappwebview_android/chrome_custom_tabs/TrustedWebActivitySingleInstance.java
+ADDED flutter_inappwebview_android/android/src/main/java/com/pichillilorenzo/flutter_inappwebview_android/headless_in_app_webview/HeadlessInAppWebViewManager.java
+ADDED flutter_inappwebview_android/android/src/main/java/com/pichillilorenzo/flutter_inappwebview_android/headless_in_app_webview/HeadlessWebViewChannelDelegate.java
+ADDED flutter_inappwebview_android/android/src/main/java/com/pichillilorenzo/flutter_inappwebview_android/webview/in_app_webview/InAppWebViewRenderProcessClient.java
+ADDED flutter_inappwebview_android/android/src/main/java/com/pichillilorenzo/flutter_inappwebview_android/webview/in_app_webview/ThreadedInputConnectionProxyAdapterView.java
+ADDED flutter_inappwebview_android/android/src/main/java/com/pichillilorenzo/flutter_inappwebview_android/webview/web_message/WebMessageChannelChannelDelegate.java
+ADDED flutter_inappwebview_android/android/src/main/java/com/pichillilorenzo/flutter_inappwebview_android/webview/web_message/WebMessageListenerChannelDelegate.java
+=== 复制后剩余差异（排除构建产物） ===
+Only in /d/DSHX/PT-MATE/packages/flutter_inappwebview_ohos/flutter_inappwebview_ohos/ohos: build
+Only in /d/DSHX/PT-MATE/packages/flutter_inappwebview_ohos/flutter_inappwebview_ohos/ohos: har
