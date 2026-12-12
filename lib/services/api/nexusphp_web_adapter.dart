@@ -1129,6 +1129,18 @@ class NexusPHPWebAdapter extends SiteAdapter
   /// 注意：`其它版本` 与 `其他版本` 是同一个含义的两种写法，站点还会带
   /// 「（关联资源）」后缀；只做精确集合匹配会漏掉后两种，导致详情页渲染出
   /// 一整段「共 N 个其它版本…」的噪音文本，因此这里用前缀判定。
+  /// 繁体写法归一：站点用繁体时同样命中同一条规则，避免逐站配置。
+  static String _foldInfoLabel(String label) => label
+      .replaceAll('資', '资')
+      .replaceAll('標', '标')
+      .replaceAll('籤', '签')
+      .replaceAll('簡', '简')
+      .replaceAll('訊', '讯')
+      .replaceAll('說', '说')
+      .replaceAll('類', '类')
+      .replaceAll('碼', '码')
+      .replaceAll('載', '载');
+
   @visibleForTesting
   static bool isNoisyInfoLabel(String label) {
     // 这些行属于互动/评论，不是种子属性，不放进信息面板。
@@ -1150,10 +1162,18 @@ class NexusPHPWebAdapter extends SiteAdapter
       '行为',
       '商品链接',
     };
-    if (noisyLabels.contains(label)) return true;
-    if (label.startsWith('感谢者')) return true;
-    if (label.startsWith('其他版本')) return true;
-    if (label.startsWith('其它版本')) return true;
+    final folded = _foldInfoLabel(label);
+    if (noisyLabels.contains(folded)) return true;
+    if (folded.startsWith('感谢者')) return true;
+    if (folded.startsWith('其他版本')) return true;
+    if (folded.startsWith('其它版本')) return true;
+    // 「资源标签」「简介」在所有站点统一不展示：前者是站点打的营销标签，
+    // 与标题/副标题重复；后者与「详情」页正文重复，且长度不可控。
+    // 站点把这类行写进属性表时命名不一（资源标签 / 影片简介 / 内容简介…），
+    // 因此用关键词判定而不是精确集合，避免逐站补配置。
+    if (folded.contains('资源标签')) return true;
+    if (folded == '标签') return true;
+    if (folded.contains('简介')) return true;
     return false;
   }
 

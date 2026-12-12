@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pt_mate/models/app_models.dart';
 import 'package:pt_mate/services/api/nexusphp_web_adapter.dart';
 
 /// 详情页「种子信息」面板的行过滤回归。
@@ -49,6 +48,21 @@ void main() {
       expect(NexusPHPWebAdapter.isNoisyInfoLabel('类型'), isFalse);
       expect(NexusPHPWebAdapter.isNoisyInfoLabel('副标题'), isFalse);
     });
+
+    test('资源标签与简介在所有站点都算噪音', () {
+      expect(NexusPHPWebAdapter.isNoisyInfoLabel('资源标签'), isTrue);
+      expect(NexusPHPWebAdapter.isNoisyInfoLabel('資源標籤'), isTrue);
+      expect(NexusPHPWebAdapter.isNoisyInfoLabel('标签'), isTrue);
+      expect(NexusPHPWebAdapter.isNoisyInfoLabel('简介'), isTrue);
+      expect(NexusPHPWebAdapter.isNoisyInfoLabel('資源簡介'), isTrue);
+      expect(NexusPHPWebAdapter.isNoisyInfoLabel('影片简介'), isTrue);
+      expect(NexusPHPWebAdapter.isNoisyInfoLabel('内容简介'), isTrue);
+    });
+
+    test('繁体写法按简体规则判定', () {
+      expect(NexusPHPWebAdapter.isNoisyInfoLabel('下載'), isTrue);
+      expect(NexusPHPWebAdapter.isNoisyInfoLabel('類型'), isFalse);
+    });
   });
 
   group('详情页信息行解析', () {
@@ -80,6 +94,14 @@ void main() {
     <td class="rowhead">评论</td>
     <td class="rowfollow">0</td>
   </tr>
+  <tr>
+    <td class="rowhead">资源标签</td>
+    <td class="rowfollow">中文字幕 高清 合集</td>
+  </tr>
+  <tr>
+    <td class="rowhead">影片简介</td>
+    <td class="rowfollow">这是一段很长的剧情介绍…</td>
+  </tr>
 </table>
 </body></html>
 ''';
@@ -94,6 +116,14 @@ void main() {
       expect(labels, isNot(contains('感谢者')));
       expect(labels, isNot(contains('其他版本（关联资源）')));
       expect(labels, isNot(contains('其他版本')));
+    });
+
+    test('资源标签与影片简介整行不渲染', () {
+      final rows = adapter.debugParseInfoRows(detailHtml);
+      final labels = rows.map((r) => r.label).toList();
+      expect(labels, isNot(contains('资源标签')));
+      expect(labels, isNot(contains('影片简介')));
+      expect(rows.any((r) => r.value.contains('中文字幕 高清 合集')), isFalse);
     });
 
     test('基本信息与副标题保留，且按 DOM 顺序输出', () {
