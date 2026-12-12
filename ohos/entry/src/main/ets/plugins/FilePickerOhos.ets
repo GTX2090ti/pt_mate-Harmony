@@ -21,6 +21,7 @@
 
 import common from '@ohos.app.ability.common';
 import { picker, fileIo } from '@kit.CoreFileKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { MethodChannel, MethodCall, MethodResult, Any } from '@ohos/flutter_ohos';
 import { FlutterPlugin, FlutterPluginBinding } from '@ohos/flutter_ohos';
 import Log from '@ohos/flutter_ohos/src/main/ets/util/Log';
@@ -212,25 +213,38 @@ export default class FilePickerOhos implements FlutterPlugin {
       const documentPicker = new picker.DocumentViewPicker(ctx);
       const uris: Array<string> = await documentPicker.save(options);
       Log.i(TAG, 'save dialog returned ' + uris.length + ' uri(s)');
-      if (uris.length > 0) {
-        const dstFile = fileIo.openSync(
-          uris[0],
-          fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC,
-        );
-        const srcFile = fileIo.openSync(sandboxPath, fileIo.OpenMode.READ_ONLY);
-        try {
-          fileIo.copyFileSync(srcFile.fd, dstFile.fd);
-        } finally {
-          fileIo.closeSync(srcFile);
-          fileIo.closeSync(dstFile);
-        }
-        Log.i(TAG, `saved backup to user location`);
-      } else {
-        Log.w(TAG, 'save dialog dismissed; sandbox copy retained');
+      if (uris.length === 0) {
+        // 用户取消保存：按 file_picker 契约返回 null，并清理弹框前写入的沙箱
+        // 临时文件。旧实现无条件返回 sandboxPath，Dart 侧会把取消误判为导出成功，
+        // 迁移前备份的 null 取消保护也会被绕过。
+        Log.i(TAG, 'save dialog dismissed by user');
+        this.discardSandboxFile(sandboxPath);
+        result.success(null);
+        return;
       }
+
+      const dstFile = fileIo.openSync(
+        uris[0],
+        fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC,
+      );
+      const srcFile = fileIo.openSync(sandboxPath, fileIo.OpenMode.READ_ONLY);
+      try {
+        fileIo.copyFileSync(srcFile.fd, dstFile.fd);
+      } finally {
+        fileIo.closeSync(srcFile);
+        fileIo.closeSync(dstFile);
+      }
+      Log.i(TAG, `saved backup to user location`);
 
       result.success(sandboxPath);
     } catch (e) {
+      // 部分系统版本取消保存时以 reject 抛出 13900042，同样按取消处理。
+      if (this.isPickerCancel(e)) {
+        Log.i(TAG, 'save dialog canceled by user (error 13900042)');
+        this.discardSandboxFile(sandboxPath);
+        result.success(null);
+        return;
+      }
       const msg = this.errMsg(e);
       Log.e(TAG, `saveFile failed: ${msg}`);
       result.error(TAG, msg, null);
@@ -282,6 +296,23 @@ export default class FilePickerOhos implements FlutterPlugin {
       return value as ArrayBuffer;
     }
     return null;
+  }
+
+  /** 取消保存时清理弹框前写入的沙箱临时文件；文件不存在等情况忽略。 */
+  private discardSandboxFile(path: string): void {
+    if (path.length === 0) {
+      return;
+    }
+    try {
+      fileIo.unlinkSync(path);
+    } catch (e) {
+      Log.w(TAG, `discard sandbox file failed: ${this.errMsg(e)}`);
+    }
+  }
+
+  /** 保存选择器取消在部分系统版本上以 BusinessError 13900042 reject。 */
+  private isPickerCancel(e: Object): boolean {
+    return (e as BusinessError).code === 13900042;
   }
 
   private errMsg(e: Object): string {
