@@ -1,5 +1,0 @@
-Flutter assets will be downloaded from https://storage.flutter-io.cn. Make sure you trust this source!
-[!] Warning: Building for device with codesigning disabled. You will have to manually codesign before deploying to device.
-start hap build...
-Running Hvigor task assembleHap...                                 74.8s
-√ Built build\ohos\hap\entry-default-unsigned.hap (36.3MB).

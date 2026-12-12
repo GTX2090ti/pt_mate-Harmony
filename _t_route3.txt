@@ -1,5 +1,0 @@
-Flutter assets will be downloaded from https://storage.flutter-io.cn. Make sure you trust this source!
-00:00 +0: loading D:/DSHX/PT-MATE/test/utils/detail_page_route_test.dart
-00:00 +0: Android/鸿蒙走淡入转场，不用默认缩放转场 (variant: TargetPlatform.android)
-00:00 +1: iOS 保留 Cupertino 转场（侧滑返回依赖它） (variant: TargetPlatform.iOS)
-00:00 +2: All tests passed!

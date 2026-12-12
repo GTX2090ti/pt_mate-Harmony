@@ -73,3 +73,8 @@ ohos/HoKit/
 *.ipa
 *.ipa.sha256
 
+# 临时调试/构建草稿文件，禁止提交
+/_*
+/.tmp_*
+.cred_probe.txt
+

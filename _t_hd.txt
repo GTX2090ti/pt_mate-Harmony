@@ -1,6 +1,0 @@
-Flutter assets will be downloaded from https://storage.flutter-io.cn. Make sure you trust this source!
-00:00 +0: loading D:/DSHX/PT-MATE/test/services/hdarea_user_info_test.dart
-00:00 +0: hdarea 用户信息字段 键名与适配器读取的一致
-00:00 +1: hdarea 用户信息字段 标准 NexusPHP 信息块能解析出上传/下载/分享率/魔力
-00:00 +2: hdarea 用户信息字段 整型 GB 与繁体标签也能解析
-00:00 +3: All tests passed!

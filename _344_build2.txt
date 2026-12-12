@@ -1,7 +1,0 @@
-/c/Users/qaz22/.profile: line 2: /c/Users/qaz22/.local/bin/env: No such file or directory
-Flutter assets will be downloaded from https://storage.flutter-io.cn. Make sure you trust this source!
-[!] Warning: Building for device with codesigning disabled. You will have to manually codesign before deploying to device.
-start hap build...
-Running Hvigor task assembleHap...                                 16.4s
-√ Built build\ohos\hap\entry-default-unsigned.hap (35.1MB).
-FLUTTER_EXIT=0

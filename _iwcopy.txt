@@ -1,2 +1,0 @@
-/c/Users/qaz22/.profile: line 2: /c/Users/qaz22/.local/bin/env: No such file or directory
-cp: cannot stat '/d/DSHX/_inappwebview_102//d/DSHX/PT-MATE/packages/flutter_inappwebview_ohos/flutter_inappwebview/pubspec.yaml': No such file or directory

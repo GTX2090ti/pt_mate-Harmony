@@ -1,7 +1,0 @@
-/c/Users/qaz22/.profile: line 2: /c/Users/qaz22/.local/bin/env: No such file or directory
-Flutter assets will be downloaded from https://storage.flutter-io.cn. Make sure you trust this source!
-00:00 +0: loading D:/DSHX/PT-MATE/test/services/network/network_timeout_settings_test.dart
-00:00 +0: an existing Dio applies new values on its next request
-00:00 +1: invalid persisted values fall back to their defaults
-00:00 +2: an invalid or rejected save preserves the active values
-00:00 +3: All tests passed!
