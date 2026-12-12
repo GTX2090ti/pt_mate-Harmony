@@ -2,7 +2,7 @@
 
 基于 [JustLookAtNow/pt_mate](https://github.com/JustLookAtNow/pt_mate) 适配的 **HarmonyOS 鸿蒙原生版本**，Flutter 3.50.0+ohos-1.4.3（Dart 3.14.0）构建，仅供个人自用，在原版基础上添加了多项下载管理与使用体验增强功能。
 
-📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v1.2.16**（应用版本 `2.29.9+265`）。
+📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v1.2.17**（应用版本 `2.29.9+266`）。
 
 ## 鸿蒙化适配
 
@@ -11,6 +11,13 @@
 - 上游没有 ohos 平台实现的插件，由本仓库补写 ArkTS 原生实现：`shared_preferences`、`flutter_secure_storage`、`file_picker`、`package_info`、`path_provider`（见 `ohos/entry/src/main/ets/plugins/`），另有本地 Dart 包 `packages/file_picker_ohos`、`packages/flutter_secure_storage_ohos`、`packages/flutter_inappwebview_ohos`
 
 ## 在自用版中新增的功能
+
+### 动效与转场
+
+- **详情页入场**：改为「淡入 + 轻微上移 / 缩放」，返回值比进入略快；底部先铺页面底色再淡内容，避免骨架屏首帧闪黑
+- **操作气泡退场**：右下角「操作」气泡关闭时先淡出缩回再移除图层，快速连点开合不会叠加或残留
+- **列表按压反馈**：种子列表项按下轻微缩放，松手或滑动立即恢复，不干扰点击与左右滑动手势
+- **减少动态效果**：全局动效参数集中到 `AppMotion`，并响应系统「减少动态效果」设置——开启后跳过位移 / 缩放、时长收缩为零
 
 ### 种子详情页：四个标签
 
