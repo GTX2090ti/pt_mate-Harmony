@@ -2374,7 +2374,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
           ? scheme.onPrimaryContainer
           : scheme.onSurface;
       return Padding(
-        padding: const EdgeInsets.only(left: 8),
+        padding: const EdgeInsets.only(top: 8),
         child: Tooltip(
           message: label,
           child: Material(
@@ -2516,7 +2516,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
     }
   }
 
-  /// 把气泡插到根 Overlay 上，位置跟随 FAB（同一水平线、向左铺开）。
+  /// 把气泡插到根 Overlay 上，位置跟随 FAB（从其正上方向上铺开）。
   void _openActionsOverlay() {
     _removeActionsOverlay();
     final epoch = _actionsEpoch;
@@ -2540,7 +2540,12 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
           if (box == null || !box.hasSize) return const SizedBox.shrink();
           final origin = box.localToGlobal(Offset.zero);
           final fabSize = box.size;
-          final screenWidth = MediaQuery.sizeOf(overlayContext).width;
+          final screenSize = MediaQuery.sizeOf(overlayContext);
+          final screenWidth = screenSize.width;
+          final screenHeight = screenSize.height;
+          // 气泡列固定 48 宽，居中对齐到 FAB，右边缘相对屏幕的偏移。
+          const bubbleSize = 48.0;
+          final columnRight = origin.dx + (fabSize.width + bubbleSize) / 2;
 
           return Stack(
             children: [
@@ -2552,19 +2557,24 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
                 ),
               ),
               Positioned(
-                // right 值 = 屏宽 - 气泡右边缘（FAB 左边再退 12dp）。
-                right: screenWidth - origin.dx + 12,
-                top: origin.dy + (fabSize.height - 48) / 2,
+                // 气泡从 FAB 正上方向上铺开：竖向居中于 FAB，底部贴着 FAB 顶部。
+                right: screenWidth - columnRight,
+                bottom: screenHeight - origin.dy + 8,
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: origin.dx - 12),
+                  // 限制在 FAB 上方可用高度内滚动，避免顶到状态栏或溢出。
+                  constraints: BoxConstraints(
+                    maxHeight: origin.dy > 8 ? origin.dy - 8 : 0.0,
+                  ),
                   child: _BubbleMenuAppear(
                     opacity: _actionsOpacity,
                     scale: _actionsScale,
                     child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
+                      scrollDirection: Axis.vertical,
                       reverse: true,
-                      child: Row(
+                      child: Column(
                         mainAxisSize: MainAxisSize.min,
+                        // 纵向反向：download 在最下方贴近 FAB，其余依次向上。
+                        verticalDirection: VerticalDirection.up,
                         children: _buildActionBubbles(),
                       ),
                     ),
