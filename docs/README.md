@@ -12,7 +12,6 @@
 
 - [开发指南](./DEVELOPMENT_GUIDE.md)：项目结构、技术栈、环境搭建、构建命令与新站点适配流程。
 - [Git Hook 机制说明](./GIT_HOOKS.md)：`.githooks/pre-commit` 的行为、启用方式、风险与现状复核（实测记录）。
-- [Android 安全存储真机验收](./ANDROID_SECURE_STORAGE_DEVICE_TEST.md)：安全存储两阶段发布开关、隔离测试包构建与真机验收流程。
 
 ## 站点配置
 
