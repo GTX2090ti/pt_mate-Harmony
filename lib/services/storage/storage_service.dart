@@ -138,6 +138,8 @@ class StorageKeys {
   static const String proxyBypassLan = 'network.proxyBypassLan'; // bool
   static const String proxyBypassRules =
       'network.proxyBypassRules'; // List<String>
+  static const String proxyExcludedSiteIds =
+      'network.proxyExcludedSiteIds'; // List<String>
 
   // Cookie Cloud 同步设置
   static const String cookieCloudUrl = 'cookieCloud.url';
@@ -4574,6 +4576,17 @@ class StorageService {
   Future<List<String>> loadProxyBypassRules() async {
     final prefs = await _prefs;
     return prefs.getStringList(StorageKeys.proxyBypassRules) ?? [];
+  }
+
+  Future<void> saveProxyExcludedSiteIds(List<String> ids) async {
+    final prefs = await _prefs;
+    await prefs.setStringList(StorageKeys.proxyExcludedSiteIds, ids);
+  }
+
+  Future<Set<String>> loadProxyExcludedSiteIds() async {
+    final prefs = await _prefs;
+    return (prefs.getStringList(StorageKeys.proxyExcludedSiteIds) ?? const [])
+        .toSet();
   }
 
   Future<void> _setCookieCloudLegacyCleanupPending(bool pending) async {

@@ -42,6 +42,12 @@ class ProxyService {
   bool bypassLan = true;
   List<String> bypassRules = [];
 
+  /// 关闭了代理的站点 ID；由设置页维护，持久化在 StorageService。
+  Set<String> proxyExcludedSiteIds = <String>{};
+
+  /// 由 [proxyExcludedSiteIds] 映射出的请求主机集合（自动识别站点用）。
+  final Set<String> _excludedHosts = <String>{};
+
   ProxyReachability _reachability = ProxyReachability.unknown;
   DateTime? _lastProbeAt;
   Future<void>? _inFlightProbe;
@@ -70,6 +76,46 @@ class ProxyService {
   bool get shouldBypassProxy {
     if (!isProxyEnabled || proxyHost.isEmpty || proxyPort <= 0) return true;
     return _reachability != ProxyReachability.reachable;
+  }
+
+  /// 重新加载「按站点排除代理」规则：读取被排除的站点 ID，并映射到各站点的
+  /// 请求主机。请求层在 findProxy 里按目标主机自动识别站点。
+  Future<void> reloadSiteProxyExclusions() async {
+    final storage = StorageService.instance;
+    Set<String> ids;
+    try {
+      ids = await storage.loadProxyExcludedSiteIds();
+    } catch (error) {
+      LogFileService.instance.append('代理站点规则读取失败: $error');
+      return;
+    }
+    proxyExcludedSiteIds = ids;
+    final hosts = <String>{};
+    if (ids.isNotEmpty) {
+      try {
+        final sites = await storage.loadSiteConfigs(includeApiKeys: false);
+        for (final site in sites) {
+          if (!ids.contains(site.id)) continue;
+          final host = Uri.tryParse(site.baseUrl)?.host ?? '';
+          if (host.isNotEmpty) hosts.add(host.toLowerCase());
+        }
+      } catch (error) {
+        LogFileService.instance.append('代理站点规则映射失败: $error');
+      }
+    }
+    _excludedHosts
+      ..clear()
+      ..addAll(hosts);
+  }
+
+  /// 目标主机是否属于被排除（不走代理）的站点；子域同样命中。
+  bool isHostExcluded(String host) {
+    if (_excludedHosts.isEmpty) return false;
+    final h = host.toLowerCase();
+    for (final excluded in _excludedHosts) {
+      if (h == excluded || h.endsWith('.$excluded')) return true;
+    }
+    return false;
   }
 
   static Future<bool> _tcpProbe(String host, int port, Duration timeout) async {
@@ -183,6 +229,9 @@ class ProxyService {
       storage.loadProxyBypassRules,
     );
 
+    // 站点级代理排除规则（自动识别站点：按请求主机匹配）。
+    await reloadSiteProxyExclusions();
+
     // 配置变更后回到未探测状态，由调用方/请求层按直连慢启动后再探测。
     _reachability = ProxyReachability.unknown;
     _lastProbeAt = null;
@@ -247,6 +296,11 @@ class AppHttpOverrides extends HttpOverrides {
           return 'DIRECT';
         }
       }
+    }
+
+    // 3. 按站点排除：目标主机属于「不使用代理」的站点 → 直连。
+    if (target.isHostExcluded(uri.host)) {
+      return 'DIRECT';
     }
 
     return 'PROXY ${target.proxyHost}:${target.proxyPort}';

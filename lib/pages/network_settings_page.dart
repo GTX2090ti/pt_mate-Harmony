@@ -7,6 +7,7 @@ import 'package:pt_mate/utils/notification_helper.dart';
 
 import '../services/storage/storage_service.dart';
 import '../services/network/proxy_service.dart';
+import '../models/app_models.dart';
 import '../widgets/app_accent.dart';
 
 class NetworkSettingsPage extends StatefulWidget {
@@ -29,6 +30,10 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> {
   bool _isLoading = true;
   bool _isTesting = false;
   bool _obscurePassword = true;
+
+  /// 已配置的站点（用于「按站点代理」列表，自动识别）。
+  List<SiteConfig> _sites = const [];
+  Set<String> _excludedSiteIds = <String>{};
 
   @override
   void initState() {
@@ -57,6 +62,14 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> {
       final bypassLan = await storage.loadProxyBypassLan();
       final rules = await storage.loadProxyBypassRules();
 
+      // 站点列表用于「按站点代理」；加载失败不影响代理主配置。
+      List<SiteConfig> sites = const [];
+      Set<String> excluded = <String>{};
+      try {
+        sites = await storage.loadSiteConfigs(includeApiKeys: false);
+        excluded = await storage.loadProxyExcludedSiteIds();
+      } catch (_) {}
+
       if (mounted) {
         setState(() {
           _proxyEnabled = enabled;
@@ -66,6 +79,8 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> {
           _passwordController.text = password;
           _bypassLan = bypassLan;
           _bypassRulesController.text = rules.join('\n');
+          _sites = sites;
+          _excludedSiteIds = excluded;
           _isLoading = false;
         });
       }
@@ -191,6 +206,8 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> {
           .where((r) => r.isNotEmpty)
           .toList();
       await storage.saveProxyBypassRules(rules);
+      // 站点级代理开关（关掉的站点直连）。
+      await storage.saveProxyExcludedSiteIds(_excludedSiteIds.toList());
 
       // 应用并更新全局 HttpOverrides
       await ProxyService.instance.applySettings();
@@ -203,6 +220,27 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> {
       if (mounted) {
         setState(() => _isLoading = false);
         NotificationHelper.showError(context, '保存网络代理设置失败：$e');
+      }
+    }
+  }
+
+  /// 切换某个站点是否走代理：立即持久化并刷新代理层的主机排除表。
+  Future<void> _setSiteProxy(SiteConfig site, bool useProxy) async {
+    setState(() {
+      if (useProxy) {
+        _excludedSiteIds.remove(site.id);
+      } else {
+        _excludedSiteIds.add(site.id);
+      }
+    });
+    try {
+      await StorageService.instance.saveProxyExcludedSiteIds(
+        _excludedSiteIds.toList(),
+      );
+      await ProxyService.instance.reloadSiteProxyExclusions();
+    } catch (e) {
+      if (mounted) {
+        NotificationHelper.showError(context, '保存站点代理设置失败：$e');
       }
     }
   }
@@ -431,6 +469,47 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> {
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
+              if (_sites.isNotEmpty)
+                Card(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                        child: Text(
+                          '按站点代理',
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: Text(
+                          '自动识别已配置站点；关闭某项后，访问该站点的请求将直连、不再走代理。',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      for (final site in _sites)
+                        SwitchListTile(
+                          dense: true,
+                          secondary: const Icon(Icons.public),
+                          title: Text(site.name),
+                          subtitle: Text(
+                            Uri.tryParse(site.baseUrl)?.host ?? site.baseUrl,
+                          ),
+                          value: !_excludedSiteIds.contains(site.id),
+                          onChanged: (v) => _setSiteProxy(site, v),
+                        ),
+                    ],
+                  ),
+                ),
             ],
             const SizedBox(height: 24),
             Row(
