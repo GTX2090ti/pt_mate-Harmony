@@ -7,12 +7,12 @@ This repository contains a Flutter client and a small Go backend.
 - `test/`: Dart/Flutter tests, including widget and service tests (`*_test.dart`).
 - `assets/`: app assets and site definitions (`assets/sites/` + generated `assets/sites_manifest.json`).
 - `server/`: Go API service (`main.go`, `cmd/`, `migrations/`, `admin/`).
-- Platform folders: `android/`, `ios/`, `linux/`, `macos/`, `windows/`, `web/`.
+- Platform folder: `ohos/` (HarmonyOS); local plugin forks live under `packages/`.
 
 ## Build, Test, and Development Commands
 - `flutter pub get`: install Flutter dependencies.
 - `flutter run`: run app in debug mode.
-- `flutter build apk --release`: build Android release APK.
+- `./scripts/build_hap.sh`: build release HAP (equivalent to `flutter build hap --release`, plus SHA-256 and archive).
 - `flutter analyze`: run static analysis with configured lints.
 - `flutter test`: run all Flutter tests.
 - `./generate_sites_manifest.sh`: regenerate site manifest after editing `assets/sites/*`.
@@ -42,9 +42,8 @@ This repository contains a Flutter client and a small Go backend.
   - notes for config/data updates (especially `assets/sites/` and manifest regeneration).
 
 ## Release Guidelines
-- **Publishing a GitHub Release must also update the repository homepage `README.md`** in the same change: the version line (`当前版本 **ohos-vX.Y.Z**（应用版本 \`A.B.C+N\`）`), the 「在自用版中新增的功能」 section, and the 「已修复的问题」 section. Commit and push README and code *before* creating the Release and uploading assets, so the homepage never shows a stale version.
+- **Publishing a GitHub Release must also update the repository homepage `README.md`** in the same change: the version line (`当前版本 **ohos-vX.Y.Z**（应用版本 \`A.B.C+N\`）`), `docs/FEATURES.md`, and the 「已修复的问题」 section. Commit and push README and code *before* creating the Release and uploading assets, so the homepage never shows a stale version.
 - Keep `pubspec.yaml` `version:` and `ohos/local.properties` `flutter.versionCode` in sync with the published build.
 - HarmonyOS releases follow the `ohos-vX.Y.Z` tag scheme and keep `versionName` unchanged while incrementing the build number (e.g. `2.29.5+216` → `2.29.5+217`).
 - Attach the unsigned HAP (`hap/PTMate-<build>-unsigned.hap`) plus its `.sha256` to the Release.
-- iOS IPAs are **not** uploaded to GitHub: they stay in the local `IPA/` folder and the Codemagic artifact store only.
 - After building a HAP, place it in `hap/PTMate-<build>-unsigned.hap` with a matching `.sha256`, and archive superseded builds with `./scripts/archive_hap.sh` (or use `./scripts/build_hap.sh`, which does build + checksum + archive in one step). The `hap/` top level keeps only the current build; older ones live in `hap/archive/`.
