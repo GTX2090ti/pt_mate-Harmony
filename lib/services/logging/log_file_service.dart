@@ -15,6 +15,16 @@ class LogFileService {
 
   bool get enabled => _enabled;
 
+  /// 内存里保留的最近日志行数，供 Web 日志面板 / AI 读取使用。
+  static const int maxMemoryLines = 3000;
+
+  final List<String> _memory = <String>[];
+
+  /// 最近日志（按时间顺序）。即使未开启落盘也会累积，方便远程排查。
+  List<String> get recentLines => List<String>.unmodifiable(_memory);
+
+  int get recentLineCount => _memory.length;
+
   Future<void> init({bool? enabled}) async {
     if (kIsWeb) {
       _enabled = false;
@@ -45,8 +55,17 @@ class LogFileService {
   }
 
   void append(String line) {
-    if (!_enabled || kIsWeb) return;
+    if (kIsWeb) return;
     final now = DateTime.now();
+    final formatted = '[${_ts(now)}] $line';
+
+    // 先写内存环形缓冲：即使没开「记录日志到本地文件」，Web 日志面板也能看到近况。
+    _memory.add(formatted);
+    if (_memory.length > maxMemoryLines) {
+      _memory.removeRange(0, _memory.length - maxMemoryLines);
+    }
+
+    if (!_enabled) return;
 
     // Check if rotation is needed
     if (_currentDate == null || !_isSameDay(_currentDate!, now)) {
@@ -59,7 +78,7 @@ class LogFileService {
     final sink = _sink;
     if (sink != null) {
       try {
-        sink.writeln('[${_ts(now)}] $line');
+        sink.writeln(formatted);
       } catch (_) {
         // Ignore write errors to prevent app crash
       }
@@ -182,6 +201,7 @@ class LogFileService {
         }
       } catch (_) {}
     }
+    _memory.clear();
     _currentPath = null;
     _currentDate = null;
     if (_enabled) {

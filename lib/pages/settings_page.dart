@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 
 import '../services/storage/storage_service.dart';
@@ -15,6 +16,7 @@ import '../widgets/network_timeout_settings_tile.dart';
 import '../widgets/qb_speed_indicator.dart';
 import '../widgets/responsive_layout.dart';
 import '../services/logging/log_file_service.dart';
+import '../services/logging/app_log.dart';
 import 'backup_restore_page.dart';
 import 'aggregate_search_settings_page.dart';
 import 'downloader_settings_page.dart';
@@ -402,6 +404,11 @@ class _WebDebugToggleTileState extends State<_WebDebugToggleTile> {
         if (!mounted) return;
         _serviceUrls = WebDebugService.instance.hostUrls;
         setState(() {});
+        AppLog.action(
+          ok
+              ? 'Web 调试服务启动: ${_serviceUrls.join(", ")}'
+              : 'Web 调试服务启动失败',
+        );
         NotificationHelper.showInfo(
           context,
           ok ? 'Web 调试服务已启动' : 'Web 调试服务启动失败',
@@ -417,6 +424,7 @@ class _WebDebugToggleTileState extends State<_WebDebugToggleTile> {
       if (!mounted) return;
       _serviceUrls = [];
       setState(() {});
+      AppLog.action('Web 调试服务已停止');
       NotificationHelper.showError(context, 'Web 调试服务已停止');
     }
   }
@@ -427,15 +435,18 @@ class _WebDebugToggleTileState extends State<_WebDebugToggleTile> {
       secondary: const Icon(Icons.bug_report),
       title: const Text('Web 调试'),
       subtitle: WebDebugService.instance.isRunning
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('运行中，点击复制地址：'),
-                const SizedBox(height: 4),
-                ...(_serviceUrls.isNotEmpty
-                        ? _serviceUrls
-                        : WebDebugService.instance.hostUrls)
-                    .map(
+          ? Builder(
+              builder: (context) {
+                final urls = _serviceUrls.isNotEmpty
+                    ? _serviceUrls
+                    : WebDebugService.instance.hostUrls;
+                final base = urls.isNotEmpty ? urls.first : '';
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('运行中，点击复制地址：'),
+                    const SizedBox(height: 4),
+                    ...urls.map(
                       (url) => InkWell(
                         onTap: () {
                           Clipboard.setData(ClipboardData(text: url));
@@ -453,7 +464,24 @@ class _WebDebugToggleTileState extends State<_WebDebugToggleTile> {
                         ),
                       ),
                     ),
-              ],
+                    const SizedBox(height: 6),
+                    Text(
+                      '日志面板：${base}logs',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    Text(
+                      'AI 读取：${base}api/logs/raw',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                );
+              },
             )
           : const Text('启用后在局域网使用浏览器访问来调试网站配置'),
       value: _enabled && WebDebugService.instance.isRunning,
@@ -1320,6 +1348,7 @@ class _LogToFileTileState extends State<_LogToFileTile> {
       await LogFileService.instance.setEnabled(value);
       if (!mounted) return;
       setState(() => _enabled = value);
+      AppLog.action(value ? '开启本地日志记录' : '关闭本地日志记录');
 
       NotificationHelper.showInfo(context, value ? '已开启本地日志记录' : '已关闭本地日志记录');
     } catch (e) {
@@ -1368,12 +1397,33 @@ class _ExportLogsTile extends StatelessWidget {
         NotificationHelper.showError(context, '暂无可分享日志内容或未开启记录');
         return;
       }
-      await SharePlus.instance.share(
-        ShareParams(files: [XFile(snapshot.path)], text: 'PT-Mate 日志'),
+
+      // 优先走系统分享面板；鸿蒙（ohos）没有 share_plus 原生实现，调用会抛
+      // MissingPluginException，此时回退到「另存为文件」，用 file_picker 保存。
+      try {
+        await SharePlus.instance.share(
+          ShareParams(files: [XFile(snapshot.path)], text: 'PT-Mate 日志'),
+        );
+        return;
+      } catch (_) {
+        // 忽略分享失败，回退到保存
+      }
+
+      final bytes = await XFile(snapshot.path).readAsBytes();
+      final saved = await FilePicker.saveFile(
+        dialogTitle: '导出日志文件',
+        fileName: snapshot.uri.pathSegments.last,
+        bytes: bytes,
       );
+      if (!context.mounted) return;
+      if (saved == null) {
+        NotificationHelper.showInfo(context, '已取消导出日志');
+      } else {
+        NotificationHelper.showInfo(context, '日志已导出');
+      }
     } catch (e) {
       if (!context.mounted) return;
-      NotificationHelper.showError(context, '分享失败: $e');
+      NotificationHelper.showError(context, '导出日志失败: $e');
     }
   }
 
@@ -1483,6 +1533,7 @@ class _ClearLogsTile extends StatelessWidget {
     if (confirmed != true) return;
     try {
       final count = await LogFileService.instance.clearLogs();
+      AppLog.action('清理日志文件 $count 个');
       if (!context.mounted) return;
       NotificationHelper.showInfo(context, '已清理日志文件 $count 个');
     } catch (e) {

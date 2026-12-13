@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'app.dart';
 import 'services/storage/storage_service.dart';
 import 'services/logging/log_file_service.dart';
+import 'services/logging/app_log.dart';
 import 'services/network/network_timeout_settings.dart';
 import 'services/network/proxy_service.dart';
 
@@ -54,6 +55,8 @@ void main() async {
       unawaited(guardedStartupStep('loadLogToFileEnabled', () async {
         final enabled = await StorageService.instance.loadLogToFileEnabled();
         await LogFileService.instance.init(enabled: enabled);
+        // 放在日志初始化之后再记，才能落进当天日志文件（而不是只在内存）。
+        AppLog.event('App 启动');
         if (secureStorageFailureCode != null) {
           LogFileService.instance.append(
             'Secure storage '
@@ -103,9 +106,11 @@ void main() async {
     },
     zoneSpecification: ZoneSpecification(
       print: (self, parent, zone, line) {
+        // release 下也要写入本地日志文件：备份导出/网络等诊断信息都用 print，
+        // 只写 debug 日志会导致发布包抓不到这些报错。
+        LogFileService.instance.append(line);
         if (kDebugMode) {
           parent.print(zone, line);
-          LogFileService.instance.append(line);
         }
       },
     ),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../services/backup_service.dart';
 import '../services/storage/storage_service.dart';
 import '../services/webdav_service.dart';
+import '../services/logging/app_log.dart';
 import '../models/app_models.dart';
 import '../widgets/app_accent.dart';
 
@@ -113,6 +114,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       _statusMessage = '正在创建备份...';
       _isError = false;
     });
+    AppLog.action('开始导出备份');
 
     try {
       final filePath = await _backupService.exportBackup(
@@ -124,11 +126,14 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
         },
       );
       if (filePath != null) {
+        AppLog.action('备份导出成功: $filePath');
         _showMessage('备份已成功导出到: $filePath');
       } else {
+        AppLog.action('备份导出已取消');
         _showMessage('备份导出已取消', isError: false);
       }
     } catch (e) {
+      AppLog.action('备份导出失败: $e');
       _showMessage('备份导出失败: $e', isError: true);
     } finally {
       setState(() {
@@ -144,10 +149,12 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       _statusMessage = '正在选择并验证备份...';
       _isError = false;
     });
+    AppLog.action('开始导入备份');
 
     try {
       final backup = await _backupService.importBackup();
       if (backup == null) {
+        AppLog.action('备份导入已取消');
         _showMessage('备份导入已取消', isError: false);
         return;
       }
@@ -176,15 +183,18 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
         onAfterRestore: widget.onAfterRestore,
       );
       if (!result.success) {
+        AppLog.action('备份恢复失败: ${result.message}');
         _showMessage(result.message, isError: true);
         return;
       }
 
+      AppLog.action('备份恢复成功');
       // 备份恢复完成，显示重启提示对话框
       if (mounted) {
         await _showRestartDialog();
       }
     } catch (e) {
+      AppLog.action('备份恢复失败: $e');
       _showMessage('备份恢复失败: $e', isError: true);
     } finally {
       setState(() {
