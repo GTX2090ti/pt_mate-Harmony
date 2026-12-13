@@ -1,6 +1,6 @@
 # PT-Mate 文档索引
 
-本目录是 PT-Mate 的文档中心。按用途分组列出全部文档，每项附一句话说明。项目概览请先看仓库根目录的 [README](../README.md)。
+本目录是 PT-Mate（鸿蒙自用版）的文档中心。项目概览见仓库根目录 [README](../README.md)，功能清单见 [新增功能说明](./FEATURES.md)。
 
 ## 快速上手
 
@@ -22,18 +22,16 @@
 - [Gazelle API](./api/Gazelle_API.md)：Gazelle 站点 JSON API（认证、`ajax.php?action=*` 各端点与响应结构）。
 - [ROUSI API V1](./api/ROUSI_API_V1.md)：RousiPro 站点公开 API v1（Passkey 认证、用户/种子/分类端点、错误码与调用示例）。
 
-## 版本记录与专题
+## 版本记录与修复专题
 
-- [修改记录（2026-09）](./pt_mate_修改记录_2026-09.md)：2026 年 9 月功能新增与修复汇总（同名 `.docx` 为其导出副本，内容以本 `.md` 为准）。
-- [ohos-v1.2.1 备份导出修复](./ohos-v1.2.1-备份导出修复.md)：鸿蒙平台导出备份失败的根因链与修复说明（提交 `4db2f43`）。
+- [修改记录（2026-09）](./changelog/pt_mate_修改记录_2026-09.md)：2026 年 9 月功能新增与修复汇总（同名 `.docx` 为其导出副本，内容以 `.md` 为准）。
+- [ohos-v1.2.1 备份导出修复](./changelog/ohos-v1.2.1-备份导出修复.md)：鸿蒙平台导出备份失败的根因链与修复说明（提交 `4db2f43`）。
+- [ohos-v1.2.18 备份导入导出失败修复](./changelog/ohos-备份导入导出失败修复.md)：`file_picker_ohos` 未进入插件注册表导致导入 / 导出同时失败。
 
 ## 归档
 
 - [旧版英文介绍（归档）](./README-EN-archived.md)：历史根 README 英文版快照，站点清单等数据已过时，仅供查阅。
 - [旧版中文介绍（归档）](./README-zh-CN-archived.md)：历史根 README 中文版快照，站点清单等数据已过时，仅供查阅。
+- [docs 整理报告（2026-11，归档）](./archive/DOCS_MAINTENANCE_REPORT.md)：一次性整理报告，保留作历史记录。
 
-> 归档文件保留在 `docs/` 根目录而未移入子目录，因为仓库根 [README](../README.md) 仍直接链接它们；移动前需先更新根 README 的引用。
-
-## 文档维护
-
-- [docs 整理报告](./DOCS_MAINTENANCE_REPORT.md)：2026-11 文档整理的改动清单、理由、遗留问题与后续建议。
+> 两份旧版 README 保留在 `docs/` 根目录（未移入 `archive/`），因为仓库根 [README](../README.md) 仍直接链接它们，且其正文含较多指向本目录其他文档的相对链接。
