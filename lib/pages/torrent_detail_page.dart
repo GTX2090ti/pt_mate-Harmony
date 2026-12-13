@@ -30,6 +30,7 @@ import 'package:pt_mate/utils/notification_helper.dart';
 import '../utils/screen_utils.dart';
 import '../utils/detail_page_route.dart';
 import '../utils/motion.dart';
+import '../services/logging/app_log.dart';
 
 // 自定义Quote标签处理器
 class CustomQuoteTag extends WrappedStyleTag {
@@ -532,6 +533,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
   void initState() {
     super.initState();
     _isCollected = widget.torrentItem.collection;
+    AppLog.action('打开种子详情: ${widget.torrentItem.name}');
     _loadDetail();
     if (widget.siteFeatures.supportCommentDetail) {
       _loadComments();
@@ -662,6 +664,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
   }
 
   Future<void> _openComments() async {
+    AppLog.action('打开评论: ${widget.torrentItem.name}');
     await _ensureCommentsLoaded();
 
     if (!mounted) {
@@ -717,6 +720,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
   }
 
   Future<void> _onDownload() async {
+    AppLog.action('下载种子: ${widget.torrentItem.name}');
     try {
       // 1. 获取下载 URL
       final url = await ApiService.instance.genDlToken(
@@ -857,6 +861,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
 
   Future<void> _onToggleCollection() async {
     final newCollectionState = !_isCollected;
+    AppLog.action(
+      '${newCollectionState ? "收藏" : "取消收藏"}: ${widget.torrentItem.name}',
+    );
 
     // 立即更新UI状态 - 更新收藏状态变量并乐观更新传入的torrentItem对象
     if (mounted) {
@@ -1856,14 +1863,30 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
       );
   }
 
-  /// 详情页主体：有「种子信息」数据时拆成「详情 / 种子信息」两栏，
-  /// 信息栏内再按基本信息、统计信息分组折叠。
+  /// 详情页主体：有「种子信息」数据时拆成「详情 / 种子信息」两栏；
+  /// 「种子信息」页只保留 副标题 / 基本信息 / 种子文件 / 同伴 四项。
   Widget _buildBodyWithDetailTabs(Widget detailBody) {
     final rows = _detail?.infoRows ?? const <TorrentInfoRow>[];
     if (_loading || _error != null || rows.isEmpty) return detailBody;
-    const statLabels = {'种子信息', '热度表', '发布者带宽', '活力度', '活跃度', '同伴'};
-    final statRows = rows.where((r) => statLabels.contains(r.label)).toList();
-    final baseRows = rows.where((r) => !statLabels.contains(r.label)).toList();
+    // 「种子信息」页只展示这四项，其余站点属性（热度表 / 带宽 / 活力度 /
+    // 活跃度 / 种子信息等）一律不显示。文件列表不同站点叫法不一，兼容几种写法。
+    const visibleLabels = ['副标题', '基本信息', '种子文件', '同伴'];
+    const labelAliases = <String, Set<String>>{
+      '副标题': {'副标题'},
+      '基本信息': {'基本信息'},
+      '种子文件': {'种子文件', '文件', '文件列表'},
+      '同伴': {'同伴'},
+    };
+    final visibleRows = <TorrentInfoRow>[];
+    for (final label in visibleLabels) {
+      final accepted = labelAliases[label]!;
+      for (final row in rows) {
+        if (accepted.contains(row.label)) {
+          visibleRows.add(TorrentInfoRow(label: label, value: row.value));
+          break;
+        }
+      }
+    }
     return DefaultTabController(
       length: 2,
       child: Column(
@@ -1889,11 +1912,22 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
                       child: Card(
                         margin: EdgeInsets.zero,
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (baseRows.isNotEmpty)
-                              _buildInfoSection('基本信息', baseRows, 'base'),
-                            if (statRows.isNotEmpty)
-                              _buildInfoSection('统计信息', statRows, 'stat'),
+                            if (visibleRows.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Text('暂无种子信息'),
+                              )
+                            else
+                              for (
+                                var i = 0;
+                                i < visibleRows.length;
+                                i++
+                              ) ...[
+                                if (i > 0) const Divider(height: 1),
+                                _buildDetailSection(visibleRows[i]),
+                              ],
                             const SizedBox(height: 8),
                           ],
                         ),
@@ -1909,49 +1943,25 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
     );
   }
 
-  Widget _buildInfoSection(
-    String title,
-    List<TorrentInfoRow> rows,
-    String keySuffix,
-  ) {
-    return ExpansionTile(
-      key: PageStorageKey<String>('info-$keySuffix'),
-      title: Text(
-        title,
-        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-      ),
-      initiallyExpanded: true,
-      shape: const Border(),
-      collapsedShape: const Border(),
-      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      children: [for (final row in rows) _buildInfoRow(row, 76)],
-    );
-  }
-
-  /// 渲染详情页「种子信息」面板（下载 / 基本信息 / 流量优惠 /
-  /// 种子信息 / 热度表 / 同伴…），手机单列、平板双列。
-  Widget _buildInfoRow(TorrentInfoRow row, double labelWidth) {
+  /// 「种子信息」页里的一个字段块：标题 + 内容。
+  Widget _buildDetailSection(TorrentInfoRow row) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: labelWidth,
-            child: Text(
-              row.label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
+          Text(
+            row.label,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
           ),
-          Expanded(
-            child: Text(
-              row.value,
-              style: const TextStyle(fontSize: 13, height: 1.35),
+          const SizedBox(height: 8),
+          Text(
+            row.value,
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.45,
+              color: scheme.onSurface,
             ),
           ),
         ],
@@ -2323,6 +2333,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
       NotificationHelper.showInfo(context, '暂无可用链接');
       return;
     }
+    AppLog.action('打开站点网页: ${widget.torrentItem.name}');
     Navigator.of(context).push(
       DetailPageRoute(
         builder: (pageContext) => Scaffold(
@@ -2374,7 +2385,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
           ? scheme.onPrimaryContainer
           : scheme.onSurface;
       return Padding(
-        padding: const EdgeInsets.only(left: 8),
+        padding: const EdgeInsets.only(top: 8),
         child: Tooltip(
           message: label,
           child: Material(
@@ -2516,7 +2527,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
     }
   }
 
-  /// 把气泡插到根 Overlay 上，位置跟随 FAB（同一水平线、向左铺开）。
+  /// 把气泡插到根 Overlay 上，位置跟随 FAB（从其正上方向上铺开）。
   void _openActionsOverlay() {
     _removeActionsOverlay();
     final epoch = _actionsEpoch;
@@ -2540,7 +2551,12 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
           if (box == null || !box.hasSize) return const SizedBox.shrink();
           final origin = box.localToGlobal(Offset.zero);
           final fabSize = box.size;
-          final screenWidth = MediaQuery.sizeOf(overlayContext).width;
+          final screenSize = MediaQuery.sizeOf(overlayContext);
+          final screenWidth = screenSize.width;
+          final screenHeight = screenSize.height;
+          // 气泡列固定 48 宽，居中对齐到 FAB，右边缘相对屏幕的偏移。
+          const bubbleSize = 48.0;
+          final columnRight = origin.dx + (fabSize.width + bubbleSize) / 2;
 
           return Stack(
             children: [
@@ -2552,19 +2568,24 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
                 ),
               ),
               Positioned(
-                // right 值 = 屏宽 - 气泡右边缘（FAB 左边再退 12dp）。
-                right: screenWidth - origin.dx + 12,
-                top: origin.dy + (fabSize.height - 48) / 2,
+                // 气泡从 FAB 正上方向上铺开：竖向居中于 FAB，底部贴着 FAB 顶部。
+                right: screenWidth - columnRight,
+                bottom: screenHeight - origin.dy + 8,
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: origin.dx - 12),
+                  // 限制在 FAB 上方可用高度内滚动，避免顶到状态栏或溢出。
+                  constraints: BoxConstraints(
+                    maxHeight: origin.dy > 8 ? origin.dy - 8 : 0.0,
+                  ),
                   child: _BubbleMenuAppear(
                     opacity: _actionsOpacity,
                     scale: _actionsScale,
                     child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
+                      scrollDirection: Axis.vertical,
                       reverse: true,
-                      child: Row(
+                      child: Column(
                         mainAxisSize: MainAxisSize.min,
+                        // 纵向反向：download 在最下方贴近 FAB，其余依次向上。
+                        verticalDirection: VerticalDirection.up,
                         children: _buildActionBubbles(),
                       ),
                     ),

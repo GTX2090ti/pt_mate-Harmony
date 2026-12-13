@@ -27,8 +27,8 @@ abstract final class AppMotion {
   static const Curve bubbleExitCurve = Curves.easeInCubic;
   static const double bubbleScaleFrom = 0.86;
 
-  /// 缩放原点取气泡所在行的右边缘，也就是 FAB 那一侧。
-  static const Alignment bubbleScaleOrigin = Alignment.centerRight;
+  /// 缩放原点取气泡列的右下角，也就是贴着 FAB 的那个角。
+  static const Alignment bubbleScaleOrigin = Alignment.bottomRight;
 
   // ── 骨架屏 ↔ 内容 ↔ 错误/重试 ────────────────────────────────
   static const Duration crossfadeDuration = Duration(milliseconds: 200);
