@@ -43,6 +43,19 @@ export PATH="$DEVECO_WIN\jbr\bin;$DEVECO_WIN\tools\ohpm\bin;$DEVECO_WIN\tools\no
 export DEVECO_SDK_HOME="$DEVECO_WIN\sdk"
 # 官方 hvigorw.js 需要 NODE_HOME 才能定位 node
 export NODE_HOME="$DEVECO_WIN\tools\node"
+# DevEco 6.x 的 tools/hvigor 目录没有 npm 布局的 node_modules/@ohos/*，
+# 而 flutter SDK 自带的 flutter-hvigor-plugin 会 import '@ohos/hvigor' 与
+# '@ohos/hvigor-ohos-plugin'：前者从 SDK 目录向上找不到（报
+# "Cannot find module '@ohos/hvigor'"/"Cannot find module '@ohos/hvigor-ohos-plugin'"），
+# 后者从 DevEco 的 hvigor-ohos-plugin 目录向上也找不到。
+# 解决办法：把 DevEco 自带的两份实现以 junction 挂到 Flutter SDK 的
+# packages/flutter_tools/hvigor/node_modules/@ohos/ 下，再用 NODE_PATH 指过去
+# （不改 DevEco Studio 安装目录，也不需要联网装 npm 包）：
+#   powershell -NoProfile -Command "New-Item -ItemType Junction \
+#     -Path '<flutter>/packages/flutter_tools/hvigor/node_modules/@ohos/hvigor' \
+#     -Target 'D:/DevEco Studio/tools/hvigor/hvigor'"
+#   （hvigor-ohos-plugin 同理，target 为 .../tools/hvigor/hvigor-ohos-plugin）
+export NODE_PATH="$FLUTTER_WIN\\packages\\flutter_tools\\hvigor\\node_modules${NODE_PATH:+;$NODE_PATH}"
 
 # ---- 构建 ----
 # 必须带 --no-codesign：3.44 的 flutter 工具在收产物前会强制检查 ohos 工程的
