@@ -21,7 +21,7 @@ class TorrentCoverService {
 
   static final TorrentCoverService instance = TorrentCoverService._();
 
-  static const int _maxConcurrent = 2;
+  static const int _maxConcurrent = 4;
   static const int _maxCacheEntries = 4000;
 
   /// 解析失败（网络错误、被限流）后的冷却时间，到期后允许重试。
@@ -83,9 +83,9 @@ class TorrentCoverService {
     _failedAt[key] = DateTime.now();
   }
 
-  // v3：修正 AniDB 信息块误取评分星图的问题后，旧缓存里的失效外链需要重新解析。
+  // v4：U2 等站点此前缓存的封面 URL 多为失效外链，升级命名空间强制重新解析。
   static String _keyFor(SiteConfig site, TorrentItem item) =>
-      'v3:${site.id}:${item.id}';
+      'v4:${site.id}:${item.id}';
 
   /// 同步读取已缓存的封面地址（未缓存返回 null）。
   String? cachedCover(SiteConfig site, TorrentItem item) =>

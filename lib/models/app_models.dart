@@ -1077,6 +1077,16 @@ class SiteConfig {
             needsUpdate = true;
           }
         } else {
+          // 模板是站点能力的权威来源：模板新增/调整的 features（如 lazyCover）
+          // 同步到已保存的站点，避免老配置一直停留在旧能力集上（U2 无封面即此因）。
+          final matched = templates.firstWhere(
+            (template) => template.id == templateId,
+          );
+          if (jsonEncode(features.toJson()) !=
+              jsonEncode(matched.features.toJson())) {
+            features = matched.features;
+            needsUpdate = true;
+          }
           if (kDebugMode) {
             _logger.d(
               'SiteConfig.fromJsonAsync: templateId=$templateId 有效(校验耗时=${swValidate.elapsedMilliseconds}ms)',

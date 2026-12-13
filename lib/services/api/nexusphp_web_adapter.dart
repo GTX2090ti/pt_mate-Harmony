@@ -1107,9 +1107,17 @@ class NexusPHPWebAdapter extends SiteAdapter
   @override
   Future<String?> fetchTorrentCover(String id, {String? anidbId}) async {
     final detailCover = await _resolveDetailCover(id);
-    if (detailCover != null) return detailCover;
+    if (detailCover != null) {
+      LogFileService.instance.append('[封面] $id 详情原图: $detailCover');
+      return detailCover;
+    }
     // 详情简介里没有图片时，用列表行携带的 AniDB 动画 ID 兜底。
-    return _resolveAniDbCover(anidbId);
+    final aniDbCover = await _resolveAniDbCover(anidbId);
+    LogFileService.instance.append(
+      '[封面] $id 详情无图, anidbId=${anidbId ?? "无"} '
+      '→ AniDB ${aniDbCover ?? "无"}',
+    );
+    return aniDbCover;
   }
 
   static String _cleanCellText(String raw) => raw
@@ -1483,8 +1491,10 @@ class NexusPHPWebAdapter extends SiteAdapter
       final posterFallback = await _firstPosterFallback(soup, probeBudget);
       if (posterFallback != null) return posterFallback;
 
-      // 简介里没有图片时，取详情页「AniDB 信息」块中的动画封面
-      return _extractAniDbBlockImage(soup, probeBudget);
+      // 简介里没有图片时，取详情页「AniDB 信息」块中的动画封面。
+      // 单独给一份探测预算：前面的简介图可能都是失效外链，把整条预算耗尽，
+      // 导致这里明明有可用海报却没机会探测（U2 列表全无封面的根因）。
+      return await _extractAniDbBlockImage(soup, _CoverProbeBudget());
     } catch (_) {
       return null;
     }
@@ -1533,12 +1543,23 @@ class NexusPHPWebAdapter extends SiteAdapter
     'anidb.net',
   ];
 
+  /// 这些图床的海报通常可用，探测只会白白增加等待，直接信任以提速。
+  /// （doubanio 常返回 418，不列入。）
+  static const List<String> _trustedImageHosts = [
+    'doubaninfo.com',
+    'media-amazon.com',
+    'anidb.net',
+    'image.tmdb.org',
+    'dmhy.org',
+    'ptscreens.com',
+  ];
+
   /// 单次封面解析最多探测几张候选图。简介里的外链图常常早已失效，
   /// 逐张串行等超时会把全局 2 个并发槽占住几十秒；4 张 × 3s 封顶约 12s。
   static const int _maxCoverProbes = 4;
 
   /// 单张候选图的 HEAD 探测超时（原 8s 太长）。超时只影响封面，不必等满。
-  static const Duration _probeImageTimeout = Duration(seconds: 3);
+  static const Duration _probeImageTimeout = Duration(seconds: 2);
 
   /// 简介容器里最多试几张图（海报通常就在前几张）。
   static const int _maxDescriptionCoverCandidates = 3;
@@ -1678,6 +1699,21 @@ class NexusPHPWebAdapter extends SiteAdapter
   /// 探测次数受 [probeBudget] 限制，超出预算直接判失败。
   Future<bool> _probeImage(String url, _CoverProbeBudget probeBudget) async {
     if (probeBudget.exhausted) return false;
+
+    // 同源图片（站点自己托管的海报）直接信任，不做 HEAD 探测：部分站点对
+    // HEAD 返回 403 或缺少 content-type，会把明明可用的海报误判为失败。
+    try {
+      final host = Uri.parse(url).host.toLowerCase();
+      final siteHost = Uri.parse(_siteConfig.baseUrl).host.toLowerCase();
+      if (host.isNotEmpty && siteHost.isNotEmpty && host == siteHost) {
+        return true;
+      }
+      // 已知可用图床直接信任，避免每条都多等一次 HEAD。
+      if (host.isNotEmpty && _trustedImageHosts.any(host.contains)) {
+        return true;
+      }
+    } catch (_) {}
+
     probeBudget.consume();
     try {
       final response = await _dio.head<dynamic>(
