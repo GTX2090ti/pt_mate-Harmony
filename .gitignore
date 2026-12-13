@@ -78,3 +78,10 @@ ohos/HoKit/
 /.tmp_*
 .cred_probe.txt
 
+# 本地工具/调试残留，不入库
+/.dsh/
+/.dsh-hdc/
+/STATUS-*.md
+/review-*.md
+/log.properties
+
