@@ -2,7 +2,7 @@
 
 基于 [JustLookAtNow/pt_mate](https://github.com/JustLookAtNow/pt_mate) 适配的 **HarmonyOS 鸿蒙原生版本**，Flutter 3.50.0+ohos-1.4.3（Dart 3.14.0）构建，仅供个人自用，在原版基础上添加了多项下载管理与使用体验增强功能。
 
-📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v1.2.18**（应用版本 `2.29.9+269`）。
+📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v1.2.19**（应用版本 `2.29.9+270`）。
 
 ## 鸿蒙化适配
 
@@ -16,6 +16,26 @@
 
 ## 已修复的问题
 
+### 下载器与调度（ohos-v1.2.19）
+
+- **夜间限速不解除**：限速窗口结束后从不还原，下载器会一直卡在夜间限速值上；现在窗口结束、规则被删光、应用重启三种情况都会下发不限速，并把「上一次下发的限速」落盘，重启后仍能判断是否需要还原
+- **跨天限速规则午夜后失效**：23:00→07:00 这类规则过了午夜被判成次日、匹配不上。现按「结束时间属于次日」计算
+- **qBittorrent 持续 403 无限重登**：反向代理对业务接口恒回 403、登录却正常时会无限递归；现在只重登一次
+- **Deluge 1% 以下进度放大 100 倍**：0.5% 显示成 50%，种子进度改用专用归一（文件 / 节点仍按 0–1 换算）
+- **Transmission 已完成做种显示成「下载暂停」**：STOPPED 一律映射为下载暂停，现在按 `percentDone` 区分已完成做种
+
+### 站点解析（ohos-v1.2.19）
+
+- **无路径外链让整站搜索结果为空**：`https://t.me` 这类没有路径的绝对链接会在归一化时抛 `RangeError`，行内只要有一个社交外链，整页解析就崩掉
+- **UNIT3D `doubleup` 被当成 2xFREE**：`doubleup` 只表示双倍上传、下载照常计流量。现在单独出现映射为 2xUP，与 freeleech 同时成立才是 2xFREE；免费中心与「只看下载免费」筛选不再混入不免费的种子
+- **未配 `attribute` 的字段恒为空**：取的是名为 `text` 的 HTML 属性而非元素文本，hhanclub 的 `downloadStatus` 因此一直解析不到
+
+### 其它（ohos-v1.2.19）
+
+- **WebDAV 删除失败被当成成功**：远端未确认删除时界面照常提示「已删除」并把该行移除，实际文件还在；现在会明确报错
+- **聚合搜索并发设为 0 时永不完成**：`searchThreads` 为 0 或负数时并发窗口一次都不会打开，页面一直转圈；现归一化到至少 1
+- **图片请求把站点 Cookie 发给兄弟子域**：原先按「两段式根域相同」判断，`evil.dmhy.org` 也能拿到 `u2.dmhy.org` 的 Cookie（含 passkey）；现只对同 host 或站点子域附带
+
 ### 站点与封面（ohos-v1.2.18）
 
 - **U2 等站点无封面**：已保存的站点配置不会随模板更新，`lazyCover` 一直为 false，导致列表从不补抓封面；现在加载站点时用模板刷新 `features`（模板是能力权威来源）
@@ -25,10 +45,10 @@
 
 ### 鸿蒙移植
 
-1. **导出备份失败**（ohos-v1.2.1）：鸿蒙侧 `shared_preferences` 把内容形如 `[]` 的字符串偏好误判成列表回传，`getString()` 裸强转抛类型转换异常，导出在弹出保存对话框前就中止；插件侧改为按标记识别降级列表，Dart 侧读取改走无强转路径并统一归一。导入不受影响，详见 [ohos-v1.2.1 修复说明](./docs/ohos-v1.2.1-备份导出修复.md)
+1. **导出备份失败**（ohos-v1.2.1）：鸿蒙侧 `shared_preferences` 把内容形如 `[]` 的字符串偏好误判成列表回传，`getString()` 裸强转抛类型转换异常，导出在弹出保存对话框前就中止；插件侧改为按标记识别降级列表，Dart 侧读取改走无强转路径并统一归一。导入不受影响，详见 [ohos-v1.2.1 修复说明](./docs/changelog/ohos-v1.2.1-备份导出修复.md)
 2. **站点刷新偶发 SecureStorageUnavailableException**：优化前台恢复时安全存储初始化逻辑，避免打断进行中的站点刷新；放宽安全存储平台调用超时
 3. **启动页背景与各端不一致**：启动窗口背景曾写死白色、深色模式又改成黑色；现与 iOS/Android 原生启动图对齐，深浅色统一为品牌蓝 `#4D74FF`
-4. **备份导入与导出在鸿蒙端双双失败**（ohos-v1.2.18）：联邦式 `file_picker` 13.x 之后，本地鸿蒙实现包 `file_picker_ohos` 只写在了 `dependency_overrides` 里，flutter 的插件发现看不到它，Dart 侧 `FilePickerPlatform` 一直停在空实现上，`pickFile()` / `saveFile()` 一律抛 `UnimplementedError`——导入和导出同时不可用（`file_picker` 10.x 时代靠整包本地副本顶替时是好的，升级 13.x 时回归）。现把该包写进 `dependencies` 让 ohos 插件注册表接管，并回填上游在同步合并中被丢掉的导入实现，详见 [修复说明](./docs/ohos-备份导入导出失败修复.md)
+4. **备份导入与导出在鸿蒙端双双失败**（ohos-v1.2.18）：联邦式 `file_picker` 13.x 之后，本地鸿蒙实现包 `file_picker_ohos` 只写在了 `dependency_overrides` 里，flutter 的插件发现看不到它，Dart 侧 `FilePickerPlatform` 一直停在空实现上，`pickFile()` / `saveFile()` 一律抛 `UnimplementedError`——导入和导出同时不可用（`file_picker` 10.x 时代靠整包本地副本顶替时是好的，升级 13.x 时回归）。现把该包写进 `dependencies` 让 ohos 插件注册表接管，并回填上游在同步合并中被丢掉的导入实现，详见 [修复说明](./docs/changelog/ohos-备份导入导出失败修复.md)
 
 ### qBittorrent WebAPI 参数
 
@@ -88,8 +108,8 @@ flutter build hap --release
 - [使用指南](./docs/USER_GUIDE.md)
 - [网站配置指南](./docs/SITE_CONFIGURATION_GUIDE.md)
 - [支持网站清单](./docs/SUPPORTED_SITES.md)
-- [ohos-v1.2.1 备份导出修复](./docs/ohos-v1.2.1-备份导出修复.md)
-- [修改记录（2026-09）](./docs/pt_mate_修改记录_2026-09.md)
+- [ohos-v1.2.1 备份导出修复](./docs/changelog/ohos-v1.2.1-备份导出修复.md)
+- [修改记录（2026-09）](./docs/changelog/pt_mate_修改记录_2026-09.md)
 - [英文原版介绍（归档）](./docs/README-EN-archived.md) · [旧中文介绍（归档）](./docs/README-zh-CN-archived.md)
 
 ## 许可
