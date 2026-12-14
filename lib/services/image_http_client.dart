@@ -293,6 +293,12 @@ class ImageHttpClient {
     return normalized.endsWith('/') ? normalized : '$normalized/';
   }
 
+  /// 判断图片请求是否应附带站点 Cookie。
+  ///
+  /// 只认同 host 或站点的子域。不能用「两段式 rootDomain 相同」来放宽：
+  /// 那会把 u2.dmhy.org 的 Cookie（含 passkey）发给 evil.dmhy.org，
+  /// 而 co.uk / com.cn 这类公共后缀下范围更大。简介图片地址来自任意第三方，
+  /// 这里必须按最窄的边界判断。
   bool _shouldAttachSiteCookie(String url, {String? siteBaseUrl}) {
     final normalizedBaseUrl = _normalizeBaseUrl(siteBaseUrl);
     if (normalizedBaseUrl.isEmpty) {
@@ -309,29 +315,10 @@ class ImageHttpClient {
         return false;
       }
 
-      if (imageHost == siteHost) {
-        return true;
-      }
-
-      if (imageHost.endsWith('.$siteHost') ||
-          siteHost.endsWith('.$imageHost')) {
-        return true;
-      }
-
-      final imageRootDomain = _rootDomain(imageHost);
-      final siteRootDomain = _rootDomain(siteHost);
-      return imageRootDomain.isNotEmpty && imageRootDomain == siteRootDomain;
+      return imageHost == siteHost || imageHost.endsWith('.$siteHost');
     } catch (_) {
       return false;
     }
-  }
-
-  String _rootDomain(String host) {
-    final segments = host.split('.');
-    if (segments.length < 2) {
-      return host;
-    }
-    return '${segments[segments.length - 2]}.${segments.last}';
   }
 
   /// 更新 L1 内存缓存访问顺序（LRU）

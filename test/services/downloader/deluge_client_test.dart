@@ -527,6 +527,32 @@ void main() {
       expect(beta.uploaded, 640);
     });
 
+    test('种子进度是 0–100 百分数，1% 以下不能被放大', () async {
+      // Deluge 的种子 progress 恒为 0..100；只有文件和节点才可能是 0..1。
+      // 用 >1 判断会让刚下载的 0.5% 显示成 50%、1.0% 显示成 100%。
+      adapter.ok('core.get_torrents_status', {
+        _hashA: seed(
+          name: 'Fresh',
+          state: 'Downloading',
+          size: 100000,
+          done: 500,
+          progress: 0.5,
+        ),
+        _hashB: seed(
+          name: 'Almost',
+          state: 'Downloading',
+          size: 100000,
+          done: 1000,
+          progress: 1.0,
+        ),
+      });
+
+      final byHash = {for (final t in await client.getTasks()) t.hash: t};
+
+      expect(byHash[_hashA]!.progress, 0.005);
+      expect(byHash[_hashB]!.progress, 0.01);
+    });
+
     test('筛选：downloading / seeding / completed / paused / active', () async {
       Future<List<DownloadTask>> byFilter(String filter) =>
           client.getTasks(GetTasksParams(filter: filter));

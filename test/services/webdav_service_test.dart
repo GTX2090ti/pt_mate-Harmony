@@ -192,4 +192,22 @@ void main() {
     expect(picker.saveCount, 0);
     expect(await harness.webdavService.getLastSyncTime(), isNull);
   });
+
+  test('deleting a remote backup surfaces failure instead of reporting success', () async {
+    harness.client.onRemove = (_) async => throw webdavHttpError(403);
+
+    await expectLater(
+      BackupService(harness.storage).deleteWebDAVBackup('backup.json'),
+      throwsA(isA<BackupException>()),
+    );
+  });
+
+  test('deleting a remote backup succeeds when the server accepts it', () async {
+    final removed = <String>[];
+    harness.client.onRemove = (path) async => removed.add(path);
+
+    await BackupService(harness.storage).deleteWebDAVBackup('backup.json');
+
+    expect(removed, hasLength(1));
+  });
 }

@@ -1,3 +1,4 @@
+import 'package:beautiful_soup_dart/beautiful_soup.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pt_mate/models/app_models.dart';
 import 'package:pt_mate/services/api/html_extractor.dart';
@@ -540,6 +541,53 @@ void main() {
 
       expect(configs.length, 1);
       expect(configs.containsKey('validField'), true);
+    });
+  });
+
+  group('字段提取的 attribute 缺省', () {
+    late BeautifulSoup soup;
+
+    setUp(() {
+      soup = BeautifulSoup('''
+        <div class="row">
+          <div class="w-full">已完成</div>
+          <a class="link" href="/details.php?id=9">Detail</a>
+        </div>
+      ''');
+    });
+
+    test('未配置 attribute 时取元素文本，而不是名为 text 的 HTML 属性', () {
+      // hhanclub 的 downloadStatus 只配了 selector、没配 attribute。
+      // 旧实现会去取 attributes['text']（几乎恒为 null），导致字段永远为空。
+      final config = FieldConfig.fromJson({'selector': 'div.w-full'});
+      final extractor = HtmlExtractor();
+
+      final values = extractor.extractFieldValuesSync(soup, config);
+
+      expect(values, ['已完成']);
+    });
+
+    test('显式 attribute: text 行为不变', () {
+      final config = FieldConfig.fromJson({
+        'selector': 'div.w-full',
+        'attribute': 'text',
+      });
+      final extractor = HtmlExtractor();
+
+      expect(extractor.extractFieldValuesSync(soup, config), ['已完成']);
+    });
+
+    test('显式 attribute 仍取对应属性', () {
+      final config = FieldConfig.fromJson({
+        'selector': 'a.link',
+        'attribute': 'href',
+      });
+      final extractor = HtmlExtractor();
+
+      expect(
+        extractor.extractFieldValuesSync(soup, config),
+        ['/details.php?id=9'],
+      );
     });
   });
 }

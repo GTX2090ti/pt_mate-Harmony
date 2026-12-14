@@ -834,8 +834,15 @@ class BackupService {
         throw BackupException('WebDAV未配置或未启用');
       }
 
-      await _webdavService.deleteRemoteBackup(fileName);
+      final deleted = await _webdavService.deleteRemoteBackup(fileName);
+      if (!deleted) {
+        // deleteRemoteBackup 失败时返回 false 而不抛异常，忽略它会让界面
+        // 误报「已删除」并把该行从列表移除，实际远端文件仍在。
+        throw BackupException('删除WebDAV备份失败: 远端未确认删除');
+      }
     } on SecureStorageUnavailableException {
+      rethrow;
+    } on BackupException {
       rethrow;
     } catch (e) {
       throw BackupException('删除WebDAV备份失败: $e');

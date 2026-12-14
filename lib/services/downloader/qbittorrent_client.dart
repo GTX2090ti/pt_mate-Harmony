@@ -136,6 +136,7 @@ class QbittorrentClient
     Map<String, String>? headers,
     Map<String, dynamic>? body,
     bool requireAuth = true,
+    bool retriedAfter403 = false,
   }) async {
     final url = '$_baseUrl$_apiPrefix$endpoint';
 
@@ -212,8 +213,10 @@ class QbittorrentClient
 
       // 检查响应状态
       if (e.response?.statusCode == 403) {
-        // 会话可能已过期，清除会话并重试一次
-        if (_authCookieHeader != null) {
+        // 会话可能已过期，清除会话并重试一次。
+        // 只重登一次：若反代/WAF 对业务接口恒回 403、登录却正常，
+        // 无限重登会一直递归到栈溢出。
+        if (_authCookieHeader != null && !retriedAfter403) {
           _authCookieHeader = null;
           return _request(
             method,
@@ -221,6 +224,7 @@ class QbittorrentClient
             headers: headers,
             body: body,
             requireAuth: requireAuth,
+            retriedAfter403: true,
           );
         }
         throw Exception('Authentication failed');

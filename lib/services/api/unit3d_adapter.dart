@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 
 import '../../models/app_models.dart';
@@ -15,6 +16,11 @@ class Unit3dAdapter extends SiteAdapter {
 
   @override
   SiteConfig get siteConfig => _siteConfig;
+
+  @visibleForTesting
+  void setHttpClientAdapterForTesting(HttpClientAdapter adapter) {
+    _dio.httpClientAdapter = adapter;
+  }
 
   @override
   Future<void> init(SiteConfig config) async {
@@ -166,13 +172,20 @@ class Unit3dAdapter extends SiteAdapter {
     }
 
     DiscountType discount = DiscountType.normal;
-    // 处理 Unit3D 特有的促销字段
-    if (attributes['freeleech'] == true ||
-        attributes['freeleech_type'] == 'Free') {
-      discount = DiscountType.free;
-    } else if (attributes['doubleup'] == true ||
-        attributes['freeleech_type'] == 'Double Up') {
+    // 处理 Unit3D 特有的促销字段。
+    // doubleup 只表示双倍上传、下载量照常计算；只有 freeleech 与 doubleup
+    // 同时成立才是 2xFREE，单独出现只能算 2xUP。
+    final isFree =
+        attributes['freeleech'] == true || attributes['freeleech_type'] == 'Free';
+    final isDoubleUp =
+        attributes['doubleup'] == true ||
+        attributes['freeleech_type'] == 'Double Up';
+    if (isFree && isDoubleUp) {
       discount = DiscountType.twoXFree;
+    } else if (isFree) {
+      discount = DiscountType.free;
+    } else if (isDoubleUp) {
+      discount = DiscountType.twoXUpload;
     }
 
     List<TagType> tags = [];

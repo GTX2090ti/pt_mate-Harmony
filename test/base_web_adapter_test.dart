@@ -89,6 +89,31 @@ void main() {
       );
     });
 
+    test('absolute href without path does not crash selector matching', () {
+      final page = BeautifulSoup('''
+        <html>
+          <body>
+            <a href="https://example.com">External</a>
+            <a href="https://site.example/details.php?id=7">Detail</a>
+            <a href="https://site.example/">Home</a>
+          </body>
+        </html>
+      ''');
+
+      expect(
+        harness.findElementBySelector(page, 'a[href^="details.php"]'),
+        hasLength(1),
+      );
+      expect(
+        harness.normalizeHrefForComparison('https://example.com'),
+        '',
+      );
+      expect(
+        harness.normalizeHrefForComparison('https://site.example/'),
+        '',
+      );
+    });
+
     test('supports contains and css selector passthrough', () {
       final contains = harness.findElementBySelector(
         soup,

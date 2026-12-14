@@ -75,6 +75,13 @@ class AggregateSearchService {
 
   static AggregateSearchService get instance => _instance;
 
+  /// 归一化搜索并发数。
+  ///
+  /// searchThreads 来自持久化设置/备份恢复，没有范围校验；为 0 或负数时
+  /// 并发窗口一次都不会打开，completer 永远不会完成，页面会一直转圈。
+  static int resolveConcurrency(int searchThreads) =>
+      searchThreads <= 0 ? 1 : searchThreads;
+
   /// 执行聚合搜索
   Future<AggregateSearchResult> performAggregateSearch({
     required String keyword,
@@ -143,7 +150,7 @@ class AggregateSearchService {
     );
 
     // 使用异步处理，让每个站点独立返回结果
-    final maxConcurrency = settings.searchThreads;
+    final maxConcurrency = resolveConcurrency(settings.searchThreads);
     final results = <AggregateSearchResultItem>[];
     final errors = <String, String>{};
     int completedSites = 0;

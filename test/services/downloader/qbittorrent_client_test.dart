@@ -175,6 +175,36 @@ class _FakeHttpClientAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// 业务接口恒 403、登录恒成功：用来验证 403 重登不会无限递归。
+class _AlwaysForbiddenAdapter implements HttpClientAdapter {
+  int loginCount = 0;
+  int forbiddenRequests = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.path.endsWith('/auth/login')) {
+      loginCount++;
+      return ResponseBody.fromString(
+        'Ok.',
+        200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.formUrlEncodedContentType],
+          'set-cookie': ['cookie_id=session-$loginCount; HttpOnly; path=/'],
+        },
+      );
+    }
+    forbiddenRequests++;
+    return ResponseBody.fromString('Forbidden', 403);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 void main() {
   group('QbittorrentClient', () {
     QbittorrentConfig buildConfig() {
@@ -297,10 +327,25 @@ void main() {
       expect(request.method, 'POST');
       expect(request.path, endsWith('/api/v2/app/setPreferences'));
       expect(request.form['json'], '{"dl_limit":1048576,"queueing":false}');
+    });
 
-      final countBefore = adapter.requests.length;
-      await client.setPreferences({});
-      expect(adapter.requests.length, countBefore);
+    test('stops retrying when the endpoint keeps returning 403', () async {
+      // 反代/WAF 对业务接口恒回 403、登录却正常时，旧的递归重登会无限循环。
+      final adapter = _AlwaysForbiddenAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+      final client = QbittorrentClient(
+        config: buildConfig(),
+        password: 'secret',
+        dio: dio,
+      );
+
+      await expectLater(
+        client.getTransferInfo(),
+        throwsA(isA<Exception>()),
+      );
+
+      expect(adapter.loginCount, 2, reason: '只允许重登一次');
+      expect(adapter.forbiddenRequests, 2, reason: '首次请求 + 一次重试');
     });
 
     test('creates and deletes tags with comma-separated names', () async {

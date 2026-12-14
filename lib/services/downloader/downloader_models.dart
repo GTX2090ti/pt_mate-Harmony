@@ -767,13 +767,21 @@ class SpeedScheduleEntry {
   }
 
   /// 判断给定时刻是否落在此时间段内（支持跨天，如 23:00 -> 07:00）
+  ///
+  /// 跨天规则 [startMinuteOfDay] > [endMinuteOfDay] 时，end 属于次日：
+  /// 开始当天从 start 到 24:00 生效，次日从 00:00 到 end 生效。
   bool covers(int weekday, int minuteOfDay) {
-    if (weekday != dayOfWeek) return false;
     if (startMinuteOfDay <= endMinuteOfDay) {
-      return minuteOfDay >= startMinuteOfDay && minuteOfDay < endMinuteOfDay;
+      return weekday == dayOfWeek &&
+          minuteOfDay >= startMinuteOfDay &&
+          minuteOfDay < endMinuteOfDay;
     }
-    // 跨天：end 视为次日
-    return minuteOfDay >= startMinuteOfDay || minuteOfDay < endMinuteOfDay;
+    if (weekday == dayOfWeek) {
+      return minuteOfDay >= startMinuteOfDay;
+    }
+    // 次日凌晨：规则开始日的下一天（周日的下一天是周一 1）
+    final nextWeekday = dayOfWeek == 7 ? 1 : dayOfWeek + 1;
+    return weekday == nextWeekday && minuteOfDay < endMinuteOfDay;
   }
 }
 

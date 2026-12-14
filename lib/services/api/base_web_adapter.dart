@@ -769,7 +769,12 @@ mixin BaseWebAdapterMixin {
     if (href.startsWith('http://') || href.startsWith('https://')) {
       final uri = Uri.tryParse(href);
       if (uri != null) {
-        return '${uri.path.substring(1)}${uri.query.isNotEmpty ? '?${uri.query}' : ''}';
+        // 绝对链接可能没有路径（如 https://example.com），此时 path 为空串，
+        // 直接 substring(1) 会抛 RangeError 并让整页解析失败。
+        final path = uri.path.startsWith('/')
+            ? uri.path.substring(1)
+            : uri.path;
+        return '$path${uri.query.isNotEmpty ? '?${uri.query}' : ''}';
       }
     }
     return href;

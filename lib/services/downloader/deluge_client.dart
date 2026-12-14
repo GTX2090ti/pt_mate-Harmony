@@ -1304,7 +1304,7 @@ class DelugeClient
       name: status['name']?.toString() ?? '',
       state: state,
       size: size,
-      progress: _normalizedProgress(status['progress']),
+      progress: _normalizedTorrentProgress(status['progress']),
       dlspeed: _asInt(status['download_payload_rate']),
       upspeed: _asInt(status['upload_payload_rate']),
       eta: _asInt(status['eta']),
@@ -1458,6 +1458,17 @@ class DelugeClient
     final raw = _asDouble(value);
     if (raw <= 0) return 0;
     return raw > 1 ? raw / 100 : raw;
+  }
+
+  /// 种子级进度：Deluge 的 `progress` 恒为 0..100 百分数。
+  ///
+  /// 不能复用 [_normalizedProgress] 的 `>1` 启发式——那会把刚下载 0.5% 的
+  /// 种子算成 50%、1.0% 算成 100%。文件和节点进度才是 0..1 的比例。
+  double _normalizedTorrentProgress(dynamic value) {
+    final raw = _asDouble(value);
+    if (raw <= 0) return 0;
+    final normalized = raw / 100;
+    return normalized > 1 ? 1 : normalized;
   }
 
   /// 释放 HTTP 客户端

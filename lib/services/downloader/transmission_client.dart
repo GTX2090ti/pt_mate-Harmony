@@ -425,38 +425,40 @@ class TransmissionClient
     return ids;
   }
 
+  /// Transmission 状态码 -> 应用统一状态。
+  ///
+  /// TR_STATUS_STOPPED(0) 不区分是否下完：已完成的任务是「做种暂停」，
+  /// 一律当成 pausedDL 会让它在做种筛选和健康度里被当成未完成。
+  static String stateFor({required int status, required double percentDone}) {
+    switch (status) {
+      case 0: // TR_STATUS_STOPPED
+        return percentDone >= 1
+            ? DownloadTaskState.pausedUP
+            : DownloadTaskState.pausedDL;
+      case 1: // TR_STATUS_CHECK_WAIT
+        return DownloadTaskState.queuedDL;
+      case 2: // TR_STATUS_CHECK
+        return DownloadTaskState.checkingDL;
+      case 3: // TR_STATUS_DOWNLOAD_WAIT
+        return DownloadTaskState.queuedDL;
+      case 4: // TR_STATUS_DOWNLOAD
+        return DownloadTaskState.downloading;
+      case 5: // TR_STATUS_SEED_WAIT
+        return DownloadTaskState.queuedUP;
+      case 6: // TR_STATUS_SEED
+        return DownloadTaskState.uploading;
+      default:
+        return DownloadTaskState.unknown;
+    }
+  }
+
   /// 将Transmission API响应转换为DownloadTask
   DownloadTask _convertToDownloadTask(Map<String, dynamic> torrent) {
     // Transmission 状态映射
     final status = torrent['status'] as int? ?? 0;
-    String state;
-    switch (status) {
-      case 0: // TR_STATUS_STOPPED
-        state = DownloadTaskState.pausedDL;
-        break;
-      case 1: // TR_STATUS_CHECK_WAIT
-        state = DownloadTaskState.queuedDL;
-        break;
-      case 2: // TR_STATUS_CHECK
-        state = DownloadTaskState.checkingDL;
-        break;
-      case 3: // TR_STATUS_DOWNLOAD_WAIT
-        state = DownloadTaskState.queuedDL;
-        break;
-      case 4: // TR_STATUS_DOWNLOAD
-        state = DownloadTaskState.downloading;
-        break;
-      case 5: // TR_STATUS_SEED_WAIT
-        state = DownloadTaskState.queuedUP;
-        break;
-      case 6: // TR_STATUS_SEED
-        state = DownloadTaskState.uploading;
-        break;
-      default:
-        state = DownloadTaskState.unknown;
-    }
-
     final percentDone = (torrent['percentDone'] as num? ?? 0).toDouble();
+    final state = stateFor(status: status, percentDone: percentDone);
+
     final totalSize = torrent['totalSize'] as int? ?? 0;
     final leftUntilDone = torrent['leftUntilDone'] as int? ?? 0;
     final labels = torrent['labels'] as List<dynamic>? ?? [];

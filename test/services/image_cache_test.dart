@@ -409,6 +409,53 @@ void main() {
       expect(results[1].data, _firstPng);
     });
 
+    test('Cookie 只发给同站及其子域，兄弟域与公共后缀不附带', () async {
+      // 简介里的图片地址来自任意第三方。按两段式 rootDomain 比较会让
+      // u2.dmhy.org 的 Cookie（含 passkey）发给 evil.dmhy.org；
+      // co.uk 这类公共后缀下范围更大。
+      final adapter = _FakeHttpClientAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+      final client = ImageHttpClient.forTesting(
+        dio: dio,
+        diskCache: createTestDiskCache(),
+      );
+
+      Future<String?> cookieHeaderFor(String imageUrl) async {
+        await client.fetchImage(
+          imageUrl,
+          siteBaseUrl: 'https://u2.dmhy.org',
+          siteCookie: 'uid=1; passkey=secret',
+        );
+        return adapter.capturedRequests.last.headers['Cookie'] as String?;
+      }
+
+      // 同 host 与子域：带上
+      expect(
+        await cookieHeaderFor('https://u2.dmhy.org/cover.png'),
+        'uid=1; passkey=secret',
+      );
+      expect(
+        await cookieHeaderFor('https://img.u2.dmhy.org/cover.png'),
+        'uid=1; passkey=secret',
+      );
+
+      // 兄弟子域：不带
+      expect(await cookieHeaderFor('https://evil.dmhy.org/x.png'), isNull);
+
+      // 公共后缀（co.uk）下的无关站点：不带
+      final adapter2 = _FakeHttpClientAdapter();
+      final client2 = ImageHttpClient.forTesting(
+        dio: Dio()..httpClientAdapter = adapter2,
+        diskCache: createTestDiskCache(),
+      );
+      await client2.fetchImage(
+        'https://evil.co.uk/x.png',
+        siteBaseUrl: 'https://tracker.co.uk',
+        siteCookie: 'uid=1; passkey=secret',
+      );
+      expect(adapter2.capturedRequests.last.headers['Cookie'], isNull);
+    });
+
     test('网络失败时会清理对应缓存并抛出异常', () async {
       const url = 'https://img.example.com/fail.jpg';
       final adapter = _FakeHttpClientAdapter()..shouldFail = true;

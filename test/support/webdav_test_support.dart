@@ -31,6 +31,7 @@ class FakeWebDAVClient implements webdav.Client {
   Future<List<int>> Function(String path)? onRead;
   Future<void> Function(String path)? onMkdir;
   Future<void> Function(String path)? onWrite;
+  Future<void> Function(String path)? onRemove;
   final createdDirectories = <String>[];
   final uploads = <String, List<int>>{};
   List<webdav.File> files = [];
@@ -81,6 +82,11 @@ class FakeWebDAVClient implements webdav.Client {
   }) async {
     await onWrite?.call(path);
     uploads[path] = data;
+  }
+
+  @override
+  Future<void> remove(String path, [CancelToken? cancelToken]) async {
+    await onRemove?.call(path);
   }
 
   @override

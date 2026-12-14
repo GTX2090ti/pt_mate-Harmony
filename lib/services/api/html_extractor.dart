@@ -342,7 +342,10 @@ class HtmlExtractor with BaseWebAdapterMixin {
       if (targetElement == null) continue;
 
       String? value;
-      if (config.attribute == 'text') {
+      if (config.attribute == null || config.attribute == 'text') {
+        // 未配置 attribute 时取元素文本。旧实现走 attributes['text']，
+        // 取的是名为 text 的 HTML 属性，几乎恒为 null（hhanclub 的
+        // downloadStatus 因此永远解析不到）。
         value = targetElement.text?.trim();
       } else if (config.attribute == 'href') {
         value = targetElement.attributes['href'];
@@ -359,7 +362,7 @@ class HtmlExtractor with BaseWebAdapterMixin {
           }
         }
       } else {
-        value = targetElement.attributes[config.attribute ?? 'text'];
+        value = targetElement.attributes[config.attribute!];
         // [移植适配-OHOS] 通用回退：懒加载封面把真实地址放在 data-* 上，
         // 未进入视口时该属性为空；而设备上的站点配置是从旧模板固化下来的
         // （attribute 写死 data-src），改内置模板对已有站点无效，
