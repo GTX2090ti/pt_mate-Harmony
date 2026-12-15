@@ -1,7 +1,7 @@
 # Git Hook 机制说明（本仓库现状）
 
-> 实测时间：2026-06-17 引入、2026-10-17 复核。环境：Windows 10 + Git 2.55.0.windows.2，仓库 `D:\PT-MATE`，分支 `master`，HEAD `4db2f43`。
-> 文中所有事实均来自当场的命令输出；每条结论后面标了复核命令。
+> 首次实测：2026-06-17；详细复核：2026-10-17（Windows 10 + Git 2.55.0.windows.2，当时仓库为 `D:\PT-MATE`、HEAD `4db2f43`）。
+> 2026-12-15 在当前仓库再次核对：`.githooks/pre-commit` 最后一次变更仍为 `fcffadb`，`core.hooksPath` 仍为空，当前 HEAD 为 `9ef9a6f`。下文 §5.1 的格式化数量是当时的采样，不代表当前代码；命令输出保留作历史记录。
 
 ## 1. 结论速览
 
@@ -97,7 +97,7 @@ DART=D:/HarmonyDev/flutter_flutter_341/bin/cache/dart-sdk/bin/dart.exe
 # Formatted 112 files (51 changed) in 1.15 seconds.
 ```
 
-**112 个 lib 文件里 51 个不满足 `dart format`**。因此 hook 一旦启用，你只是改三行逻辑，提交里就会混进整个文件的排版重排。[AGENTS.md](../AGENTS.md) 与项目记忆里的既有约定是「手工保持 80 列风格、不跑 `dart format`」，与本 hook 的行为直接冲突。
+当时的检测结果是 **112 个 lib 文件里 51 个不满足 `dart format`**。因此在当时的基线上启用 hook，即使只改三行逻辑，也可能把整个文件的排版重排带进提交。现行 [AGENTS.md](../AGENTS.md) 已明确要求使用 Dart 默认格式化风格；是否全量格式化、何时格式化应以当前代码与提交范围为准，上述数量不再作为当前基线。
 
 > 如果要启用，建议先做一次独立的 `dart format .` 全量提交把基线拉平，再开 hook；否则保持 `core.hooksPath` 不设置，改由提交前手工执行 `./generate_sites_manifest.sh`。
 
@@ -109,15 +109,17 @@ DART=D:/HarmonyDev/flutter_flutter_341/bin/cache/dart-sdk/bin/dart.exe
 
 hook 用的是裸命令 `dart format`。在本次复核所在的 Qoder Bash 会话里，`command -v dart` 和 `command -v flutter` 都为空（鸿蒙工具链是通过 `D:\tmp\ohenv.sh` 这类 env 包装脚本临时挂 PATH 的，不是全局配置）。在这种环境下如果启用了 hook，任何一次改 `.dart` 的提交都会走到 §2.1 的非零分支 → `dart format 执行失败，提交已取消`。
 
-## 6. 文档漂移现状
+## 6. 文档漂移复核
 
-同一个 hook，仓库里现在有三套互相不一致的说法：
+> 下表记录 2026-10-17 的复核结果；2026-12-15 整理文档时已修正开发指南和归档 README 的位置。保留此节用于说明两类 hook 配置的区别。
+
+同一个 hook，当时仓库里有三套互相不一致的说法：
 
 | 位置 | 内容 | 状态 |
 | --- | --- | --- |
-| [docs/README-zh-CN-archived.md:86-90](./README-zh-CN-archived.md#L86-L90)、[docs/README-EN-archived.md:88-92](./README-EN-archived.md#L88-L92) | 「本仓库使用版本化的 Git hook…克隆后执行一次 `git config core.hooksPath .githooks`」 | 由 `fcffadb` 写入，但所在 README 已被归档到 `docs/*-archived.md`，实际不再出现在主文档路径上 |
-| `README.md`（仓库根） | `grep -i hook` 无任何命中 | **当前根 README 完全没提 hook** |
-| [docs/DEVELOPMENT_GUIDE.md:44](./DEVELOPMENT_GUIDE.md#L44) | 「可选：在 `.git/hooks/pre-commit` 添加自动更新脚本」 | 指的是把脚本直接放进 `.git/hooks/`（本地、不版本化），与 `.githooks/` + `core.hooksPath` 是两套不同做法 |
+| [旧版中文 README：开发 Hooks](./archive/readme/README-zh-CN.md#开发-hooks)、[旧版英文 README：Development Hooks](./archive/readme/README-EN.md#development-hooks) | 「本仓库使用版本化的 Git hook…克隆后执行一次 `git config core.hooksPath .githooks`」 | 由 `fcffadb` 写入，但所在 README 现已移至 `docs/archive/readme/`，不再出现在主文档路径上 |
+| `README.md`（仓库根） | `grep -i hook` 无任何命中 | 2026-12-15 复核时，根 README 仍未直接介绍 hook；统一入口在文档中心和开发指南 |
+| [开发指南](./DEVELOPMENT_GUIDE.md) | 曾写「可选：在 `.git/hooks/pre-commit` 添加自动更新脚本」 | **已修正**：2026-12 整理后改为说明 `.githooks/` + `core.hooksPath`；旧写法指本地、不版本化的 `.git/hooks/`，两者不是同一套机制 |
 
 另外：该 hook 只做了 `dart format` 和站点清单再生成，**不跑** `flutter analyze`、**不跑** `flutter test`，也不是 CI。验收基线仍以 [AGENTS.md](../AGENTS.md) 的构建/测试命令为准。
 

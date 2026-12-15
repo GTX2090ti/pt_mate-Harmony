@@ -106,11 +106,13 @@ flutter build hap --release
 完整索引见 [文档中心](./docs/README.md)，常用入口：
 
 - [使用指南](./docs/USER_GUIDE.md)
+- [开发指南](./docs/DEVELOPMENT_GUIDE.md)
 - [网站配置指南](./docs/SITE_CONFIGURATION_GUIDE.md)
 - [支持网站清单](./docs/SUPPORTED_SITES.md)
+- [Server 后端说明](./server/README.md)
 - [ohos-v1.2.1 备份导出修复](./docs/changelog/ohos-v1.2.1-备份导出修复.md)
 - [修改记录（2026-09）](./docs/changelog/pt_mate_修改记录_2026-09.md)
-- [英文原版介绍（归档）](./docs/README-EN-archived.md) · [旧中文介绍（归档）](./docs/README-zh-CN-archived.md)
+- [英文原版介绍（归档）](./docs/archive/readme/README-EN.md) · [旧中文介绍（归档）](./docs/archive/readme/README-zh-CN.md)
 
 ## 许可
 

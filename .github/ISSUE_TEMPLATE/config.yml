@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: 📖 项目文档
-    url: https://github.com/JustLookAtNow/pt_mate/README.md
-    about: 查看项目文档和使用指南
+    url: https://github.com/GTX2090ti/pt_mate-Harmony/blob/master/docs/README.md
+    about: 查看文档中心、使用指南和开发指南
   - name: 适配新网站
-    url: https://github.com/JustLookAtNow/pt_mate/SITE_CONFIGURATION_GUIDE.md
-    about: 适配新网站请参考此文档
+    url: https://github.com/GTX2090ti/pt_mate-Harmony/blob/master/docs/SITE_CONFIGURATION_GUIDE.md
+    about: 适配新网站请参考站点配置指南

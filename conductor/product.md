@@ -1,4 +1,6 @@
 # Initial Concept
+
+> 本文保留早期产品构想。当前功能清单见 [docs/FEATURES.md](../docs/FEATURES.md)，支持站点见 [docs/SUPPORTED_SITES.md](../docs/SUPPORTED_SITES.md)。
 PT-Mate (PT伴侣) is a mobile-centric Private Tracker (PT) client that allows users to browse, search, and manage torrents across multiple sites without requiring a self-hosted backend or additional Docker containers.
 
 # Product Definition

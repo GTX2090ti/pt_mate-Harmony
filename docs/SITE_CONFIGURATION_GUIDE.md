@@ -43,7 +43,7 @@
 | `isShow`           | boolean | ❌   | 是否在下拉列表中显示，默认 `true`                   |
 | `baseUrls`         | array   | ✅   | 网站基础 URL 列表                                   |
 | `primaryUrl`       | string  | ✅   | 主要 URL                                            |
-| `siteType`         | string  | ✅   | 网站类型，支持：`M-Team`、`NexusPHP`、`NexusPHPWeb`、`Web` |
+| `siteType`         | string  | ✅   | 网站类型：`M-Team`、`NexusPHP`、`NexusPHPWeb`、`Web`、`RousiPro`、`Gazelle`、`Unit3D`；`Web` 仅用于内置适配 |
 | `searchCategories` | array   | ❌   | 搜索分类配置  如果这里有配置会直接根据这里配置返回，
 适用于api权限没开或者dom比较难适配的网站                                                    |
 | `features`         | object  | ✅   | 功能支持配置                                        |
@@ -271,7 +271,7 @@
 - `rows`：
   - `selector`：包含提取目标的大区域，方便提取fields时进一步在此基础上筛选。可以匹配到多个，比如种子列表就需要匹配多个。
 - `fields`：从上面的区域中提取具体的字段。
-  - `userId`：要提取的字段id，这是固定的，具体请参考[默认配置文件site_configs.json](/assets/site_configs.json)。
+  - `userId`：要提取的字段id，这是固定的，具体请参考[默认配置文件 site_configs.json](../assets/site_configs.json)。
     - `selector`：进一步的选择器，在这里进一步定位到目标数据所在dom节点。
     - `attribute`：提取属性，比如`href`、`src`等，其中有一个比较特殊的`text`，效果类似于innerHTML，提取节点的纯文本（去除所有的html标签）内容。
     - `filter`：如果需要对提取到的数据进行进一步处理，这里可以配置相应的过滤器。

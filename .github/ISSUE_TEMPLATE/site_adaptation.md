@@ -19,10 +19,13 @@ assignees: ''
 <!-- 请简要描述该站点的特点、类型、规模等信息 -->
 
 ### 网站类型
-- [ ] nexusPHP(api)
-- [ ] nexusPHP(web)
-- [ ] mteam
-- [ ] 其它，请注明
+- [ ] NexusPHP（API）
+- [ ] NexusPHPWeb（网页 / Cookie）
+- [ ] M-Team
+- [ ] Gazelle
+- [ ] RousiPro
+- [ ] Unit3D
+- [ ] Web / 其它，请注明
 ## 🔧 适配内容
 
 ### 适配状态
@@ -38,12 +41,12 @@ assignees: ''
 
 <!-- 请勾选您可以提供的内容，这将有助于开发者进行适配工作 -->
 
-- [ ] 测试账号
-- [ ] API Key / Cookie
+- [ ] 测试账号（请通过私密渠道提供）
+- [ ] API Key / Cookie（请通过私密渠道提供，不要直接发布到公开 Issue）
 - [ ] 特权账号 & 邀请码（无新手任务，不用专门保号）
 
 ### 提供方式
-如果您可以提供上述内容，请到tg群联系开发者：https://t.me/pt_mate
+如果您可以提供上述内容，请到 TG 群联系上游开发者：https://t.me/pt_mate 。请勿在公开 Issue、截图或日志中粘贴完整 Cookie、Passkey、API Key 或密码。
 
 ## 📝 补充信息
 

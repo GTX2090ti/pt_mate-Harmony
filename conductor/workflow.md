@@ -1,5 +1,7 @@
 # Project Workflow
 
+> **历史工作流，非当前执行规范**：本文包含早期 Conductor 的计划勾选、自动提交、Git Notes、npm/pytest 示例等流程，其中部分命令不适用于本仓库。当前开发、测试、提交与发布要求以根目录 [AGENTS.md](../AGENTS.md) 和 [开发指南](../docs/DEVELOPMENT_GUIDE.md) 为准；除非用户明确要求沿用 Conductor，否则不要自动执行本文中的提交或 Git Notes 步骤。
+
 ## Guiding Principles
 
 1. **The Plan is the Source of Truth:** All work must be tracked in `plan.md`
