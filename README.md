@@ -2,7 +2,7 @@
 
 基于 [JustLookAtNow/pt_mate](https://github.com/JustLookAtNow/pt_mate) 适配的 **HarmonyOS 鸿蒙原生版本**，Flutter 3.50.0+ohos-1.4.3（Dart 3.14.0）构建，仅供个人自用，在原版基础上添加了多项下载管理与使用体验增强功能。
 
-📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v1.2.19**（应用版本 `2.29.9+270`）。
+📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v1.2.20**（应用版本 `2.29.10+271`）。
 
 ## 鸿蒙化适配
 
@@ -15,6 +15,13 @@
 功能细节（详情页四标签、按站点代理、远程日志面板、动效与转场、外挂字幕提示、下载管理、qBittorrent 集成等）已整理到独立文档：[新增功能说明](./docs/FEATURES.md)。
 
 ## 已修复的问题
+
+### 上游同步与站点适配（ohos-v1.2.20）
+
+- **PigGo 适配新版 Lab API**：新增 `PigGoAdapter`（`lib/services/api/piggo_adapter.dart`），重写 `assets/sites/piggo.json`；支持无关键词浏览、分类标签、目录标签显示、延迟签名下载链接，付费下载超时不再自动重试以免重复提交。**旧版 Cookie 用户需在猪猪网个人中心的安全设定里创建存取令牌，填到站点设置的 API Token 中**
+- **首页搜索入口显示已提交关键词**：搜索 FAB 直接显示当前关键词——大屏扩展按钮显示文案（超长省略），窄屏在 tooltip 中带上关键词；取消对话框不会改动已提交的关键词
+- **站点目录标签**：种子行的标签区显示站点返回的分类 / 属性 / 标签原始名称（`catalogLabels`），聚合搜索列表同步生效
+- **单次下载确认流程**：下载前确认统一走 `single_download_flow.dart`，PigGo 在下载对话框中提示「API 不显示费用，可能扣除站内积分」，并在保存站点配置后保留下载来源站点
 
 ### 下载器与调度（ohos-v1.2.19）
 

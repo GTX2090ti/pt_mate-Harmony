@@ -78,3 +78,9 @@
 - 全量同步上游 2.29.9：图片磁盘缓存（L1 内存 + L2 硬盘，7 天过期）、业务请求 Dio 超时统一、逐站保存站点刷新结果、WebDAV 错误提示修复
 - 新增内置站点配置 `assets/sites/hdarea.json`，列表字段、促销徽章、下载链接按真实页面结构对齐
 - 封面能力通用化：列表优先用行内海报（`data-full`）、详情页支持 `src → data-src → data-original` 回退、详情封面可由站点 JSON 的 `detail.cover` 指定、海报图床兜底（豆瓣/Amazon/AniDB/doubaninfo）
+
+## 上游同步（ohos-v1.2.20）
+
+- 合并上游 2.29.10：PigGo 适配新版 Lab API（无关键词浏览、分类标签、目录标签 `catalogLabels` 显示、付费下载前确认且超时不重试），详见 [PigGo Lab API 说明](./piggo-lab-api.md)
+- 首页搜索入口显示已提交的关键词；下载确认流程统一到 `single_download_flow.dart`
+- 自用版适配：PigGo 沿用本地搜索 FAB 展示关键词；PigGoAdapter 补齐外挂字幕探测 / 封面补抓的默认实现；PigGo 已保存的能力开关不被站点模板覆盖
