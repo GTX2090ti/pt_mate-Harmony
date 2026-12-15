@@ -114,7 +114,7 @@ class MemberProfile {
     return {
       'username': username,
       'bonus': bonus,
-      'shareRate': shareRate,
+      'shareRate': shareRate.isFinite ? shareRate : shareRate.toString(),
       'uploadedBytes': uploadedBytes,
       'downloadedBytes': downloadedBytes,
       'uploadedBytesString': uploadedBytesString,
@@ -189,6 +189,7 @@ class TorrentItem {
   final String? anidbId; // AniDB 动画 ID（U2 等站点列表行带 anidb 链接，用于兜底封面）
   final bool isTop; // 是否置顶（M-Team：toppingLevel>0）
   final List<TagType> tags; // 种子标签
+  final List<String> catalogLabels; // 站点分类、属性和标签的原始名称
   final int comments; // 评论数量
   /// 是否有其他用户上传的外挂字幕。
   /// null 表示尚未探测（列表行本身不包含该信息，需要异步读取详情页）。
@@ -216,6 +217,7 @@ class TorrentItem {
     this.anidbId,
     this.isTop = false,
     this.tags = const [],
+    this.catalogLabels = const [],
     this.comments = 0,
     this.hasExternalSubtitle,
   });
@@ -240,6 +242,7 @@ class TorrentItem {
     String? anidbId,
     bool? isTop,
     List<TagType>? tags,
+    List<String>? catalogLabels,
     int? comments,
     bool? hasExternalSubtitle,
   }) {
@@ -265,6 +268,7 @@ anidbId: anidbId ?? this.anidbId,
       imdbRating: imdbRating,
       isTop: isTop ?? this.isTop,
       tags: tags ?? this.tags,
+      catalogLabels: catalogLabels ?? this.catalogLabels,
       comments: comments ?? this.comments,
       hasExternalSubtitle: hasExternalSubtitle ?? this.hasExternalSubtitle,
     );
@@ -476,7 +480,8 @@ enum SiteType {
     '可以在网站的「账户设置」页面查看和重置自己的 Passkey。',
   ),
   gazelle('Gazelle', 'Gazelle (Alpha)', 'Cookie认证', '通过网页登录获取认证信息'),
-  unit3d('Unit3D', 'Unit3D (beta)', 'API Key', '安全设置 - API Token');
+  unit3d('Unit3D', 'Unit3D (beta)', 'API Key', '安全设置 - API Token'),
+  piggo('PigGo', '猪猪实验室 API', '存取令牌', '个人中心 → 安全设定 → 存取令牌');
 
   const SiteType(this.id, this.displayName, this.apiKeyLabel, this.apiKeyHint);
   final String id;
@@ -493,8 +498,9 @@ enum SiteType {
   /// `usetoken=1` 是 JSON Gazelle 下载接口的专属能力。
   bool get supportsGazelleDownloadToken => this == SiteType.gazelle;
 
-  /// Web 解析器只由内置模板驱动，不能作为自定义站点类型新建。
-  bool get isAvailableForCustomSite => this != SiteType.web;
+  /// Web 解析器与固定 API 地址的猪猪网只由内置模板驱动。
+  bool get isAvailableForCustomSite =>
+      this != SiteType.web && this != SiteType.piggo;
 }
 
 // 站点功能配置
@@ -601,6 +607,14 @@ class SiteFeatures {
     supportCommentDetail:
         json['commentDetail'] ?? json['supportCommentDetail'] as bool? ?? false,
     nativeDetail: json['nativeDetail'] as bool? ?? false,
+  );
+
+  static const SiteFeatures piggoDefault = SiteFeatures(
+    supportCollection: false,
+    supportHistory: false,
+    supportAdvancedSearch: false,
+    supportCommentDetail: false,
+    nativeDetail: true,
   );
 
   // M-Team 站点的默认功能配置
@@ -839,7 +853,12 @@ class SiteConfig {
   final SiteType siteType; // 网站类型
   final bool isActive; // 是否激活
   final List<SearchCategoryConfig> searchCategories; // 查询分类配置
-  final SiteFeatures features; // 功能支持配置
+  final SiteFeatures _features; // 保存的功能支持配置
+
+  SiteFeatures get features =>
+      siteType == SiteType.piggo && !_features.supportTorrentBrowse
+      ? _features.copyWith(supportTorrentBrowse: true)
+      : _features;
   final String templateId; // 模板ID，记录创建时的模板，自定义为-1
   final int? siteColor; // 站点颜色（ARGB int），可选，缺失时使用哈希色
   final int operationIntervalMs; // 批量操作间隔（毫秒）
@@ -856,11 +875,13 @@ class SiteConfig {
     this.siteType = SiteType.mteam,
     this.isActive = true,
     this.searchCategories = const [],
-    this.features = SiteFeatures.mteamDefault,
+    SiteFeatures features = SiteFeatures.mteamDefault,
     this.templateId = '',
     this.siteColor,
     this.operationIntervalMs = 500,
-  });
+  // Keep the public features parameter while normalizing its exposed value.
+  // ignore: prefer_initializing_formals
+  }) : _features = features;
 
   SiteConfig copyWith({
     String? id,
@@ -916,7 +937,40 @@ class SiteConfig {
     'operationIntervalMs': operationIntervalMs,
   };
 
+  static Map<String, dynamic> _upgradeLegacyPigGo(Map<String, dynamic> json) {
+    final url = Uri.tryParse(json['baseUrl']?.toString() ?? '');
+    if (json['siteType'] != SiteType.nexusphpweb.id ||
+        url?.host != 'piggo.me' ||
+        (url?.path != '' && url?.path != '/')) {
+      return json;
+    }
+    final features = json['features'];
+    var previous = SiteFeatures.piggoDefault;
+    if (features is Map<String, dynamic>) {
+      try {
+        previous = SiteFeatures.fromJson(features);
+      } on TypeError {
+        // Keep the preset defaults when a legacy feature value is malformed.
+      }
+    }
+    return {
+      ...json,
+      'siteType': SiteType.piggo.id,
+      'templateId': 'piggo',
+      'baseUrl': 'https://piggo.me/',
+      'searchCategories': [],
+      'features': previous.copyWith(
+        supportCollection: false,
+        supportHistory: false,
+        supportAdvancedSearch: false,
+        supportCommentDetail: false,
+        nativeDetail: true,
+      ).toJson(),
+    };
+  }
+
   factory SiteConfig.fromJson(Map<String, dynamic> json) {
+    json = _upgradeLegacyPigGo(json);
     List<SearchCategoryConfig> categories = [];
     if (json['searchCategories'] != null) {
       try {
@@ -998,6 +1052,9 @@ class SiteConfig {
     Map<String, dynamic> json,
   ) async {
     final swTotal = Stopwatch()..start();
+    final upgraded = _upgradeLegacyPigGo(json);
+    final upgradedPigGo = !identical(json, upgraded);
+    json = upgraded;
     List<SearchCategoryConfig> categories = [];
     if (json['searchCategories'] != null) {
       try {
@@ -1028,7 +1085,7 @@ class SiteConfig {
 
     // 处理 templateId 字段的兼容性（异步版本）
     String templateId = json['templateId'] as String? ?? '';
-    bool needsUpdate = false;
+    bool needsUpdate = upgradedPigGo;
 
     if (templateId.isEmpty || templateId == '-1') {
       // 如果没有 templateId，根据 baseUrl 匹配预设站点（使用异步方法）
@@ -1079,11 +1136,14 @@ class SiteConfig {
         } else {
           // 模板是站点能力的权威来源：模板新增/调整的 features（如 lazyCover）
           // 同步到已保存的站点，避免老配置一直停留在旧能力集上（U2 无封面即此因）。
+          // PigGo 例外：其能力由 SiteConfig 的归一化（强制开启浏览等）兜底，
+          // 上游约定保留用户已保存的其余能力开关，不被模板覆盖。
           final matched = templates.firstWhere(
             (template) => template.id == templateId,
           );
-          if (jsonEncode(features.toJson()) !=
-              jsonEncode(matched.features.toJson())) {
+          if (templateId != 'piggo' &&
+              jsonEncode(features.toJson()) !=
+                  jsonEncode(matched.features.toJson())) {
             features = matched.features;
             needsUpdate = true;
           }

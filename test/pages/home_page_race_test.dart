@@ -11,6 +11,7 @@ import 'package:pt_mate/services/aggregate_search_service.dart';
 import 'package:pt_mate/services/settings/display_settings_manager.dart';
 import 'package:pt_mate/services/storage/storage_service.dart';
 import 'package:pt_mate/widgets/torrent_list_item.dart';
+import 'package:pt_mate/utils/screen_utils.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -59,6 +60,72 @@ void main() {
     expect(find.text('新站点内容'), findsOneWidget);
     expect(find.text('旧站点内容'), findsNothing);
   });
+
+  for (final width in [320.0, 1440.0]) {
+    testWidgets('首页搜索入口显示已提交的关键词（宽度 $width）', (tester) async {
+      final largeScreen = width > ScreenUtils.kLargeScreenBreakpoint;
+      final appState = _FakeAppState(_site('site-a', '站点 A'));
+      final search = _FakeHomeSearchExecutor();
+      await _pumpHome(tester, appState, search, width: width);
+      search.invocations.single.complete(items: []);
+      await tester.pumpAndSettle();
+
+      final button = find.byKey(const ValueKey('home-search-fab'));
+      final field = find.byKey(const ValueKey('search-keyword-field'));
+      final submit = find.byKey(const ValueKey('home-search-submit-button'));
+      final keyword = List.filled(12, '星际穿越').join(' ');
+      Finder label(String text) =>
+          find.descendant(of: button, matching: find.text(text));
+      Future<void> openSearch() async {
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      // 大屏是扩展 FAB（显示文案），窄屏是普通 FAB（只在 tooltip 里带关键词）。
+      void expectShows(String kw) {
+        if (largeScreen) {
+          expect(label(kw.isEmpty ? '搜索' : kw), findsOneWidget);
+        } else {
+          expect(
+            find.byTooltip(kw.isEmpty ? '搜索' : '搜索，当前关键词：$kw'),
+            findsOneWidget,
+          );
+        }
+      }
+
+      expectShows('');
+      await openSearch();
+      await tester.enterText(field, '  $keyword  ');
+      await tester.tap(submit);
+      await _pumpUntil(tester, () => search.invocations.length == 2);
+      expect(search.invocations.last.keyword, keyword);
+      search.invocations.last.complete(items: []);
+      await tester.pumpAndSettle();
+      if (largeScreen) {
+        final keywordLabel = tester.widget<Text>(label(keyword));
+        expect(keywordLabel.maxLines, 1);
+        expect(keywordLabel.overflow, TextOverflow.ellipsis);
+      }
+      expect(tester.takeException(), isNull);
+
+      await openSearch();
+      expect(tester.widget<TextField>(field).controller!.text.trim(), keyword);
+      await tester.enterText(field, '未提交的新词');
+      await tester.tap(find.widgetWithText(TextButton, '取消'));
+      await tester.pumpAndSettle();
+      expectShows(keyword);
+      expect(search.invocations, hasLength(2));
+
+      await openSearch();
+      await tester.enterText(field, '   ');
+      await tester.tap(submit);
+      await _pumpUntil(tester, () => search.invocations.length == 3);
+      expect(search.invocations.last.keyword, isNull);
+      search.invocations.last.complete(items: []);
+      await tester.pumpAndSettle();
+      expectShows('');
+    });
+  }
 
   testWidgets('分类切换后旧请求失败不会覆盖结果或提前结束加载', (tester) async {
     final appState = _FakeAppState(_site('site-a', '站点 A'));
@@ -455,8 +522,9 @@ Future<void> _pumpHome(
   _FakeHomeSearchExecutor search, {
   AggregateSearchService? aggregateSearchService,
   bool expectInitialSearch = true,
+  double width = 393,
 }) async {
-  tester.view.physicalSize = const Size(393, 852);
+  tester.view.physicalSize = Size(width, 852);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -563,6 +631,7 @@ class _FakeHomeSearchExecutor {
   }) {
     final invocation = _HomeSearchInvocation(
       siteConfig: siteConfig,
+      keyword: keyword,
       pageNumber: pageNumber,
       pageSize: pageSize,
       additionalParams: additionalParams,
@@ -575,12 +644,14 @@ class _FakeHomeSearchExecutor {
 class _HomeSearchInvocation {
   _HomeSearchInvocation({
     required this.siteConfig,
+    required this.keyword,
     required this.pageNumber,
     required this.pageSize,
     required this.additionalParams,
   });
 
   final SiteConfig siteConfig;
+  final String? keyword;
   final int pageNumber;
   final int pageSize;
   final Map<String, dynamic>? additionalParams;

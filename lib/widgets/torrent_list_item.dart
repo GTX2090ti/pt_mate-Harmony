@@ -729,6 +729,7 @@ class TorrentInfo extends StatelessWidget {
     final hasHeaderRow =
         torrent.isTop ||
         visibleTags.isNotEmpty ||
+        torrent.catalogLabels.isNotEmpty ||
         showInlineRatings ||
         showInlineDiscount ||
         showSubtitleBadge;
@@ -750,6 +751,7 @@ class TorrentInfo extends StatelessWidget {
               padding: EdgeInsets.only(bottom: isCompactDesktopNoCover ? 1 : 2),
               child: _TagsRatingRow(
                 tags: visibleTags,
+                catalogLabels: torrent.catalogLabels,
                 isTop: torrent.isTop,
                 discountBadge: showInlineDiscount
                     ? _DiscountBadge(torrent: torrent)
@@ -1383,6 +1385,7 @@ class _CoverRatingBadges extends StatelessWidget {
 
 class _TagsRatingRow extends StatelessWidget {
   final List<TagType> tags;
+  final List<String> catalogLabels;
   final bool isTop;
   final Widget? ratingBadges;
   final Widget? discountBadge;
@@ -1390,6 +1393,7 @@ class _TagsRatingRow extends StatelessWidget {
 
   const _TagsRatingRow({
     required this.tags,
+    this.catalogLabels = const [],
     this.isTop = false,
     this.ratingBadges,
     this.discountBadge,
@@ -1398,7 +1402,7 @@ class _TagsRatingRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasTags = isTop || tags.isNotEmpty;
+    final hasTags = isTop || tags.isNotEmpty || catalogLabels.isNotEmpty;
     final discountBadge = this.discountBadge;
     final hasLeadingBadges = hasTags || discountBadge != null;
 
@@ -1415,6 +1419,7 @@ class _TagsRatingRow extends StatelessWidget {
                 if (isTop) const _TopTagIcon(),
                 ?discountBadge,
                 ...tags.map((tag) => _TagChip(tag: tag)),
+                for (final label in catalogLabels) _CatalogLabelChip(label: label),
               ],
             ),
           )
@@ -1771,6 +1776,35 @@ class _ExternalSubtitleBadge extends StatelessWidget {
             fontWeight: FontWeight.w700,
             height: 1.1,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CatalogLabelChip extends StatelessWidget {
+  const _CatalogLabelChip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      decoration: BoxDecoration(
+        color: colors.secondaryContainer,
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: colors.onSecondaryContainer,
+          fontSize: 10,
+          fontWeight: FontWeight.w500,
+          height: 1.1,
         ),
       ),
     );
