@@ -11,6 +11,7 @@ import 'package:pt_mate/services/network/network_timeout_settings.dart';
 import 'package:pt_mate/services/network/timeout_retry.dart';
 import 'package:pt_mate/services/network/network_timeouts.dart';
 import 'package:pt_mate/utils/format.dart';
+import 'package:pt_mate/utils/download_url_utils.dart';
 import 'package:xml/xml.dart';
 
 import 'downloader_client.dart';
@@ -619,10 +620,11 @@ class RuTorrentClient
 
   @override
   Future<void> addTask(AddTaskParams params, {SiteConfig? siteConfig}) async {
-    var url = params.url.trim();
-    if (url.startsWith('##')) {
-      url = url.substring(2).trim();
-    }
+    final normalized = DownloadUrlUtils.normalize(
+      params.url,
+      baseUrl: siteConfig?.baseUrl,
+    );
+    final url = normalized.url;
 
     if (url.isEmpty) {
       throw Exception('下载地址为空，无法添加到下载器');
@@ -642,7 +644,7 @@ class RuTorrentClient
 
     final startPaused = params.startPaused == true;
     // 磁力链接由 rTorrent 直接解析，与「本地中转」无关：中转只适用于 .torrent 直链。
-    final directMagnet = url.startsWith('magnet:');
+    final directMagnet = normalized.isMagnet;
 
     // ruTorrent只有在服务端可信连接中才能执行目录校验与mkdir -p。
     // 带保存路径的任务统一交给addtorrent.php处理，避免raw XML-RPC代理

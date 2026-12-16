@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 
 import '../../models/app_models.dart';
+import '../../utils/download_url_utils.dart';
 import '../network/timeout_retry.dart';
 import '../storage/storage_service.dart';
 import 'site_adapter.dart';
@@ -234,25 +235,40 @@ class ApiService {
     String? url,
     SiteConfig? siteConfig,
   }) async {
-    final targetType = (siteConfig ?? _activeAdapter?.siteConfig)?.siteType;
+    final config = siteConfig ?? _activeAdapter?.siteConfig;
+    final targetType = config?.siteType;
+    final rawUrl = url ?? '';
     if (targetType != SiteType.piggo &&
-        url != null &&
-        url.isNotEmpty &&
-        !url.contains('{jwt}')) {
-      return url;
+        rawUrl.trim().isNotEmpty &&
+        !rawUrl.contains('{jwt}')) {
+      // 站点列表/API 给出的相对路径、重复 ## 标记和 HTML 转义残留在这里
+      // 统一规范化；保留 ## 强制中转标记交给下载器客户端处理。
+      return DownloadUrlUtils.normalize(
+        rawUrl,
+        baseUrl: config?.baseUrl,
+      ).toDownloaderUrl();
     }
 
     // 如果提供了siteConfig，使用临时适配器
+    final String resolved;
     if (siteConfig != null) {
       final adapter = await getAdapter(siteConfig);
-      return retryOnTimeout(() => adapter.genDlToken(id: id, url: url));
+      resolved = await retryOnTimeout(
+        () => adapter.genDlToken(id: id, url: url),
+      );
+    } else {
+      // 否则使用当前活跃适配器
+      if (_activeAdapter == null) {
+        throw StateError('No active site adapter available');
+      }
+      resolved = await retryOnTimeout(
+        () => _activeAdapter!.genDlToken(id: id, url: url),
+      );
     }
-
-    // 否则使用当前活跃适配器
-    if (_activeAdapter == null) {
-      throw StateError('No active site adapter available');
-    }
-    return retryOnTimeout(() => _activeAdapter!.genDlToken(id: id, url: url));
+    return DownloadUrlUtils.normalize(
+      resolved,
+      baseUrl: config?.baseUrl,
+    ).toDownloaderUrl();
   }
 
   /// 查询下载历史

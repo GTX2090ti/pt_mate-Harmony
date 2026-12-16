@@ -12,6 +12,7 @@ import '../../models/app_models.dart';
 import '../network/network_timeout_settings.dart';
 import '../network/timeout_retry.dart';
 import '../../utils/format.dart';
+import '../../utils/download_url_utils.dart';
 
 import 'downloader_capabilities.dart';
 import 'downloader_client.dart';
@@ -406,22 +407,22 @@ class QbittorrentClient
     final body = <String, dynamic>{};
 
     // 本地中转支持：当启用且为种子URL时，先在本地下载种子并以文件上传
-    // 如果URL以 ## 开头，强制使用本地中转
-    var url = params.url.trim();
-    var forceRelay = false;
-    if (url.startsWith('##')) {
-      url = url.substring(2).trim();
-      forceRelay = true;
-    }
+    // 如果URL以 ## 开头，强制使用本地中转（重复 ## 标记一并去掉）
+    final normalized = DownloadUrlUtils.normalize(
+      params.url,
+      baseUrl: siteConfig?.baseUrl,
+    );
+    final url = normalized.url;
+    final forceRelay = normalized.forceRelay;
 
     if (url.isEmpty) {
       throw Exception('下载地址为空，无法添加到下载器');
     }
 
     // 磁力链接没有 .torrent 文件可拉，qBittorrent 本身就能处理，
-    // 不能因为开了「本地中转」就把 magnet: 当直链去下载。
-    final isMagnet = url.startsWith('magnet:');
-    final useRelay = (config.useLocalRelay || forceRelay) && !isMagnet;
+    // 不能因为开了「本地中转」（或 ## 标记）就把 magnet 当直链去下载。
+    final useRelay =
+        (config.useLocalRelay || forceRelay) && !normalized.isMagnet;
     if (!useRelay) {
       body['urls'] = url;
     } else {

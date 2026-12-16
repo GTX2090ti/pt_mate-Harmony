@@ -12,6 +12,7 @@ import '../network/timeout_retry.dart';
 import '../network/network_timeouts.dart';
 
 import '../../utils/format.dart';
+import '../../utils/download_url_utils.dart';
 import 'downloader_client.dart';
 import 'downloader_config.dart';
 import 'downloader_models.dart';
@@ -233,12 +234,16 @@ class TransmissionClient
 
     // Transmission 不支持通过 URL 下载种子文件，只支持磁力链接
     // 对于种子文件，必须先下载并转换为 base64 格式
-    var url = params.url;
-    if (url.startsWith('##')) {
-      url = url.substring(2);
+    final normalized = DownloadUrlUtils.normalize(
+      params.url,
+      baseUrl: siteConfig?.baseUrl,
+    );
+    final url = normalized.url;
+    if (url.isEmpty) {
+      throw Exception('下载地址为空，无法添加到下载器');
     }
 
-    if (url.startsWith('magnet:')) {
+    if (normalized.isMagnet) {
       // 磁力链接可以直接传递
       arguments['filename'] = url;
     } else {

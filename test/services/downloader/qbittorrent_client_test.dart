@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pt_mate/models/app_models.dart';
 import 'package:pt_mate/services/downloader/downloader_config.dart';
 import 'package:pt_mate/services/downloader/downloader_models.dart';
 import 'package:pt_mate/services/downloader/qbittorrent_client.dart';
@@ -583,6 +584,71 @@ void main() {
       expect(
         adapter.requests[1].path,
         'http://localhost:8080/api/v2/torrents/add',
+      );
+    });
+
+    test('大写且带 ## 的磁力链接也不走本地中转', () async {
+      final adapter = _FakeHttpClientAdapter()
+        ..loginCookies.add('cookie_id=magnet; HttpOnly; path=/');
+      final dio = Dio()..httpClientAdapter = adapter;
+      final client = QbittorrentClient(
+        config: const QbittorrentConfig(
+          id: 'qb-1',
+          name: 'qb',
+          host: 'http://localhost',
+          port: 8080,
+          username: 'admin',
+          password: '',
+          useLocalRelay: true,
+        ),
+        password: 'secret',
+        dio: dio,
+      );
+
+      await client.addTask(
+        const AddTaskParams(
+          url: ' ##MAGNET:?xt=urn:btih:abcdef&amp;dn=movie ',
+        ),
+      );
+
+      expect(adapter.requests.length, 2);
+      final form = adapter.requests[1].data as FormData;
+      expect(form.fields.single.value, 'MAGNET:?xt=urn:btih:abcdef&dn=movie');
+    });
+
+    test('相对下载地址按站点 baseUrl 补全后交给 qBittorrent', () async {
+      final adapter = _FakeHttpClientAdapter()
+        ..loginCookies.add('cookie_id=relay; HttpOnly; path=/');
+      final dio = Dio()..httpClientAdapter = adapter;
+      final client = QbittorrentClient(
+        config: const QbittorrentConfig(
+          id: 'qb-1',
+          name: 'qb',
+          host: 'http://localhost',
+          port: 8080,
+          username: 'admin',
+          password: '',
+          useLocalRelay: false,
+        ),
+        password: 'secret',
+        dio: dio,
+      );
+
+      await client.addTask(
+        const AddTaskParams(url: 'download.php?id=68&amp;passkey=abc'),
+        siteConfig: const SiteConfig(
+          id: 'nexus',
+          name: 'Nexus',
+          baseUrl: 'https://pt.example.com/',
+          siteType: SiteType.nexusphpweb,
+        ),
+      );
+
+      expect(adapter.requests.length, 2);
+      final form = adapter.requests[1].data as FormData;
+      expect(
+        form.fields.single.value,
+        'https://pt.example.com/download.php?id=68&passkey=abc',
       );
     });
   });

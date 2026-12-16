@@ -2,6 +2,7 @@
 // ignore_for_file: prefer_initializing_formals
 
 import '../../models/app_models.dart';
+import '../../utils/download_url_utils.dart';
 import 'external_subtitle_detector.dart';
 import 'html_extractor.dart';
 
@@ -85,6 +86,14 @@ class TorrentRowExtractor {
     } else {
       // fallback: 尝试从 HTML selector 提取的值
       downloadUrl = extracted['downloadUrl']?.first.stringOrEmpty ?? '';
+    }
+    // 网页里的 href 常是 download.php?id=... 这类相对路径（模板没写 {baseUrl}
+    // 或走 selector 兜底时），必须用站点 baseUrl 补全后再交给下载器。
+    if (downloadUrl.isNotEmpty) {
+      downloadUrl = DownloadUrlUtils.normalize(
+        downloadUrl,
+        baseUrl: baseUrl,
+      ).toDownloaderUrl();
     }
 
     // 解析封面URL

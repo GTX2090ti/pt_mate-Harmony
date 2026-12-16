@@ -189,5 +189,59 @@ void main() {
         expect(request.queryParameters, isNot(contains('filter[category]')));
       });
     });
+
+    test('相对 download_url 按站点 baseUrl 补全', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'ret': 0,
+            'data': {
+              'meta': {
+                'current_page': 1,
+                'per_page': 30,
+                'total': 1,
+                'last_page': 1,
+              },
+              'data': [
+                {
+                  'id': 68,
+                  'name': 'Test.Torrent',
+                  'small_descr': '',
+                  'size': 1024,
+                  'seeders': 1,
+                  'leechers': 2,
+                  'download_url': 'download.php?id=68&amp;passkey=abc',
+                },
+              ],
+            },
+          }),
+        );
+        await request.response.close();
+      });
+
+      final searchAdapter = NexusPHPAdapter();
+      final baseUrl = 'http://${server.address.host}:${server.port}/';
+      await searchAdapter.init(
+        SiteConfig(
+          id: 'test-nexusphp',
+          name: 'Test NexusPHP',
+          baseUrl: baseUrl,
+          siteType: SiteType.nexusphp,
+          apiKey: 'test-api-key',
+        ),
+      );
+
+      try {
+        final result = await searchAdapter.searchTorrents();
+        expect(
+          result.items.single.downloadUrl,
+          '${baseUrl}download.php?id=68&passkey=abc',
+        );
+      } finally {
+        await server.close(force: true);
+      }
+    });
   });
 }

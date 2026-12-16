@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pt_mate/models/app_models.dart';
 import 'package:pt_mate/services/downloader/deluge_client.dart';
 import 'package:pt_mate/services/downloader/downloader_capabilities.dart';
 import 'package:pt_mate/services/downloader/downloader_config.dart';
@@ -784,6 +785,42 @@ void main() {
       expect(adapter.downloadedUrls.single,
           'http://site.example/download.php?id=4');
       expect(adapter.methods.contains('core.add_torrent_url'), isFalse);
+    });
+
+    test('大写磁力链接走 add_torrent_magnet，不参与本地中转', () async {
+      final relayClient = build(useLocalRelay: true);
+      adapter.ok('core.add_torrent_magnet', _hashA);
+
+      await relayClient.addTask(
+        const AddTaskParams(
+          url: ' ##MAGNET:?xt=urn:btih:abcdef&amp;dn=movie ',
+        ),
+      );
+
+      expect(adapter.downloadedUrls, isEmpty);
+      expect(adapter.methods, ['auth.login', 'core.add_torrent_magnet']);
+      expect(adapter.callAt(1).first, 'MAGNET:?xt=urn:btih:abcdef&dn=movie');
+      expect(adapter.callAt(1)[1], <String, dynamic>{});
+    });
+
+    test('相对下载地址按站点 baseUrl 补全后再中转', () async {
+      final relayClient = build(useLocalRelay: true);
+      adapter.ok('core.add_torrent_file', _hashA);
+
+      await relayClient.addTask(
+        const AddTaskParams(url: ' ##download.php?id=5&amp;passkey=x '),
+        siteConfig: const SiteConfig(
+          id: 'nexus',
+          name: 'Nexus',
+          baseUrl: 'https://pt.example.com/',
+          siteType: SiteType.nexusphpweb,
+        ),
+      );
+
+      expect(adapter.downloadedUrls, [
+        'https://pt.example.com/download.php?id=5&passkey=x',
+      ]);
+      expect(adapter.methods, ['auth.login', 'core.add_torrent_file']);
     });
 
     test('Label 插件未启用时种子照加，只是分类挂不上不报错', () async {

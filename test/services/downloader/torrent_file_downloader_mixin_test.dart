@@ -10,6 +10,7 @@ class _DownloadHarness with TorrentFileDownloaderMixin {}
 
 class _RecordingHttpClientAdapter implements HttpClientAdapter {
   Map<String, dynamic>? lastHeaders;
+  Uri? lastUri;
   int requestCount = 0;
   int timeoutCount = 0;
 
@@ -27,6 +28,7 @@ class _RecordingHttpClientAdapter implements HttpClientAdapter {
   ) async {
     requestCount++;
     lastHeaders = Map<String, dynamic>.from(options.headers);
+    lastUri = options.uri;
     if (throwError != null) {
       throw throwError!;
     }
@@ -160,6 +162,70 @@ void main() {
           'magnet:?xt=urn:btih:abcdef0123456789',
         ),
         throwsA(predicate((e) => e.toString().contains('不是 http(s) 直链'))),
+      );
+      expect(adapter.requestCount, 0);
+    });
+
+    test('相对下载地址按站点 baseUrl 补全后再中转', () async {
+      final adapter = _RecordingHttpClientAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+
+      final result = await _DownloadHarness().downloadTorrentFileCommon(
+        dio,
+        ' ##download.php?id=68&amp;passkey=abc ',
+        siteConfig: const SiteConfig(
+          id: 'nexus',
+          name: 'Nexus',
+          baseUrl: 'https://pt.example.com/',
+          siteType: SiteType.nexusphpweb,
+        ),
+      );
+
+      expect(result, const <int>[100, 51, 58, 52]);
+      expect(
+        adapter.lastUri.toString(),
+        'https://pt.example.com/download.php?id=68&passkey=abc',
+      );
+      expect(adapter.lastUri!.queryParameters['passkey'], 'abc');
+    });
+
+    test('大写/带 ## 的磁力链接同样不进入中转，报错带原始地址', () async {
+      final adapter = _RecordingHttpClientAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+
+      await expectLater(
+        _DownloadHarness().downloadTorrentFileCommon(
+          dio,
+          ' ##MAGNET:?xt=urn:btih:abcdef&amp;dn=movie ',
+        ),
+        throwsA(
+          predicate(
+            (e) =>
+                e.toString().contains('不是 http(s) 直链') &&
+                e.toString().toLowerCase().contains('magnet') &&
+                e.toString().contains('原始地址'),
+          ),
+        ),
+      );
+      expect(adapter.requestCount, 0);
+    });
+
+    test('真无法解析的地址报错时附带原始地址', () async {
+      final adapter = _RecordingHttpClientAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+
+      await expectLater(
+        _DownloadHarness().downloadTorrentFileCommon(
+          dio,
+          '/download.php?id=68',
+        ),
+        throwsA(
+          predicate(
+            (e) =>
+                e.toString().contains('无法解析') &&
+                e.toString().contains('原始地址：/download.php?id=68'),
+          ),
+        ),
       );
       expect(adapter.requestCount, 0);
     });

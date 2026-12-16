@@ -7,6 +7,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:logger/logger.dart';
 
 import '../../models/app_models.dart';
+import '../../utils/download_url_utils.dart';
 import '../network/network_timeout_settings.dart';
 import '../site_config_service.dart';
 import 'api_exceptions.dart';
@@ -665,7 +666,7 @@ class WebSearchParser {
     if (torrentId == null || torrentId.isEmpty) return null;
 
     final detailUrl = WebAdapterCore.resolveHttpUrl(rawDetailUrl, baseUrl);
-    final downloadUrl = WebAdapterCore.resolveHttpUrl(rawDownloadUrl, baseUrl);
+    final downloadUrl = _resolveDownloadUrl(rawDownloadUrl, baseUrl);
     final name = _first(values, const ['torrentName', 'name', 'title']) ?? '';
     final description =
         _first(values, const [
@@ -725,6 +726,20 @@ class WebSearchParser {
       if (value != null && value.isNotEmpty) return value;
     }
     return null;
+  }
+
+  /// 下载链接除了 http(s) 直链，还要支持磁力链接与 `##` 强制中转标记；
+  /// 相对路径（selector 抓到的 href、没写 {baseUrl} 的模板）按 baseUrl 补全。
+  static String? _resolveDownloadUrl(String? rawDownloadUrl, String baseUrl) {
+    if (rawDownloadUrl == null) return null;
+    final normalized = DownloadUrlUtils.normalize(
+      rawDownloadUrl,
+      baseUrl: baseUrl,
+    );
+    if (normalized.isEmpty) return null;
+    if (normalized.isMagnet) return normalized.toDownloaderUrl();
+    if (!DownloadUrlUtils.isHttpUrl(normalized.url)) return null;
+    return normalized.toDownloaderUrl();
   }
 
   static String? _torrentIdFromUrl(String? url) {
@@ -1192,8 +1207,14 @@ class WebAdapter extends SiteAdapter {
 
   @override
   Future<String> genDlToken({required String id, String? url}) async {
-    final direct = WebAdapterCore.resolveHttpUrl(url, _siteConfig.baseUrl);
-    if (direct != null) return direct;
+    final normalized = DownloadUrlUtils.normalize(
+      url ?? '',
+      baseUrl: _siteConfig.baseUrl,
+    );
+    if (!normalized.isEmpty &&
+        (normalized.isMagnet || DownloadUrlUtils.isHttpUrl(normalized.url))) {
+      return normalized.toDownloaderUrl();
+    }
 
     final template = await _getTemplate();
     final request = _dynamicMap(template.request?['download']);

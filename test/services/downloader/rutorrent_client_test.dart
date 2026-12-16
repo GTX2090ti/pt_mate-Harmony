@@ -389,6 +389,26 @@ void main() {
       );
     });
 
+    test('大写/带 ## 的 magnet 直接交给 rTorrent，不下载种子文件', () async {
+      final adapter = _FakeHttpClientAdapter();
+      final client = buildClient(adapter, useLocalRelay: true);
+
+      await client.addTask(
+        const AddTaskParams(
+          url: ' ##MAGNET:?xt=urn:btih:abcdef0123456789&amp;dn=movie ',
+        ),
+      );
+
+      final xml = adapter.xmlRequests.single;
+      expect(xml, contains('<methodName>load.start</methodName>'));
+      // XML 里 & 会转义成 &amp;，这里按转义后的形式断言
+      expect(
+        xml,
+        contains('MAGNET:?xt=urn:btih:abcdef0123456789&amp;dn=movie'),
+      );
+      expect(adapter.uploadRequests, isEmpty);
+    });
+
     test(
       'addTask torrent url downloads file and uses load.raw_start',
       () async {

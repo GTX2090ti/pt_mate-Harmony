@@ -11,6 +11,7 @@ import 'api_exceptions.dart';
 import 'package:pt_mate/services/site_config_service.dart';
 
 import '../../utils/format.dart';
+import '../../utils/download_url_utils.dart';
 import 'nexusphp_helper.dart';
 
 // ⚡ Bolt: Cache RegExp to avoid recompiling it in list parsing loops,
@@ -342,7 +343,12 @@ class NexusPHPAdapter with NexusPHPHelper implements SiteAdapter {
               discountUntil,
               fieldName: 'discountEndTime',
             ),
-      downloadUrl: item['download_url'] as String?,
+      downloadUrl: item['download_url'] == null
+          ? null
+          : DownloadUrlUtils.normalize(
+              item['download_url'] as String,
+              baseUrl: _siteConfig.baseUrl,
+            ).toDownloaderUrl(),
       seeders: item['seeders'] as int,
       leechers: item['leechers'] as int,
       sizeBytes: item['size'] as int,

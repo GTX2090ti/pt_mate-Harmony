@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 
 import '../../models/app_models.dart';
+import '../../utils/download_url_utils.dart';
 import '../network/timeout_retry.dart';
 
 /// 种子文件下载通用逻辑混入
@@ -20,26 +21,40 @@ mixin TorrentFileDownloaderMixin {
   }) async {
     List<int> result;
     final isPigGo = siteConfig?.siteType == SiteType.piggo;
-    var requestUrl = (url.startsWith('##') ? url.substring(2) : url).trim();
-    if (requestUrl.startsWith('//')) {
-      requestUrl = 'https:$requestUrl';
-    }
+    // 相对路径（download.php?id=...、/dl/...）、重复 ## 标记、HTML 转义残留
+    // 都在这里统一处理，避免把 scheme 为空的地址当成直链去校验。
+    final normalized = DownloadUrlUtils.normalize(
+      url,
+      baseUrl: siteConfig?.baseUrl,
+    );
+    final requestUrl = normalized.url;
+    final originalSuffix = normalized.original.trim().isEmpty
+        ? ''
+        : '（原始地址：${DownloadUrlUtils.truncateForError(normalized.original)}）';
 
     // 本地中转必须真的能 GET 到 .torrent：空地址说明站点没配置/没取到下载链接，
     // 磁力链接则根本没有文件可拉，必须交给下载器自己处理。
     if (requestUrl.isEmpty) {
       throw Exception('下载地址为空，请检查站点 downloadUrl 配置或重新获取下载链接');
     }
-    final parsed = Uri.tryParse(requestUrl);
-    final scheme = parsed?.scheme.toLowerCase() ?? '';
-    if (scheme != 'http' && scheme != 'https') {
+    if (normalized.isMagnet) {
       throw Exception(
-        '下载地址不是 http(s) 直链（${scheme.isEmpty ? '无法解析' : scheme}），'
-        '无法本地中转；磁力链接请关闭「本地中转」后重试',
+        '下载地址不是 http(s) 直链（magnet），无法本地中转或保存为种子文件；'
+        '磁力链接请关闭「本地中转」并交给下载器直接添加$originalSuffix',
       );
     }
-    if (parsed == null || parsed.host.isEmpty) {
-      throw Exception('下载地址缺少主机名，请检查站点 downloadUrl 配置：$requestUrl');
+    final parsed = DownloadUrlUtils.tryParseHttpUri(requestUrl);
+    if (parsed == null) {
+      final rawScheme = Uri.tryParse(requestUrl)?.scheme.toLowerCase() ?? '';
+      throw Exception(
+        '下载地址不是 http(s) 直链（${rawScheme.isEmpty ? '无法解析' : rawScheme}），'
+        '无法本地中转；磁力链接请关闭「本地中转」后重试$originalSuffix',
+      );
+    }
+    if (parsed.host.isEmpty) {
+      throw Exception(
+        '下载地址缺少主机名，请检查站点 downloadUrl 配置：$requestUrl$originalSuffix',
+      );
     }
 
     try {

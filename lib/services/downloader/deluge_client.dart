@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../models/app_models.dart';
 import '../../utils/format.dart';
+import '../../utils/download_url_utils.dart';
 import '../network/proxy_service.dart';
 import '../network/timeout_retry.dart';
 import '../network/network_timeouts.dart';
@@ -497,12 +498,12 @@ class DelugeClient
 
   @override
   Future<void> addTask(AddTaskParams params, {SiteConfig? siteConfig}) async {
-    var url = params.url.trim();
-    var forceRelay = false;
-    if (url.startsWith('##')) {
-      url = url.substring(2).trim();
-      forceRelay = true;
-    }
+    final normalized = DownloadUrlUtils.normalize(
+      params.url,
+      baseUrl: siteConfig?.baseUrl,
+    );
+    final url = normalized.url;
+    final forceRelay = normalized.forceRelay;
 
     if (url.isEmpty) {
       throw Exception('下载地址为空，无法添加到下载器');
@@ -520,9 +521,11 @@ class DelugeClient
     // 勾选后先把种子下载到本地再以 base64 上传（core.add_torrent_file）。
     // 磁力链接本身就是给下载器解析的，没有 .torrent 可拉，不参与中转。
     final useRelay =
-        (config.useLocalRelay || forceRelay) && !url.startsWith('magnet:');
+        (config.useLocalRelay || forceRelay) && !normalized.isMagnet;
     final dynamic added;
-    if (useRelay) {
+    if (normalized.isMagnet) {
+      added = await _call('core.add_torrent_magnet', [url, options]);
+    } else if (useRelay) {
       final torrentData = await downloadTorrentFileCommon(
         _dio,
         url,
