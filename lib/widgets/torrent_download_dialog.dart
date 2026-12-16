@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../services/storage/storage_service.dart';
 import '../services/downloader/downloader_config.dart';
 import '../services/downloader/downloader_service.dart';
-import '../services/local_download_service.dart';
 import '../pages/downloader_settings_page.dart';
 
 class TorrentDownloadDialog extends StatefulWidget {
@@ -41,14 +40,13 @@ class _TorrentDownloadDialogState extends State<TorrentDownloadDialog> {
   bool _startPaused = false; // 不立即开始（添加后暂停）
   bool _useToken = false; // Gazelle类型站点使用FL Token选项
   bool _downloadToLocal = false; // 是否下载到本地
-  String _localDownloadPath = LocalDownloadService.downloadsDisplayPath;
-  String _localDownloadHint = '将使用系统保存面板选择保存位置。';
+  final String _localDownloadPath = '用户选择的位置';
+  final String _localDownloadHint = '将使用系统保存面板选择保存位置。';
 
   @override
   void initState() {
     super.initState();
     _loadClients();
-    _loadLocalDownloadPath();
   }
 
   @override
@@ -89,18 +87,6 @@ class _TorrentDownloadDialogState extends State<TorrentDownloadDialog> {
       }
     } catch (e) {
       if (mounted) setState(() => _error = '加载下载器列表失败：$e');
-    }
-  }
-
-  Future<void> _loadLocalDownloadPath() async {
-    final service = LocalDownloadService.instance;
-    final path = await service.getLocalDownloadDisplayPath();
-    final hint = await service.getLocalDownloadHint();
-    if (mounted) {
-      setState(() {
-        _localDownloadPath = path;
-        _localDownloadHint = hint;
-      });
     }
   }
 

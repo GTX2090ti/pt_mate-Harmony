@@ -1,12 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../models/app_models.dart';
 import 'downloader/torrent_file_downloader_mixin.dart';
@@ -21,64 +19,7 @@ class LocalDownloadService with TorrentFileDownloaderMixin {
 
   LocalDownloadService._();
 
-  static const String downloadsDisplayPath = 'Downloads/PT-Mate';
-  static const MethodChannel _androidDownloadsChannel = MethodChannel(
-    'pt_mate/local_downloads',
-  );
-
   late final Dio _dio = NetworkTimeoutSettings.instance.createDio();
-
-  /// 请求存储权限（仅 Android 9 及以下需要）。
-  Future<bool> requestStoragePermission() async {
-    if (Platform.isAndroid) {
-      final androidSdk = await _getAndroidSdkVersion();
-      if (androidSdk >= 29) {
-        return true;
-      }
-
-      final status = await Permission.storage.status;
-      if (status.isGranted) {
-        return true;
-      }
-
-      final result = await Permission.storage.request();
-      return result.isGranted;
-    }
-
-    return true;
-  }
-
-  Future<int> _getAndroidSdkVersion() async {
-    try {
-      final info = await DeviceInfoPlugin().androidInfo;
-      return info.version.sdkInt;
-    } catch (_) {
-      return 29;
-    }
-  }
-
-  Future<String> getLocalDownloadDisplayPath() async {
-    if (!Platform.isAndroid) {
-      return '用户选择的位置';
-    }
-
-    try {
-      return await _androidDownloadsChannel.invokeMethod<String>(
-            'getDownloadsDisplayPath',
-          ) ??
-          downloadsDisplayPath;
-    } catch (_) {
-      return downloadsDisplayPath;
-    }
-  }
-
-  Future<String> getLocalDownloadHint() async {
-    if (Platform.isAndroid) {
-      return '每个种子会单独保存为 .torrent 文件。';
-    }
-
-    return '将使用系统保存面板选择保存位置。';
-  }
 
   /// 下载单个种子文件并保存到本地。
   Future<String?> downloadAndSaveTorrent({
@@ -87,20 +28,13 @@ class LocalDownloadService with TorrentFileDownloaderMixin {
     SiteConfig? siteConfig,
   }) async {
     try {
-      final hasPermission = await requestStoragePermission();
-      if (!hasPermission) {
-        throw Exception('没有存储权限，无法保存文件');
-      }
-
       final torrentData = await _downloadTorrentData(
         downloadUrl,
         siteConfig: siteConfig,
       );
       final fileName = _buildTorrentFileName(torrentName);
 
-      return Platform.isAndroid
-          ? await _saveToAndroidDownloads(fileName, torrentData)
-          : await _saveWithPicker(fileName, torrentData);
+      return await _saveWithPicker(fileName, torrentData);
     } catch (e) {
       if (kDebugMode) {
         print('下载种子文件失败: $e');
@@ -111,25 +45,12 @@ class LocalDownloadService with TorrentFileDownloaderMixin {
 
   /// 批量下载种子文件并保存到本地。
   ///
-  /// Android 直接保存多个 .torrent 文件到 Downloads/PT-Mate。
-  /// 其他平台仍打包成 zip 并通过保存面板导出。
+  /// 多个种子打包成 zip 后通过保存面板导出。
   Future<BatchLocalDownloadResult> batchDownloadAndSave({
     required List<TorrentDownloadItem> items,
     void Function(int current, int total, String? currentName)? onProgress,
   }) async {
     try {
-      final hasPermission = await requestStoragePermission();
-      if (!hasPermission) {
-        throw Exception('没有存储权限，无法保存文件');
-      }
-
-      if (Platform.isAndroid) {
-        return await _batchDownloadAndSaveToAndroidDownloads(
-          items: items,
-          onProgress: onProgress,
-        );
-      }
-
       final savePath = await _batchDownloadAndSaveAsZipWithPicker(
         items: items,
         onProgress: onProgress,
@@ -147,51 +68,6 @@ class LocalDownloadService with TorrentFileDownloaderMixin {
       }
       rethrow;
     }
-  }
-
-  Future<BatchLocalDownloadResult> _batchDownloadAndSaveToAndroidDownloads({
-    required List<TorrentDownloadItem> items,
-    void Function(int current, int total, String? currentName)? onProgress,
-  }) async {
-    final failedItems = <BatchLocalDownloadFailure>[];
-    var savedCount = 0;
-
-    for (int i = 0; i < items.length; i++) {
-      final item = items[i];
-      onProgress?.call(i + 1, items.length, item.torrentName);
-
-      try {
-        final torrentData = await _downloadTorrentData(
-          item.downloadUrl,
-          siteConfig: item.siteConfig,
-        );
-        final fileName = _buildTorrentFileName(item.torrentName);
-        await _saveToAndroidDownloads(fileName, torrentData);
-        savedCount++;
-      } catch (e) {
-        failedItems.add(
-          BatchLocalDownloadFailure(
-            itemId: item.id,
-            torrentName: item.torrentName,
-            error: e.toString(),
-          ),
-        );
-        if (kDebugMode) {
-          print('批量下载失败 [${item.torrentName}]: $e');
-        }
-      }
-    }
-
-    if (savedCount == 0) {
-      throw Exception('没有成功下载任何种子文件');
-    }
-
-    return BatchLocalDownloadResult(
-      displayPath: await getLocalDownloadDisplayPath(),
-      savedCount: savedCount,
-      failedItems: failedItems,
-      usedZipFallback: false,
-    );
   }
 
   Future<String?> _batchDownloadAndSaveAsZipWithPicker({
@@ -236,36 +112,6 @@ class LocalDownloadService with TorrentFileDownloaderMixin {
     final zipData = ZipEncoder().encode(archive);
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     return _saveWithPicker('torrents_$timestamp.zip', zipData);
-  }
-
-  Future<String> _saveToAndroidDownloads(
-    String fileName,
-    List<int> data,
-  ) async {
-    try {
-      return await _androidDownloadsChannel.invokeMethod<String>(
-            'saveToDownloads',
-            {
-              'fileName': fileName,
-              'bytes': Uint8List.fromList(data),
-              'mimeType': fileName.toLowerCase().endsWith('.zip')
-                  ? 'application/zip'
-                  : 'application/x-bittorrent',
-            },
-          ) ??
-          '$downloadsDisplayPath/$fileName';
-    } on MissingPluginException catch (e) {
-      if (kDebugMode) {
-        print('Android Downloads 保存通道不可用，回退到保存面板: $e');
-      }
-      final savePath = await _saveWithPicker(fileName, data);
-      if (savePath == null) {
-        throw Exception('用户取消保存');
-      }
-      return savePath;
-    } on PlatformException catch (e) {
-      throw Exception(e.message ?? '保存到 Downloads 失败');
-    }
   }
 
   Future<List<int>> _downloadTorrentData(
@@ -341,10 +187,6 @@ class LocalDownloadService with TorrentFileDownloaderMixin {
   }
 
   Future<void> _rememberSaveDirectory(String filePath) async {
-    if (Platform.isAndroid) {
-      return;
-    }
-
     final directory = File(filePath).parent.path;
     await StorageService.instance.saveLocalDownloadLastDirectory(directory);
   }
