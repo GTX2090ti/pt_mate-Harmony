@@ -20,7 +20,27 @@ mixin TorrentFileDownloaderMixin {
   }) async {
     List<int> result;
     final isPigGo = siteConfig?.siteType == SiteType.piggo;
-    final requestUrl = url.startsWith('##') ? url.substring(2) : url;
+    var requestUrl = (url.startsWith('##') ? url.substring(2) : url).trim();
+    if (requestUrl.startsWith('//')) {
+      requestUrl = 'https:$requestUrl';
+    }
+
+    // 本地中转必须真的能 GET 到 .torrent：空地址说明站点没配置/没取到下载链接，
+    // 磁力链接则根本没有文件可拉，必须交给下载器自己处理。
+    if (requestUrl.isEmpty) {
+      throw Exception('下载地址为空，请检查站点 downloadUrl 配置或重新获取下载链接');
+    }
+    final parsed = Uri.tryParse(requestUrl);
+    final scheme = parsed?.scheme.toLowerCase() ?? '';
+    if (scheme != 'http' && scheme != 'https') {
+      throw Exception(
+        '下载地址不是 http(s) 直链（${scheme.isEmpty ? '无法解析' : scheme}），'
+        '无法本地中转；磁力链接请关闭「本地中转」后重试',
+      );
+    }
+    if (parsed == null || parsed.host.isEmpty) {
+      throw Exception('下载地址缺少主机名，请检查站点 downloadUrl 配置：$requestUrl');
+    }
 
     try {
       final headers = <String, dynamic>{};
@@ -64,7 +84,9 @@ mixin TorrentFileDownloaderMixin {
       }
 
       if (isPigGo) throw Exception('猪猪网下载失败，请先在站点确认是否已计次再重试');
-      throw Exception('Failed to download torrent file: ${e.message}');
+      throw Exception(
+        'Failed to download torrent file: ${_describeDioError(e)}',
+      );
     } catch (e) {
       throw Exception('Failed to download torrent file: $e');
     }
@@ -94,6 +116,21 @@ mixin TorrentFileDownloaderMixin {
     }
 
     return _requireTorrentBytes(result);
+  }
+
+  /// Dio 在 socket/TLS/非法 URL/重定向环等底层失败时不会填 [DioException.message]，
+  /// 只取 message 会得到「...: null」。把类型、主机和底层异常一起带出来。
+  static String _describeDioError(DioException e) {
+    final parts = <String>['type=${e.type.name}'];
+    final host = e.requestOptions.uri.host;
+    if (host.isNotEmpty) {
+      parts.add('host=$host');
+    }
+    final detail = (e.message ?? e.error?.toString())?.trim();
+    if (detail != null && detail.isNotEmpty) {
+      parts.add(detail);
+    }
+    return parts.join(', ');
   }
 
   /// 站点 Cookie 失效时很多 PT 站照样回 200，只是内容是登录页/公告页。这种字节

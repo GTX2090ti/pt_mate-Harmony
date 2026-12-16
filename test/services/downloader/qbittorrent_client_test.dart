@@ -554,5 +554,36 @@ void main() {
       expect(state.totalBuffersSize, 0);
       expect(state.totalQueuedSize, 0);
     });
+
+    test('开启本地中转时磁力链接仍直接交给 qBittorrent', () async {
+      final adapter = _FakeHttpClientAdapter()
+        ..loginCookies.add('cookie_id=magnet; HttpOnly; path=/');
+      final dio = Dio()..httpClientAdapter = adapter;
+      final client = QbittorrentClient(
+        config: const QbittorrentConfig(
+          id: 'qb-1',
+          name: 'qb',
+          host: 'http://localhost',
+          port: 8080,
+          username: 'admin',
+          password: '',
+          useLocalRelay: true,
+        ),
+        password: 'secret',
+        dio: dio,
+      );
+
+      await client.addTask(
+        const AddTaskParams(url: 'magnet:?xt=urn:btih:abcdef'),
+      );
+
+      // 登录 + /torrents/add 两次请求；若把 magnet 当直链中转，这里会先多一次
+      // （必定失败的）种子下载请求。
+      expect(adapter.requests.length, 2);
+      expect(
+        adapter.requests[1].path,
+        'http://localhost:8080/api/v2/torrents/add',
+      );
+    });
   });
 }
