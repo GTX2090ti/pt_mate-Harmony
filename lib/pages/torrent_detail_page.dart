@@ -767,8 +767,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
         }
       } else {
         // 远程下载器模式
-        final clientConfig = result['clientConfig'] as DownloaderConfig;
-        final password = result['password'] as String;
+        final target = requireRemoteDownloadTarget(result);
+        final clientConfig = target.clientConfig;
+        final password = target.password;
         final category = result['category'] as String?;
         final tags = result['tags'] as List<String>?;
         final savePath = result['savePath'] as String?;

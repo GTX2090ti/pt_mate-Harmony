@@ -1142,10 +1142,11 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
               !finalUrl.contains('usetoken=1')) {
             finalUrl += '&usetoken=1';
           }
+          final target = requireRemoteDownloadTarget(options);
           await _onTorrentDownload(
             item,
-            options['clientConfig'] as DownloaderConfig,
-            options['password'] as String,
+            target.clientConfig,
+            target.password,
             finalUrl,
             options['category'] as String?,
             options['tags'] as List<String>?,
@@ -1541,10 +1542,11 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
       unawaited(_performBatchLocalDownload(selectedItems, sitesById));
     } else {
       // 远程下载器模式
+      final target = requireRemoteDownloadTarget(result);
       final downloadContext = BatchDownloadContext(
         downloadToLocal: false,
-        clientConfig: result['clientConfig'] as DownloaderConfig,
-        password: result['password'] as String,
+        clientConfig: target.clientConfig,
+        password: target.password,
         category: result['category'] as String?,
         tags: result['tags'] as List<String>? ?? const [],
         savePath: result['savePath'] as String?,

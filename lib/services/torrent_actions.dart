@@ -9,6 +9,8 @@ import '../services/downloader/disk_guard_service.dart';
 import '../services/downloader/downloader_config.dart';
 import '../services/downloader/downloader_models.dart';
 import '../services/downloader/downloader_service.dart';
+import '../services/downloader/single_download_flow.dart';
+import '../services/local_download_service.dart';
 import '../services/storage/storage_service.dart';
 import '../utils/notification_helper.dart';
 import '../widgets/torrent_download_dialog.dart';
@@ -74,64 +76,76 @@ abstract final class TorrentSiteActions {
 
       if (result == null || !context.mounted) return;
 
-      final clientConfig = result['clientConfig'] as DownloaderConfig;
-      final password = result['password'] as String;
-      final category = result['category'] as String?;
-      final tags = result['tags'] as List<String>?;
-      final savePath = result['savePath'] as String?;
-      final autoTMM = result['autoTMM'] as bool?;
-      final startPaused = result['startPaused'] as bool?;
-
-      var finalUrl = url;
-      if (siteConfig.siteType.supportsGazelleDownloadToken &&
-          result['useToken'] == true &&
-          !finalUrl.contains('usetoken=1')) {
-        finalUrl += '&usetoken=1';
-      }
-
-      // 下载前磁盘检查（qBittorrent / Deluge 能给出磁盘剩余空间）
-      if (clientConfig.type == DownloaderType.qbittorrent ||
-          clientConfig.type == DownloaderType.deluge) {
-        final diskConfig = await DiskGuardService.instance.loadConfig();
-        final client = DownloaderService.instance.getClient(
-          config: clientConfig,
-          password: password,
-        );
-        final serverState = await client.getServerState() as dynamic;
-        final freeBytes = serverState.freeSpaceOnDisk as int? ?? 0;
-        final checkResult = await DiskGuardService.instance.checkBeforeDownload(
-          freeSpaceBytes: freeBytes,
-          downloadSizeBytes: torrent.sizeBytes,
-          config: diskConfig,
-        );
-        if (checkResult != null) {
-          if (context.mounted) {
-            NotificationHelper.showError(context, checkResult);
+      await dispatchSingleDownload(
+        confirmed: (url: url, options: result),
+        saveLocal: (downloadUrl) async {
+          final savedPath = await LocalDownloadService.instance
+              .downloadAndSaveTorrent(
+                downloadUrl: downloadUrl,
+                torrentName: torrent.name,
+                siteConfig: siteConfig,
+              );
+          if (context.mounted && savedPath != null) {
+            NotificationHelper.showInfo(context, '种子文件已保存到: $savedPath');
           }
-          return;
-        }
-      }
+        },
+        enqueueRemote: (downloadUrl, options) async {
+          final target = requireRemoteDownloadTarget(options);
+          final clientConfig = target.clientConfig;
 
-      await DownloaderService.instance.addTask(
-        config: clientConfig,
-        password: password,
-        params: AddTaskParams(
-          url: finalUrl,
-          category: category,
-          tags: tags,
-          savePath: savePath,
-          autoTMM: autoTMM,
-          startPaused: startPaused,
-        ),
-        siteConfig: siteConfig,
+          var finalUrl = downloadUrl;
+          if (siteConfig.siteType.supportsGazelleDownloadToken &&
+              options['useToken'] == true &&
+              !finalUrl.contains('usetoken=1')) {
+            finalUrl += '&usetoken=1';
+          }
+
+          // 下载前磁盘检查（qBittorrent / Deluge 能给出磁盘剩余空间）
+          if (clientConfig.type == DownloaderType.qbittorrent ||
+              clientConfig.type == DownloaderType.deluge) {
+            final diskConfig = await DiskGuardService.instance.loadConfig();
+            final client = DownloaderService.instance.getClient(
+              config: clientConfig,
+              password: target.password,
+            );
+            final serverState = await client.getServerState() as dynamic;
+            final freeBytes = serverState.freeSpaceOnDisk as int? ?? 0;
+            final checkResult = await DiskGuardService.instance
+                .checkBeforeDownload(
+                  freeSpaceBytes: freeBytes,
+                  downloadSizeBytes: torrent.sizeBytes,
+                  config: diskConfig,
+                );
+            if (checkResult != null) {
+              if (context.mounted) {
+                NotificationHelper.showError(context, checkResult);
+              }
+              return;
+            }
+          }
+
+          await DownloaderService.instance.addTask(
+            config: clientConfig,
+            password: target.password,
+            params: AddTaskParams(
+              url: finalUrl,
+              category: options['category'] as String?,
+              tags: options['tags'] as List<String>?,
+              savePath: options['savePath'] as String?,
+              autoTMM: options['autoTMM'] as bool?,
+              startPaused: options['startPaused'] as bool?,
+            ),
+            siteConfig: siteConfig,
+          );
+
+          if (context.mounted) {
+            NotificationHelper.showInfo(
+              context,
+              '已成功发送"${torrent.name}"到 ${clientConfig.name}',
+            );
+          }
+        },
       );
-
-      if (context.mounted) {
-        NotificationHelper.showInfo(
-          context,
-          '已成功发送"${torrent.name}"到 ${clientConfig.name}',
-        );
-      }
     } catch (e) {
       if (context.mounted) {
         if (e.toString().contains('NEED_PURCHASE')) {
