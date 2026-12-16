@@ -3,34 +3,29 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:pt_mate/utils/notification_helper.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../services/android_install_permission_service.dart';
-import '../services/app_update_downloader.dart';
-import '../services/app_update_flow_controller.dart';
 import '../services/update_service.dart';
 
-import 'package:pt_mate/utils/notification_helper.dart';
-
-class UpdateNotificationDialog extends StatefulWidget {
+/// 版本更新提示。
+///
+/// 鸿蒙版只做「检查版本 + 打开 Releases」：应用内下载、安装权限申请与安装器
+/// 唤起依赖 Android 专属平台通道，已随 Android 平台壳一并移除。
+class UpdateNotificationDialog extends StatelessWidget {
   final UpdateCheckResult updateResult;
-  final AppUpdateFlowController? flowController;
 
-  const UpdateNotificationDialog({
-    super.key,
-    required this.updateResult,
-    this.flowController,
-  });
+  const UpdateNotificationDialog({super.key, required this.updateResult});
 
-  @override
-  State<UpdateNotificationDialog> createState() =>
-      _UpdateNotificationDialogState();
+  /// 服务端没给下载地址时，兜底到鸿蒙仓库的 Releases 页。
+  static const String _releasesUrl =
+      'https://github.com/GTX2090ti/pt_mate-Harmony/releases';
 
   /// 显示更新通知对话框
   static Future<void> show(
     BuildContext context,
     UpdateCheckResult updateResult,
-  ) async {
+  ) {
     return showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -39,39 +34,14 @@ class UpdateNotificationDialog extends StatefulWidget {
       },
     );
   }
-}
 
-class _UpdateNotificationDialogState extends State<UpdateNotificationDialog> {
-  final ScrollController _contentScrollController = ScrollController();
-  late final AppUpdateFlowController _flowController;
-
-  bool _handledTerminalState = false;
-  bool _shownFailure = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _flowController = widget.flowController ?? AppUpdateFlowController.instance;
-    _flowController.resetIfFinished();
-    _flowController.addListener(_onFlowChanged);
-  }
-
-  @override
-  void dispose() {
-    _flowController.removeListener(_onFlowChanged);
-    _contentScrollController.dispose();
-    super.dispose();
+  String get _downloadUrl {
+    final url = updateResult.downloadUrl;
+    return (url == null || url.isEmpty) ? _releasesUrl : url;
   }
 
   @override
   Widget build(BuildContext context) {
-    final flowState = _flowController.state;
-    final isUpdating =
-        flowState.isRunning ||
-        flowState.status == AppUpdateFlowStatus.installing;
-    final progressMessage = flowState.message;
-    final downloadProgress = flowState.progress;
-
     return AlertDialog(
       title: Row(
         children: [
@@ -84,25 +54,26 @@ class _UpdateNotificationDialogState extends State<UpdateNotificationDialog> {
         ],
       ),
       content: SingleChildScrollView(
-        controller: _contentScrollController,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (widget.updateResult.latestVersion != null) ...[
+            if (updateResult.latestVersion != null) ...[
               Text(
-                '最新版本: ${widget.updateResult.latestVersion}',
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.bold),
+                '最新版本: ${updateResult.latestVersion}',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 16),
             ],
-            if (widget.updateResult.releaseNotes != null &&
-                widget.updateResult.releaseNotes!.isNotEmpty) ...[
+            if (updateResult.releaseNotes != null &&
+                updateResult.releaseNotes!.isNotEmpty) ...[
               Text(
                 '更新内容:',
-                style: Theme.of(context).textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.bold),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
               Container(
@@ -113,10 +84,10 @@ class _UpdateNotificationDialogState extends State<UpdateNotificationDialog> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: MarkdownBody(
-                  data: widget.updateResult.releaseNotes!,
+                  data: updateResult.releaseNotes!,
                   onTapLink: (text, href, title) {
                     if (href == null) return;
-                    _launchUrl(context, href);
+                    unawaited(_launch(href));
                   },
                 ),
               ),
@@ -126,194 +97,79 @@ class _UpdateNotificationDialogState extends State<UpdateNotificationDialog> {
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ],
-            if (progressMessage != null) ...[
-              const SizedBox(height: 12),
-              if (isUpdating) ...[
-                LinearProgressIndicator(value: downloadProgress),
-                const SizedBox(height: 8),
-              ],
-              Text(
-                progressMessage,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: flowState.status == AppUpdateFlowStatus.failed
-                      ? Theme.of(context).colorScheme.error
-                      : Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
           ],
         ),
       ),
-      actionsAlignment: isUpdating
-          ? MainAxisAlignment.end
-          : MainAxisAlignment.spaceBetween,
-      actions: isUpdating
-          ? [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('后台'),
-              ),
-              const SizedBox(width: 8),
-              TextButton(
-                onPressed: flowState.canCancel ? _onCancelPressed : null,
-                style: TextButton.styleFrom(
-                  side: BorderSide(
-                    color: Theme.of(context).colorScheme.outline,
-                    width: 1.0,
-                  ),
+      actionsAlignment: MainAxisAlignment.spaceBetween,
+      actions: [
+        TextButton(
+          onPressed: () => _onNeverRemindPressed(context),
+          style: TextButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+            foregroundColor: Theme.of(context).colorScheme.onError,
+          ),
+          child: const Text('永不提醒'),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: TextButton.styleFrom(
+                side: BorderSide(
+                  color: Theme.of(context).colorScheme.outline,
+                  width: 1.0,
                 ),
-                child: const Text('取消'),
               ),
-            ]
-          : [
-              TextButton(
-                onPressed: _onNeverRemindPressed,
-                style: TextButton.styleFrom(
-                  backgroundColor: Theme.of(context).colorScheme.error,
-                  foregroundColor: Theme.of(context).colorScheme.onError,
-                ),
-                child: const Text('永不提醒'),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    style: TextButton.styleFrom(
-                      side: BorderSide(
-                        color: Theme.of(context).colorScheme.outline,
-                        width: 1.0,
-                      ),
-                    ),
-                    child: const Text('稍后提醒'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: _onPrimaryPressed,
-                    child: const Text('立即更新'),
-                  ),
-                ],
-              ),
-            ],
+              child: const Text('稍后提醒'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: () => _onOpenReleasesPressed(context),
+              child: const Text('打开 Releases'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
-  Future<void> _onNeverRemindPressed() async {
+  Future<void> _onNeverRemindPressed(BuildContext context) async {
     await UpdateService.instance.setAutoUpdateDialogSuppressed(true);
-    if (!mounted) return;
+    if (!context.mounted) return;
     Navigator.of(context).pop();
   }
 
-  Future<void> _onPrimaryPressed() async {
-    if (AppUpdateDownloader.instance.supportsInAppUpdate) {
-      await _startAndroidInAppUpdate();
-      return;
+  Future<void> _onOpenReleasesPressed(BuildContext context) async {
+    final navigator = Navigator.of(context);
+    final launched = await _launch(_downloadUrl);
+    if (!context.mounted) return;
+    if (!launched) {
+      NotificationHelper.showInfo(context, '当前平台无法唤起浏览器，链接已复制到剪贴板');
     }
-
-    Navigator.of(context).pop();
-    await _openDownloadUrl(context);
+    navigator.pop();
   }
 
-  Future<void> _startAndroidInAppUpdate() async {
-    final permissionGranted = await AndroidInstallPermissionService.instance
-        .isInstallPermissionGranted();
-    if (!permissionGranted) {
-      final opened = await AndroidInstallPermissionService.instance
-          .openInstallPermissionSettings();
-      if (!mounted) return;
-      NotificationHelper.showInfo(
-        context,
-        opened
-            ? '请先在系统页面允许本应用安装未知应用，然后返回重新点击“立即更新”'
-            : '无法打开系统安装授权页面，请手动在系统设置中允许本应用安装未知应用',
-        duration: const Duration(seconds: 3),
-      );
-      return;
-    }
-
-    _handledTerminalState = false;
-    _shownFailure = false;
-    unawaited(_flowController.start(widget.updateResult));
-  }
-
-  void _onCancelPressed() {
-    _handledTerminalState = true;
-    _flowController.cancel();
-    if (!mounted) return;
-    NotificationHelper.showInfo(context, '更新下载已取消');
-    Navigator.of(context).pop();
-  }
-
-  void _onFlowChanged() {
-    if (!mounted) return;
-    setState(() {});
-    _scrollToBottom();
-
-    final flowState = _flowController.state;
-    if (flowState.status == AppUpdateFlowStatus.failed && !_shownFailure) {
-      _shownFailure = true;
-      NotificationHelper.showError(context, flowState.message ?? '应用内更新失败');
-      return;
-    }
-
-    if (_handledTerminalState) return;
-
-    if (flowState.status == AppUpdateFlowStatus.installing) {
-      _handledTerminalState = true;
-      NotificationHelper.showSuccess(context, '更新包已下载，请按系统提示完成安装');
-      Navigator.of(context).pop();
-      return;
-    }
-
-    if (flowState.status == AppUpdateFlowStatus.canceled) {
-      _handledTerminalState = true;
-      NotificationHelper.showInfo(context, '更新下载已取消');
-      Navigator.of(context).pop();
-    }
-  }
-
-  void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_contentScrollController.hasClients) return;
-      final position = _contentScrollController.position.maxScrollExtent;
-      _contentScrollController.animateTo(
-        position,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      );
-    });
-  }
-
-  Future<void> _openDownloadUrl(BuildContext context) async {
-    final fallbackUrl = AppUpdateDownloader.instance.resolveFallbackUrl(
-      widget.updateResult,
-    );
-    if (fallbackUrl == null || fallbackUrl.isEmpty) {
-      return;
-    }
-    await _launchUrl(context, fallbackUrl);
-  }
-
-  Future<void> _launchUrl(BuildContext context, String url) async {
+  /// 唤起外部浏览器；失败时退化为复制链接。
+  ///
+  /// 鸿蒙没有 url_launcher 的原生实现，[canLaunchUrl] / [launchUrl] 必然失败，
+  /// 由调用方提示用户到剪贴板里取地址。
+  Future<bool> _launch(String url) async {
     try {
-      final Uri uri = Uri.parse(url);
+      final uri = Uri.parse(url);
       if (await canLaunchUrl(uri)) {
         await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } else {
-        await Clipboard.setData(ClipboardData(text: url.toString()));
-        if (context.mounted) {
-          NotificationHelper.showInfo(
-            context,
-            '无法直接打开链接，已复制到剪贴板，请手动粘贴到浏览器',
-            duration: const Duration(seconds: 2),
-          );
-        }
+        return true;
       }
-    } catch (e) {
-      if (context.mounted) {
-        NotificationHelper.showError(context, '打开链接时出错: $e');
-      }
+    } catch (_) {
+      // 交给下面的剪贴板兜底
     }
+
+    try {
+      await Clipboard.setData(ClipboardData(text: url));
+    } catch (_) {
+      return false;
+    }
+    return false;
   }
 }
