@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -15,6 +16,9 @@ class _RecordingHttpClientAdapter implements HttpClientAdapter {
   /// 默认回一段最小 bencode（`d3:4`），首字节 'd' 才算合法种子
   List<int> body = const <int>[100, 51, 58, 52];
 
+  /// 非空时由适配器直接抛出，用于模拟 Dio 的底层失败（message 为 null）
+  Object? throwError;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -23,6 +27,9 @@ class _RecordingHttpClientAdapter implements HttpClientAdapter {
   ) async {
     requestCount++;
     lastHeaders = Map<String, dynamic>.from(options.headers);
+    if (throwError != null) {
+      throw throwError!;
+    }
     if (requestCount <= timeoutCount) {
       throw DioException(
         requestOptions: options,
@@ -129,6 +136,51 @@ void main() {
           'https://tracker.example.org/download.php?id=9',
         ),
         throwsA(predicate((e) => e.toString().contains('空内容'))),
+      );
+    });
+
+    test('空下载地址直接报错，不发 HTTP 请求', () async {
+      final adapter = _RecordingHttpClientAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+
+      await expectLater(
+        _DownloadHarness().downloadTorrentFileCommon(dio, '   '),
+        throwsA(predicate((e) => e.toString().contains('下载地址为空'))),
+      );
+      expect(adapter.requestCount, 0);
+    });
+
+    test('磁力链接不会被当作种子直链去中转下载', () async {
+      final adapter = _RecordingHttpClientAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+
+      await expectLater(
+        _DownloadHarness().downloadTorrentFileCommon(
+          dio,
+          'magnet:?xt=urn:btih:abcdef0123456789',
+        ),
+        throwsA(predicate((e) => e.toString().contains('不是 http(s) 直链'))),
+      );
+      expect(adapter.requestCount, 0);
+    });
+
+    test('底层网络错误不再被吞成 null，会带出类型和原因', () async {
+      final adapter = _RecordingHttpClientAdapter()
+        ..throwError = const SocketException('Network is unreachable');
+      final dio = Dio()..httpClientAdapter = adapter;
+
+      await expectLater(
+        _DownloadHarness().downloadTorrentFileCommon(
+          dio,
+          'https://tracker.example.org/download.php?id=9',
+        ),
+        throwsA(
+          predicate(
+            (e) =>
+                e.toString().contains('Network is unreachable') &&
+                !e.toString().endsWith(': null'),
+          ),
+        ),
       );
     });
   });

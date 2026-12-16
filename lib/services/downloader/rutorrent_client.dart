@@ -619,14 +619,14 @@ class RuTorrentClient
 
   @override
   Future<void> addTask(AddTaskParams params, {SiteConfig? siteConfig}) async {
-    var url = params.url;
-    var forceRelay = false;
+    var url = params.url.trim();
     if (url.startsWith('##')) {
-      url = url.substring(2);
-      forceRelay = true;
+      url = url.substring(2).trim();
     }
 
-    final useRelay = config.useLocalRelay || forceRelay;
+    if (url.isEmpty) {
+      throw Exception('下载地址为空，无法添加到下载器');
+    }
 
     final savePath = params.savePath?.trim() ?? '';
 
@@ -641,7 +641,8 @@ class RuTorrentClient
     }
 
     final startPaused = params.startPaused == true;
-    final directMagnet = url.startsWith('magnet:') && !useRelay;
+    // 磁力链接由 rTorrent 直接解析，与「本地中转」无关：中转只适用于 .torrent 直链。
+    final directMagnet = url.startsWith('magnet:');
 
     // ruTorrent只有在服务端可信连接中才能执行目录校验与mkdir -p。
     // 带保存路径的任务统一交给addtorrent.php处理，避免raw XML-RPC代理

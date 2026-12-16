@@ -497,11 +497,15 @@ class DelugeClient
 
   @override
   Future<void> addTask(AddTaskParams params, {SiteConfig? siteConfig}) async {
-    var url = params.url;
+    var url = params.url.trim();
     var forceRelay = false;
     if (url.startsWith('##')) {
-      url = url.substring(2);
+      url = url.substring(2).trim();
       forceRelay = true;
+    }
+
+    if (url.isEmpty) {
+      throw Exception('下载地址为空，无法添加到下载器');
     }
 
     final options = <String, dynamic>{};
@@ -514,7 +518,9 @@ class DelugeClient
 
     // Deluge 的 add_torrent_url 不会带站点 Cookie，PT 站需要勾选「本地中转」，
     // 勾选后先把种子下载到本地再以 base64 上传（core.add_torrent_file）。
-    final useRelay = config.useLocalRelay || forceRelay;
+    // 磁力链接本身就是给下载器解析的，没有 .torrent 可拉，不参与中转。
+    final useRelay =
+        (config.useLocalRelay || forceRelay) && !url.startsWith('magnet:');
     final dynamic added;
     if (useRelay) {
       final torrentData = await downloadTorrentFileCommon(

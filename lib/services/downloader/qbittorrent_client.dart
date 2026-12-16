@@ -407,14 +407,21 @@ class QbittorrentClient
 
     // 本地中转支持：当启用且为种子URL时，先在本地下载种子并以文件上传
     // 如果URL以 ## 开头，强制使用本地中转
-    var url = params.url;
+    var url = params.url.trim();
     var forceRelay = false;
     if (url.startsWith('##')) {
-      url = url.substring(2);
+      url = url.substring(2).trim();
       forceRelay = true;
     }
 
-    final useRelay = config.useLocalRelay || forceRelay;
+    if (url.isEmpty) {
+      throw Exception('下载地址为空，无法添加到下载器');
+    }
+
+    // 磁力链接没有 .torrent 文件可拉，qBittorrent 本身就能处理，
+    // 不能因为开了「本地中转」就把 magnet: 当直链去下载。
+    final isMagnet = url.startsWith('magnet:');
+    final useRelay = (config.useLocalRelay || forceRelay) && !isMagnet;
     if (!useRelay) {
       body['urls'] = url;
     } else {
