@@ -2921,9 +2921,10 @@ class _HomePageState extends State<HomePage> {
         }
       } else {
         // 远程下载器模式
+        final target = requireRemoteDownloadTarget(result);
         final downloadContext = BatchDownloadContext(
-          clientConfig: result['clientConfig'] as DownloaderConfig,
-          password: result['password'] as String,
+          clientConfig: target.clientConfig,
+          password: target.password,
           category: result['category'] as String?,
           tags: result['tags'] as List<String>? ?? const [],
           savePath: result['savePath'] as String?,
@@ -4075,10 +4076,11 @@ class _HomePageState extends State<HomePage> {
       unawaited(_performBatchLocalDownload(selectedItems));
     } else {
       // 远程下载器模式
+      final target = requireRemoteDownloadTarget(result);
       final downloadContext = BatchDownloadContext(
         downloadToLocal: false,
-        clientConfig: result['clientConfig'] as DownloaderConfig,
-        password: result['password'] as String,
+        clientConfig: target.clientConfig,
+        password: target.password,
         category: result['category'] as String?,
         tags: result['tags'] as List<String>? ?? const [],
         savePath: result['savePath'] as String?,

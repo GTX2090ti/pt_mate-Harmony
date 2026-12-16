@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pt_mate/services/downloader/downloader_config.dart';
 import 'package:pt_mate/services/downloader/single_download_flow.dart';
 
 void main() {
@@ -61,4 +62,41 @@ void main() {
       expect(calls, ['resolve', 'dialog']);
     },
   );
+
+  test('本地模式遗留的 null 凭据给出可读错误，而不是类型转换异常', () {
+    expect(
+      () => requireRemoteDownloadTarget({
+        'downloadToLocal': true,
+        'clientConfig': null,
+        'password': null,
+      }),
+      throwsA(
+        predicate(
+          (e) =>
+              e.toString().contains('未选择下载器') &&
+              !e.toString().contains('is not a subtype'),
+        ),
+      ),
+    );
+  });
+
+  test('远程模式返回下载器配置与密码', () {
+    const config = QbittorrentConfig(
+      id: 'qb',
+      name: 'qb',
+      host: 'http://localhost',
+      port: 8080,
+      username: 'admin',
+      password: '',
+    );
+
+    final target = requireRemoteDownloadTarget({
+      'downloadToLocal': false,
+      'clientConfig': config,
+      'password': 'secret',
+    });
+
+    expect(target.clientConfig, same(config));
+    expect(target.password, 'secret');
+  });
 }

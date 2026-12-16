@@ -1,3 +1,5 @@
+import 'downloader_config.dart';
+
 /// Resolve PigGo download links only after confirmation. Other sites retain
 /// their existing pre-dialog checks (e.g. a purchase-required response).
 Future<({String url, Map<String, dynamic> options})?> confirmSingleDownload({
@@ -24,4 +26,23 @@ Future<void> dispatchSingleDownload({
   } else {
     await enqueueRemote(confirmed.url, confirmed.options);
   }
+}
+
+/// 远程下载器模式必须同时拿到下载器配置和密码。
+///
+/// 本地模式的 options 里这两项都是 null，调用方一旦漏判 `downloadToLocal`，
+/// `as DownloaderConfig` 就会把「Null is not a subtype」抛给用户。统一在这里
+/// 取值并校验，失败时给可读提示。
+({DownloaderConfig clientConfig, String password}) requireRemoteDownloadTarget(
+  Map<String, dynamic> options,
+) {
+  final client = options['clientConfig'];
+  final password = options['password'];
+  if (client is! DownloaderConfig) {
+    throw Exception('未选择下载器，请重新选择下载器后重试');
+  }
+  if (password is! String) {
+    throw Exception('下载器密码缺失，请重新输入密码后重试');
+  }
+  return (clientConfig: client, password: password);
 }
