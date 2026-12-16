@@ -100,56 +100,6 @@ jobs:
       - name: Run all Go tests
         run: go test ./...
 
-  android-test:
-    name: Android unit tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-
-      - name: Read Flutter version
-        id: flutter-version
-        run: echo "version=$(tr -d '[:space:]' < .flutter-version)" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Java
-        uses: actions/setup-java@v5
-        with:
-          distribution: zulu
-          java-version: '17'
-          cache: gradle
-
-      - name: Setup Android SDK API 37
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK API 37
-        run: sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0"
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ steps.flutter-version.outputs.version }}
-          channel: stable
-          cache: true
-
-      - name: Cache Pub dependencies
-        uses: actions/cache@v5
-        with:
-          path: ~/.pub-cache
-          key: ${{ runner.os }}-pub-${{ hashFiles('pubspec.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-pub-
-
-      - name: Get dependencies
-        uses: ./.github/actions/pub-get
-
-      - name: Prepare Android build files
-        run: flutter build apk --config-only
-
-      - name: Run all Android debug unit tests
-        working-directory: android
-        run: ./gradlew :app:testDebugUnitTest
-
   pr-gate:
     name: PR gate
     if: ${{ always() }}
@@ -157,7 +107,6 @@ jobs:
       - flutter-analyze
       - flutter-test
       - go-test
-      - android-test
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -166,9 +115,7 @@ jobs:
           FLUTTER_ANALYZE_RESULT: ${{ needs.flutter-analyze.result }}
           FLUTTER_TEST_RESULT: ${{ needs.flutter-test.result }}
           GO_TEST_RESULT: ${{ needs.go-test.result }}
-          ANDROID_TEST_RESULT: ${{ needs.android-test.result }}
         run: |
           test "$FLUTTER_ANALYZE_RESULT" = success
           test "$FLUTTER_TEST_RESULT" = success
           test "$GO_TEST_RESULT" = success
-          test "$ANDROID_TEST_RESULT" = success

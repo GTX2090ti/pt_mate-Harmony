@@ -9,11 +9,6 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # followed by an optional build number separated by a +.
 # Both the version and the builder number may be overridden in flutter
 # build by specifying --build-name and --build-number, respectively.
-# In Android, build-name is used as versionName while build-number used as versionCode.
-# Read more about Android versioning at https://developer.android.com/studio/publish/versioning
-# In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
-# Read more about iOS versioning at
-# https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
 version: 2.29.10+271
@@ -50,7 +45,6 @@ dependencies:
   dio: ^5.11.1
   shared_preferences: ^2.5.6
   path_provider: ^2.1.4
-  permission_handler: ^13.0.2
   flutter_secure_storage: ^11.2.0
   intl: ^0.20.2
   http_parser: ^4.1.0
@@ -60,7 +54,8 @@ dependencies:
   flutter_colorpicker: ^1.1.0
   url_launcher: ^6.3.3
   package_info_plus: ^10.2.2
-  # [移植适配-OHOS] 以下三个包无鸿蒙端口，lib/ 零引用，保持禁用：
+  # [移植适配-OHOS] 以下包无鸿蒙端口，lib/ 零引用，保持禁用：
+  # permission_handler: ^13.0.2（仅 Android 存储权限使用，Android 壳已移除）
   # flutter_local_notifications: ^23.0.4
   # ota_update: ^7.0.2
   # webview_flutter: ^4.9.0（统一用 flutter_inappwebview）
@@ -188,13 +183,7 @@ dependency_overrides:
 
 
 flutter_launcher_icons:
-  remove_alpha_ios: true
-  android: "launcher_icon"
-  ios: true
   image_path: "assets/logo/pt_mate_icon_opaque.png"
-  adaptive_icon_background: "#4D74FF"
-  adaptive_icon_foreground: "assets/logo/pt_mate_foreground.png"
-  min_sdk_android: 21 # android min sdk min:16, default 21
   web:
     generate: true
     image_path: "mt.png"
@@ -212,10 +201,4 @@ flutter_native_splash:
   color: "#4D74FF"
   color_dark: "#4D74FF"
   image: assets/logo/pt_mate_splash_trimmed.png
-  android: true
-  ios: true
   web: false
-  android_12:
-    image: assets/logo/pt_mate_splash_trimmed.png
-    color: "#4D74FF"
-    color_dark: "#4D74FF"

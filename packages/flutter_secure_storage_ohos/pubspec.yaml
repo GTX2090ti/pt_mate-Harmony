@@ -10,9 +10,6 @@ environment:
 flutter:
   plugin:
     platforms:
-      android:
-        package: com.it_nomads.fluttersecurestorage
-        pluginClass: FlutterSecureStoragePlugin
       ios:
         default_package: flutter_secure_storage_darwin
       macos:
@@ -47,7 +44,6 @@ dev_dependencies:
 
 # We need to manually declare supported platforms, because pub.dev won't find them.
 platforms:
-  android:
   ios:
   linux:
   macos:
