@@ -172,7 +172,7 @@ class WebAdapterCore {
     final raw = value.trim();
     if (raw.isEmpty) return null;
 
-    final base = Uri.tryParse(baseUrl);
+    final base = Uri.tryParse(DownloadUrlUtils.sanitizeBaseUrl(baseUrl));
     if (base == null || !base.hasScheme || base.host.isEmpty) return null;
 
     Uri? resolved;
@@ -731,7 +731,10 @@ class WebSearchParser {
   /// 下载链接除了 http(s) 直链，还要支持磁力链接与 `##` 强制中转标记；
   /// 相对路径（selector 抓到的 href、没写 {baseUrl} 的模板）按 baseUrl 补全。
   static String? _resolveDownloadUrl(String? rawDownloadUrl, String baseUrl) {
-    if (rawDownloadUrl == null) return null;
+    if (rawDownloadUrl == null ||
+        !DownloadUrlUtils.looksLikeUrl(rawDownloadUrl)) {
+      return null;
+    }
     final normalized = DownloadUrlUtils.normalize(
       rawDownloadUrl,
       baseUrl: baseUrl,

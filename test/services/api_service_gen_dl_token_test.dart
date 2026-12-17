@@ -39,5 +39,24 @@ void main() {
         'MAGNET:?xt=urn:btih:abcdef&dn=movie',
       );
     });
+
+    test('整行文本不会原样返回，回落适配器生成下载链接', () async {
+      const nexusApiSite = SiteConfig(
+        id: 'test-nexusphp-api',
+        name: 'Test NexusPHP API',
+        baseUrl: 'https://pt.example.com/',
+        siteType: SiteType.nexusphp,
+        passKey: 'pass',
+        userId: '42',
+      );
+
+      final url = await ApiService.instance.genDlToken(
+        id: '68',
+        url: 'Some Movie 2024 1080p\n12.3 GB',
+        siteConfig: nexusApiSite,
+      );
+
+      expect(url, startsWith('https://pt.example.com/download.php?downhash=42.'));
+    });
   });
 }

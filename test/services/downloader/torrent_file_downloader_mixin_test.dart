@@ -20,6 +20,9 @@ class _RecordingHttpClientAdapter implements HttpClientAdapter {
   /// 非空时由适配器直接抛出，用于模拟 Dio 的底层失败（message 为 null）
   Object? throwError;
 
+  /// 默认 200；设为 >=400 可模拟站点拒绝下载。
+  int statusCode = 200;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -38,7 +41,7 @@ class _RecordingHttpClientAdapter implements HttpClientAdapter {
         type: DioExceptionType.receiveTimeout,
       );
     }
-    return ResponseBody.fromBytes(body, 200);
+    return ResponseBody.fromBytes(body, statusCode);
   }
 
   @override
@@ -228,6 +231,105 @@ void main() {
         ),
       );
       expect(adapter.requestCount, 0);
+    });
+
+    test('整行网页文本不会被拼成 URL 去请求', () async {
+      final adapter = _RecordingHttpClientAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+
+      await expectLater(
+        _DownloadHarness().downloadTorrentFileCommon(
+          dio,
+          'Some Movie 2024 1080p\n12.3 GB',
+          siteConfig: const SiteConfig(
+            id: 'nexus',
+            name: 'Nexus',
+            baseUrl: 'https://pt.example.com/',
+            siteType: SiteType.nexusphpweb,
+          ),
+        ),
+        throwsA(
+          predicate(
+            (e) =>
+                e.toString().contains('无法解析') &&
+                e.toString().contains('原始地址'),
+          ),
+        ),
+      );
+      expect(adapter.requestCount, 0);
+    });
+
+    test('站点地址带 index.php 时请求站点目录下的 download.php', () async {
+      final adapter = _RecordingHttpClientAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+
+      await _DownloadHarness().downloadTorrentFileCommon(
+        dio,
+        'download.php?id=68&passkey=abc',
+        siteConfig: const SiteConfig(
+          id: 'kamept',
+          name: 'KamePT',
+          baseUrl: 'https://kamept.com/index.php',
+          cookie: 'session=test-cookie',
+          siteType: SiteType.nexusphpweb,
+        ),
+      );
+
+      expect(
+        adapter.lastUri.toString(),
+        'https://kamept.com/download.php?id=68&passkey=abc',
+      );
+    });
+
+    test('下载地址 host 带 www 时仍附带站点 Cookie 和 Referer', () async {
+      final adapter = _RecordingHttpClientAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+
+      await _DownloadHarness().downloadTorrentFileCommon(
+        dio,
+        'https://www.pt.example.com/download.php?id=68',
+        siteConfig: const SiteConfig(
+          id: 'nexus',
+          name: 'Nexus',
+          baseUrl: 'https://pt.example.com/',
+          cookie: 'session=test-cookie',
+          siteType: SiteType.nexusphpweb,
+        ),
+      );
+
+      expect(adapter.lastHeaders?['Cookie'], 'session=test-cookie');
+      expect(adapter.lastHeaders?['Referer'], 'https://pt.example.com/');
+    });
+
+    test('中转 404 的错误带打码 URL、Cookie/Referer 状态与重定向数', () async {
+      final adapter = _RecordingHttpClientAdapter()..statusCode = 404;
+      final dio = Dio()..httpClientAdapter = adapter;
+
+      await expectLater(
+        _DownloadHarness().downloadTorrentFileCommon(
+          dio,
+          'https://pt.example.com/download.php?id=68&passkey=SECRET',
+          siteConfig: const SiteConfig(
+            id: 'nexus',
+            name: 'Nexus',
+            baseUrl: 'https://pt.example.com/',
+            cookie: 'session=test-cookie',
+            siteType: SiteType.nexusphpweb,
+          ),
+        ),
+        throwsA(
+          predicate(
+            (e) =>
+                e.toString().contains('HTTP 404') &&
+                e.toString().contains('passkey=***') &&
+                !e.toString().contains('SECRET') &&
+                e.toString().contains('cookie=yes') &&
+                e.toString().contains('referer=yes') &&
+                e.toString().contains('redirects=0'),
+          ),
+        ),
+      );
+      expect(adapter.requestCount, 1);
     });
 
     test('底层网络错误不再被吞成 null，会带出类型和原因', () async {

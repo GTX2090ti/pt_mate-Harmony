@@ -18,6 +18,32 @@ class DownloadUrlUtils {
 
   static final RegExp _lineBreaks = RegExp(r'[\r\n\t]+');
 
+  static final RegExp _whitespace = RegExp(r'\s');
+
+  static final RegExp _sensitiveQuery = RegExp(
+    r'([?&](?:passkey|pass_key|downhash|authkey|auth_key|torrent_pass|'
+    r'torrentpass|token|jwt|uid|userid|user_id|apikey|api_key|secret|'
+    r'sign|signature)=)[^&#\s]*',
+    caseSensitive: false,
+  );
+
+  static final RegExp _userInfoPassword = RegExp(
+    r'^([A-Za-z][A-Za-z0-9+.-]*://[^/@:]+:)[^/@]+@',
+  );
+
+  /// 形如 `/dl/123/<passkey>` 的路径内密钥。
+  static final RegExp _pathPasskey = RegExp(
+    r'(/(?:dl|download|torrents?/download)/[^/?#]+/)([A-Za-z0-9_-]{8,})'
+    r'(?=/|$|[?#])',
+    caseSensitive: false,
+  );
+
+  /// 站点入口脚本（用户把浏览器地址栏的 index.php 直接填成站点地址时会带上）。
+  static final RegExp _indexScript = RegExp(
+    r'^index\.(?:php|html?|aspx?|jsp|cgi)$',
+    caseSensitive: false,
+  );
+
   /// 截断地址，避免超长 URL 把错误提示撑爆，同时保留足够定位信息。
   static String truncateForError(String value, {int maxLength = 160}) {
     final oneLine = value.replaceAll(_lineBreaks, ' ').trim();
@@ -74,16 +100,97 @@ class DownloadUrlUtils {
     }
 
     return NormalizedDownloadUrl(
-      url: resolveRelativeUrl(text, baseUrl),
+      url: _rewriteEntryScriptPrefix(
+        resolveRelativeUrl(text, baseUrl),
+        baseUrl,
+      ),
       original: raw,
       forceRelay: forceRelay,
       isMagnet: false,
     );
   }
 
+  /// 站点 baseUrl 末尾若是入口脚本（如 `https://site.com/index.php[/]`），
+  /// 相对下载地址要相对站点目录补全；否则会拼出 `/index.php/download.php`
+  /// 这类站点侧必然 404 的地址。
+  static String sanitizeBaseUrl(String baseUrl) {
+    final raw = baseUrl.trim();
+    if (raw.isEmpty) return raw;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.host.isEmpty) return raw;
+    final segments = uri.pathSegments
+        .where((segment) => segment.isNotEmpty)
+        .toList();
+    if (segments.isEmpty || !_indexScript.hasMatch(segments.last)) return raw;
+    segments.removeLast();
+    final path = segments.isEmpty ? '/' : '/${segments.join('/')}/';
+    return uri.replace(path: path).toString();
+  }
+
+  /// 模板已经用未清洗的 baseUrl 拼出的绝对地址（如
+  /// `https://site.com/index.php/download.php?...`）在这里改回站点目录。
+  static String _rewriteEntryScriptPrefix(String url, String? baseUrl) {
+    if (url.isEmpty || baseUrl == null) return url;
+    final rawBase = baseUrl.trim();
+    if (rawBase.isEmpty) return url;
+    final cleanBase = sanitizeBaseUrl(rawBase);
+    if (cleanBase == rawBase) return url;
+
+    final rawPrefix = rawBase.endsWith('/') ? rawBase : '$rawBase/';
+    if (url.startsWith(rawPrefix)) {
+      return '$cleanBase${url.substring(rawPrefix.length)}';
+    }
+    if (url.toLowerCase().startsWith(rawPrefix.toLowerCase())) {
+      return '$cleanBase${url.substring(rawPrefix.length)}';
+    }
+    return url;
+  }
+
+  /// 粗判字符串是否可能是下载地址。
+  ///
+  /// 网页行文本（种子名 + 大小等）在字段配置为空时会被提取器整行兜底，
+  /// 若直接按相对路径补全，就会得到一个 404 的伪 URL。这里先挡掉
+  /// 含空白、既无 scheme 也无路径/查询特征的普通文本。
+  static bool looksLikeUrl(String raw) {
+    var text = _trimNoise(unescapeHtmlEntities(raw));
+    while (text.startsWith('##')) {
+      text = _trimNoise(text.substring(2));
+    }
+    if (text.isEmpty) return false;
+    if (isMagnetUrl(text)) return true;
+    if (_whitespace.hasMatch(text)) return false;
+    final parsed = Uri.tryParse(text);
+    if (parsed != null && parsed.hasScheme) return true;
+    final lower = text.toLowerCase();
+    if (text.startsWith('//') ||
+        text.startsWith('/') ||
+        lower.startsWith('www.')) {
+      return true;
+    }
+    if (text.contains('/') || text.contains('?')) return true;
+    return lower.endsWith('.torrent') ||
+        RegExp(r'\.(?:php|asp|aspx|cgi)(?:$|\?)').hasMatch(lower);
+  }
+
+  /// 给日志/错误信息里的下载地址打码，避免 passkey 泄露。
+  static String maskSensitive(String url) {
+    if (url.isEmpty) return url;
+    var text = url.replaceAllMapped(
+      _sensitiveQuery,
+      (match) => '${match.group(1)}***',
+    );
+    text = text.replaceAllMapped(
+      _userInfoPassword,
+      (match) => '${match.group(1)}***@',
+    );
+    return text.replaceAllMapped(_pathPasskey, (match) => '${match.group(1)}***');
+  }
+
   /// 仅做相对地址补全；带 scheme 的地址与磁力链接原样返回。
   static String resolveRelativeUrl(String url, String? baseUrl) {
     if (url.isEmpty || isMagnetUrl(url)) return url;
+    // 普通文本/整行 HTML 文本不是地址，不要拼成伪 URL 去请求（必然 404）。
+    if (!looksLikeUrl(url)) return url;
 
     final candidate = Uri.tryParse(url);
     if (candidate != null && candidate.hasScheme) return url;
@@ -118,7 +225,7 @@ class DownloadUrlUtils {
   }
 
   static Uri? _parseBase(String? baseUrl) {
-    final raw = baseUrl?.trim() ?? '';
+    final raw = sanitizeBaseUrl(baseUrl ?? '');
     if (raw.isEmpty) return null;
     final base = Uri.tryParse(raw);
     if (base == null || base.host.isEmpty) return null;

@@ -1,4 +1,5 @@
 import '../../models/app_models.dart';
+import '../../utils/download_url_utils.dart';
 import '../../utils/format.dart';
 import 'base_web_adapter.dart';
 
@@ -244,19 +245,22 @@ class TypedConverter {
     if (relativeUrl == null || relativeUrl.isEmpty) return '';
     if (relativeUrl.startsWith('http')) return relativeUrl;
 
+    // 站点地址可能是浏览器里复制的 index.php 入口，按站点目录解析。
+    final resolvedBase = DownloadUrlUtils.sanitizeBaseUrl(baseUrl);
+
     // [移植适配-OHOS] 协议相对 URL（//host/path）：必须沿用 baseUrl 的 scheme。
     // 早期实现只判断了 http 前缀，遇到 `//cdn.xxx.com/a.jpg` 会走下面的
     // 相对路径分支，拼成 `https://site.com//cdn.xxx.com/a.jpg`，
     // 图片必然加载失败。同一站点上「有的封面能显示、有的不能」多由此而来。
     if (relativeUrl.startsWith('//')) {
-      final scheme = Uri.tryParse(baseUrl)?.scheme;
+      final scheme = Uri.tryParse(resolvedBase)?.scheme;
       return '${scheme != null && scheme.isNotEmpty ? scheme : 'https'}:'
           '$relativeUrl';
     }
 
-    final cleanBase = baseUrl.endsWith('/')
-        ? baseUrl.substring(0, baseUrl.length - 1)
-        : baseUrl;
+    final cleanBase = resolvedBase.endsWith('/')
+        ? resolvedBase.substring(0, resolvedBase.length - 1)
+        : resolvedBase;
     final separator = relativeUrl.startsWith('/') ? '' : '/';
     return '$cleanBase$separator$relativeUrl';
   }
@@ -275,9 +279,10 @@ class TypedConverter {
     if (userId != null) {
       url = url.replaceAll('{userId}', userId);
     }
-    final cleanBase = baseUrl.endsWith('/')
-        ? baseUrl.substring(0, baseUrl.length - 1)
-        : baseUrl;
+    final resolvedBase = DownloadUrlUtils.sanitizeBaseUrl(baseUrl);
+    final cleanBase = resolvedBase.endsWith('/')
+        ? resolvedBase.substring(0, resolvedBase.length - 1)
+        : resolvedBase;
     url = url.replaceAll('{baseUrl}', cleanBase);
     return url;
   }

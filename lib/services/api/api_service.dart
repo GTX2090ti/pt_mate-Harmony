@@ -240,7 +240,8 @@ class ApiService {
     final rawUrl = url ?? '';
     if (targetType != SiteType.piggo &&
         rawUrl.trim().isNotEmpty &&
-        !rawUrl.contains('{jwt}')) {
+        !rawUrl.contains('{jwt}') &&
+        DownloadUrlUtils.looksLikeUrl(rawUrl)) {
       // 站点列表/API 给出的相对路径、重复 ## 标记和 HTML 转义残留在这里
       // 统一规范化；保留 ## 强制中转标记交给下载器客户端处理。
       return DownloadUrlUtils.normalize(

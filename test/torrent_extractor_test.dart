@@ -3,11 +3,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pt_mate/models/app_models.dart';
 import 'package:pt_mate/services/api/torrent_extractor.dart';
 
+const baseUrlDefault = 'https://pt.example.com/';
+
 void main() {
   group('TorrentRowExtractor downloadUrl', () {
-    const baseUrl = 'https://pt.example.com/';
 
-    TorrentItem? extract(String html, Map<String, dynamic> downloadUrlField) {
+    TorrentItem? extract(
+      String html,
+      Map<String, dynamic> downloadUrlField, {
+      String baseUrl = baseUrlDefault,
+    }) {
       final soup = BeautifulSoup(
         '<html><body><table><tbody>$html</tbody></table></body></html>',
       );
@@ -83,6 +88,47 @@ void main() {
       );
 
       expect(item?.downloadUrl, '##https://pt.example.com/download.php?id=3');
+    });
+
+    test('空 downloadUrl 配置直接取行内站点下载链接，不用整行文本', () {
+      final item = extract(
+        '<tr>'
+        '<td><a class="dl" href="details.php?id=68">Name</a></td>'
+        '<td>12.3 GB</td>'
+        '<td><a href="download.php?id=68&amp;passkey=abc">'
+        '下载</a></td>'
+        '</tr>',
+        <String, dynamic>{},
+      );
+
+      expect(
+        item?.downloadUrl,
+        'https://pt.example.com/download.php?id=68&passkey=abc',
+      );
+    });
+
+    test('空 downloadUrl 配置且行内没有下载链接时留空，交给 genDlToken', () {
+      final item = extract(
+        '<tr><td><a class="dl" href="details.php?id=68">Name</a></td>'
+        '<td>12.3 GB</td></tr>',
+        <String, dynamic>{},
+      );
+
+      expect(item, isNotNull);
+      expect(item!.downloadUrl, isNull);
+    });
+
+    test('站点地址带 index.php 时相对链接仍指向站点目录', () {
+      final item = extract(
+        '<tr><td><a class="dl" href="download.php?id=9">Name</a></td></tr>',
+        {'selector': 'a.dl', 'attribute': 'href'},
+        baseUrl: 'https://kamept.com/index.php',
+      );
+
+      expect(
+        item?.downloadUrl,
+        'https://kamept.com/download.php?id=9',
+      );
     });
   });
 }

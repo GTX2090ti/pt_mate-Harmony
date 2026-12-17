@@ -83,9 +83,18 @@ class TorrentRowExtractor {
         baseUrl,
         userId: _userId,
       );
-    } else {
-      // fallback: 尝试从 HTML selector 提取的值
+    } else if (downloadUrlConfig != null &&
+        (downloadUrlConfig.selector?.isNotEmpty ?? false)) {
+      // fallback: 只有确实配置了 selector 才使用 HTML 提取值。
+      // 空配置（如部分站点模板的 downloadUrl: {}）会让提取器取整行文本，
+      // 拼成 URL 只会得到 404；此时留空，交给 genDlToken 生成下载链接。
       downloadUrl = extracted['downloadUrl']?.first.stringOrEmpty ?? '';
+    }
+    // 默认 NexusPHPWeb 模板的 downloadUrl 就是空配置；这类站点（自定义
+    // NexusPHP 站）列表行里通常自带 download.php?id=...&passkey=... 链接，
+    // 直接取站点自己的链接，比依赖 passKey 拼接更可靠。
+    if (downloadUrl.isEmpty) {
+      downloadUrl = _findGenericDownloadHref(rowElement) ?? '';
     }
     // 网页里的 href 常是 download.php?id=... 这类相对路径（模板没写 {baseUrl}
     // 或走 selector 兜底时），必须用站点 baseUrl 补全后再交给下载器。
@@ -156,6 +165,21 @@ class TorrentRowExtractor {
       comments: extracted['comments']?.first.intValueOr(0) ?? 0,
       hasExternalSubtitle: rowSubtitleStatus,
     );
+  }
+
+  /// 从行内查找 NexusPHP 通用的种子下载链接（download.php?id=...）。
+  String? _findGenericDownloadHref(dynamic rowElement) {
+    for (final selector in const [
+      'a[href*="download.php"]',
+      'a[href*="download?"]',
+    ]) {
+      for (final element
+          in _extractor.findElementBySelector(rowElement, selector)) {
+        final href = element?.attributes?['href'];
+        if (href is String && href.trim().isNotEmpty) return href.trim();
+      }
+    }
+    return null;
   }
 
   /// 读取行元素内部 HTML，用于识别行内字幕标记。

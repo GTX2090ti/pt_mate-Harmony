@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 
 import '../../models/app_models.dart';
 import '../../utils/download_url_utils.dart';
+import '../logging/log_file_service.dart';
 import '../network/timeout_retry.dart';
 
 /// 种子文件下载通用逻辑混入
@@ -43,7 +44,11 @@ mixin TorrentFileDownloaderMixin {
         '磁力链接请关闭「本地中转」并交给下载器直接添加$originalSuffix',
       );
     }
-    final parsed = DownloadUrlUtils.tryParseHttpUri(requestUrl);
+    // 整行文本/含空白的内容不是地址：直接报「无法解析」，不要拼成伪 URL 去
+    // 请求（站点必然回 404，反而掩盖真正原因）。
+    final parsed = DownloadUrlUtils.looksLikeUrl(requestUrl)
+        ? DownloadUrlUtils.tryParseHttpUri(requestUrl)
+        : null;
     if (parsed == null) {
       final rawScheme = Uri.tryParse(requestUrl)?.scheme.toLowerCase() ?? '';
       throw Exception(
@@ -57,12 +62,25 @@ mixin TorrentFileDownloaderMixin {
       );
     }
 
-    try {
-      final headers = <String, dynamic>{};
-      if (_shouldAttachSiteCookie(requestUrl, siteConfig)) {
-        headers['Cookie'] = siteConfig!.cookie!;
-      }
+    final headers = <String, dynamic>{};
+    final cookieAttached = _shouldAttachSiteCookie(requestUrl, siteConfig);
+    if (cookieAttached) {
+      headers['Cookie'] = siteConfig!.cookie!;
+    }
+    // 部分 NexusPHP 站点对 download.php 做防盗链，缺 Referer 会 404/403。
+    // 只对同站请求添加，避免把站点地址泄露给第三方下载域名。
+    final siteBaseUri = Uri.tryParse(siteConfig?.baseUrl ?? '');
+    final sameSite = siteBaseUri != null &&
+        siteBaseUri.host.isNotEmpty &&
+        _sameSiteHost(parsed.host, siteBaseUri.host);
+    final refererAttached = sameSite;
+    if (sameSite) {
+      headers['Referer'] = siteConfig!.baseUrl;
+      headers['Accept'] =
+          'application/x-bittorrent,application/octet-stream,*/*';
+    }
 
+    try {
       Future<Response<List<int>>> fetch() => dio.get<List<int>>(
         requestUrl,
         options: Options(
@@ -88,19 +106,38 @@ mixin TorrentFileDownloaderMixin {
         throw Exception('Failed to download torrent file: empty response');
       }
     } on DioException catch (e) {
+      final diagnostics = _describeDownloadFailure(
+        requestUri: e.requestOptions.uri,
+        response: e.response,
+        cookieAttached: cookieAttached,
+        refererAttached: refererAttached,
+      );
+      // 写进本地日志文件/远程日志面板：下次用户只贴一句报错也能定位。
+      try {
+        LogFileService.instance.append(
+          '[下载] 种子中转失败 status=${e.response?.statusCode ?? '-'} $diagnostics',
+        );
+      } catch (_) {
+        // 日志失败不影响下载流程
+      }
+
       if (e.response?.statusCode == 401) {
-        throw Exception('Authentication failed when downloading torrent file');
+        throw Exception(
+          'Authentication failed when downloading torrent file（$diagnostics）',
+        );
       }
 
       if (e.response?.statusCode != null && e.response!.statusCode! >= 400) {
         throw HttpException(
-          'HTTP ${e.response!.statusCode} when downloading torrent file',
+          'HTTP ${e.response!.statusCode} when downloading torrent file'
+          '（$diagnostics）',
         );
       }
 
       if (isPigGo) throw Exception('猪猪网下载失败，请先在站点确认是否已计次再重试');
       throw Exception(
-        'Failed to download torrent file: ${_describeDioError(e)}',
+        'Failed to download torrent file: ${_describeDioError(e)}'
+        '（$diagnostics）',
       );
     } catch (e) {
       throw Exception('Failed to download torrent file: $e');
@@ -133,10 +170,31 @@ mixin TorrentFileDownloaderMixin {
     return _requireTorrentBytes(result);
   }
 
+  /// 失败诊断：最终请求地址（敏感参数打码）、实际落点、Cookie 与重定向次数。
+  static String _describeDownloadFailure({
+    required Uri requestUri,
+    Response<dynamic>? response,
+    required bool cookieAttached,
+    required bool refererAttached,
+  }) {
+    final maskedRequest = DownloadUrlUtils.maskSensitive(requestUri.toString());
+    final realUri = response?.realUri;
+    final maskedFinal = realUri == null
+        ? null
+        : DownloadUrlUtils.maskSensitive(realUri.toString());
+    final parts = <String>['url=$maskedRequest'];
+    if (maskedFinal != null && maskedFinal != maskedRequest) {
+      parts.add('final=$maskedFinal');
+    }
+    parts.add('cookie=${cookieAttached ? 'yes' : 'no'}');
+    parts.add('referer=${refererAttached ? 'yes' : 'no'}');
+    parts.add('redirects=${response?.redirects.length ?? 0}');
+    return parts.join(', ');
+  }
+
   /// Dio 在 socket/TLS/非法 URL/重定向环等底层失败时不会填 [DioException.message]，
   /// 只取 message 会得到「...: null」。把类型、主机和底层异常一起带出来。
-  static String _describeDioError(DioException e) {
-    final parts = <String>['type=${e.type.name}'];
+  static String _describeDioError(DioException e) {    final parts = <String>['type=${e.type.name}'];
     final host = e.requestOptions.uri.host;
     if (host.isNotEmpty) {
       parts.add('host=$host');
@@ -186,6 +244,17 @@ mixin TorrentFileDownloaderMixin {
     if (requestUri == null || siteUri == null) return false;
 
     // 避免把站点 Cookie 发送给下载链接中意外出现的第三方域名。
-    return requestUri.host.isEmpty || requestUri.host == siteUri.host;
+    // 站点常同时给 www 与非 www 的下载地址，Cookie 按 Domain 生效，
+    // 仅因 www 前缀不同就漏带会让 PT 站直接 404 或跳到登录页。
+    return requestUri.host.isEmpty ||
+        _sameSiteHost(requestUri.host, siteUri.host);
   }
+
+  static String _normalizeHost(String host) {
+    final lower = host.toLowerCase();
+    return lower.startsWith('www.') ? lower.substring(4) : lower;
+  }
+
+  static bool _sameSiteHost(String a, String b) =>
+      a.isNotEmpty && b.isNotEmpty && _normalizeHost(a) == _normalizeHost(b);
 }
