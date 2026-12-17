@@ -6182,6 +6182,31 @@ class StorageService {
     }
   }
 
+  /// 健康状态缓存中绝不能残留的用户凭据字段（按小写匹配）。
+  static const Set<String> _sensitiveHealthProfileKeys = {
+    'passkey',
+    'pass_key',
+    'authkey',
+    'auth_key',
+  };
+
+  /// 剔除健康状态 profile 里的凭据字段；旧版本可能已把它们写进缓存。
+  static Map<String, dynamic> _sanitizeHealthStatus(
+    Map<String, dynamic> status,
+  ) {
+    final sanitized = Map<String, dynamic>.from(status);
+    final profile = sanitized['profile'];
+    if (profile is Map) {
+      final safeProfile = Map<String, dynamic>.from(profile)
+        ..removeWhere(
+          (key, _) =>
+              _sensitiveHealthProfileKeys.contains(key.toString().toLowerCase()),
+        );
+      sanitized['profile'] = safeProfile;
+    }
+    return sanitized;
+  }
+
   // 健康检查结果缓存：保存与读取
   Future<void> saveHealthStatuses(
     Map<String, Map<String, dynamic>> statuses, {
@@ -6189,7 +6214,10 @@ class StorageService {
   }) async {
     Future<void> operation() async {
       final prefs = await _prefs;
-      final encoded = jsonEncode(statuses);
+      final sanitized = statuses.map(
+        (siteId, status) => MapEntry(siteId, _sanitizeHealthStatus(status)),
+      );
+      final encoded = jsonEncode(sanitized);
       await _requirePreferenceMutation(
         mutate: () => prefs.setString(StorageKeys.healthStatuses, encoded),
         verify: () => prefs.getString(StorageKeys.healthStatuses) == encoded,
@@ -6215,7 +6243,7 @@ class StorageService {
 
       for (final entry in statuses.entries) {
         final siteId = entry.key;
-        final nextStatus = entry.value;
+        final nextStatus = _sanitizeHealthStatus(entry.value);
         final currentStatus = merged[siteId];
 
         if (!preferNewer || currentStatus == null) {
@@ -6256,7 +6284,7 @@ class StorageService {
         return decoded.map((key, value) {
           final k = key.toString();
           final v = (value is Map)
-              ? value.cast<String, dynamic>()
+              ? _sanitizeHealthStatus(value.cast<String, dynamic>())
               : <String, dynamic>{};
           return MapEntry(k, v);
         });

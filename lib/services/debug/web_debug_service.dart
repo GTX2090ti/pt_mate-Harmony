@@ -188,16 +188,11 @@ class WebDebugService {
           )
           .toList();
 
+      // MemberProfile.toJson 默认不包含 passKey/authKey，调试面板不再外泄凭据。
       final profileJson = profile.toJson();
       profileJson.remove('uploadedBytes');
       profileJson.remove('downloadedBytes');
       profileJson.remove('lastAccess');
-      if (profileJson['passKey'] != null) {
-        final pk = profileJson['passKey'].toString();
-        if (pk.length > 6) {
-          profileJson['passKey'] = pk.substring(pk.length - 6);
-        }
-      }
 
       _sendJson(req, {
         'profile': profileJson,

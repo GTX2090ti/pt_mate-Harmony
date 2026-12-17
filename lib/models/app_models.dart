@@ -110,6 +110,9 @@ class MemberProfile {
     );
   }
 
+  /// 序列化为 JSON。默认不包含 [passKey]/[authKey] 等站点凭据，
+  /// 避免健康状态缓存等普通持久化通道把凭据明文落盘。
+  /// [fromJson] 仍兼容读取旧版本写入的凭据字段。
   Map<String, dynamic> toJson() {
     return {
       'username': username,
@@ -120,8 +123,6 @@ class MemberProfile {
       'uploadedBytesString': uploadedBytesString,
       'downloadedBytesString': downloadedBytesString,
       'userId': userId,
-      'passKey': passKey,
-      if (authKey != null) 'authKey': authKey,
       'lastAccess': lastAccess?.toIso8601String(),
       if (bonusPerHour != null) 'bonusPerHour': bonusPerHour,
       if (seedingSizeBytes != null) 'seedingSizeBytes': seedingSizeBytes,

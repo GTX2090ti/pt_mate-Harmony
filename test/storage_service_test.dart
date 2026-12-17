@@ -235,6 +235,76 @@ void main() {
     expect(statuses['site-a']!['ok'], true);
   });
 
+  test('健康缓存不含 passKey/authKey，且兼容读取旧缓存', () async {
+    const profilePass = 'demo-profile-pass-value';
+    const profileAuth = 'demo-profile-auth-value';
+    const legacyPass = 'demo-legacy-pass-value';
+    const legacyAuth = 'demo-legacy-auth-value';
+    final profile = MemberProfile(
+      username: 'alice',
+      bonus: 1,
+      shareRate: 2,
+      uploadedBytes: 3,
+      downloadedBytes: 4,
+      uploadedBytesString: '3 B',
+      downloadedBytesString: '4 B',
+      userId: '7',
+      passKey: profilePass,
+      authKey: profileAuth,
+    );
+    final statusJson = HealthStatus(
+      ok: true,
+      username: 'alice',
+      profile: profile,
+      updatedAt: DateTime(2026, 1, 1),
+    ).toJson();
+
+    expect(statusJson['profile'], isNot(contains('passKey')));
+    expect(statusJson['profile'], isNot(contains('authKey')));
+    expect(statusJson['profile']!['username'], 'alice');
+
+    await service.saveHealthStatuses({'site-a': statusJson});
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = prefs.getString(StorageKeys.healthStatuses)!;
+    expect(encoded, isNot(contains(profilePass)));
+    expect(encoded, isNot(contains(profileAuth)));
+    expect(encoded, isNot(contains('passKey')));
+    expect(encoded, isNot(contains('authKey')));
+
+    // 旧版本缓存里已经写入了凭据：读取与合并时都要剔除，其余字段保持可读。
+    await prefs.setString(
+      StorageKeys.healthStatuses,
+      jsonEncode({
+        'legacy': {
+          'ok': true,
+          'username': 'bob',
+          'profile': {
+            'username': 'bob',
+            'passKey': legacyPass,
+            'authKey': legacyAuth,
+            'uploadedBytes': 1024,
+          },
+          'updatedAt': DateTime(2025).toIso8601String(),
+        },
+      }),
+    );
+    final legacy = await service.loadHealthStatuses();
+    expect(legacy['legacy']!['profile'], isNot(contains('passKey')));
+    expect(legacy['legacy']!['profile'], isNot(contains('authKey')));
+    expect(legacy['legacy']!['profile']!['username'], 'bob');
+    expect(legacy['legacy']!['profile']!['uploadedBytes'], 1024);
+
+    await service.mergeHealthStatuses({'site-b': statusJson});
+    final mergedRaw = prefs.getString(StorageKeys.healthStatuses)!;
+    expect(mergedRaw, isNot(contains(legacyPass)));
+    expect(mergedRaw, isNot(contains(legacyAuth)));
+    final reloaded = HealthStatus.fromJson(
+      (await service.loadHealthStatuses())['legacy']!,
+    );
+    expect(reloaded.username, 'bob');
+    expect(reloaded.profile?.username, 'bob');
+  });
+
   test(
     'download mode preference defaults to downloader and persists',
     () async {
