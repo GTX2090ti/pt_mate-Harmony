@@ -50,7 +50,9 @@ class WebAdapterCore {
       InterceptorsWrapper(
         onRequest: (options, handler) {
           final cookie = config.cookie;
-          if (cookie != null && cookie.isNotEmpty) {
+          if (cookie != null &&
+              cookie.isNotEmpty &&
+              shouldAttachCookie(options.uri, config.baseUrl)) {
             options.headers['Cookie'] = cookie;
           }
           handler.next(options);
@@ -104,6 +106,21 @@ class WebAdapterCore {
     );
 
     return dio;
+  }
+
+  /// 只在请求落在站点自身域名（含子域）时附带 Cookie。
+  ///
+  /// Dio 的 baseUrl 只用于解析相对路径，绝对 URL（详情页外链、图片、镜像）
+  /// 会原样发出；无条件下发 Cookie 会把含 passkey 的登录态泄露给第三方域名。
+  static bool shouldAttachCookie(Uri? requestUri, String baseUrl) {
+    if (requestUri == null) return false;
+    final base = Uri.tryParse(DownloadUrlUtils.sanitizeBaseUrl(baseUrl));
+    if (base == null) return false;
+
+    final requestHost = requestUri.host.toLowerCase();
+    final baseHost = base.host.toLowerCase();
+    if (requestHost.isEmpty || baseHost.isEmpty) return false;
+    return requestHost == baseHost || requestHost.endsWith('.$baseHost');
   }
 
   static bool _isAuthenticationRedirect({
@@ -705,7 +722,7 @@ class WebSearchParser {
       seeders: _asInt(_first(values, const ['seedersText', 'seeders'])) ?? 0,
       leechers: _asInt(_first(values, const ['leechersText', 'leechers'])) ?? 0,
       sizeBytes: TypedConverter.parseSizeToBytes(sizeText),
-      createdDate: createDate ?? DateTime.now(),
+      createdDate: createDate ?? DateTime.fromMillisecondsSinceEpoch(0),
       imageList: const [],
       cover: WebAdapterCore.resolveHttpUrl(values['cover'], baseUrl) ?? '',
       downloadStatus: TypedConverter.parseDownloadStatus(
@@ -1170,7 +1187,7 @@ class WebAdapter extends SiteAdapter {
       return TorrentSearchResult(
         pageNumber: pageNumber,
         pageSize: pageSize,
-        total: parsed.items.length * parsed.totalPages,
+        total: parsed.items.length,
         totalPages: parsed.totalPages,
         items: parsed.items,
       );

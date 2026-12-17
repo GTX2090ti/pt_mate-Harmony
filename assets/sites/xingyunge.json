@@ -4,8 +4,7 @@
   "isShow": true,
   "baseUrls": [
     "https://pt.xingyungept.org/",
-    "https://pt.xingyungept.cn/",
-    "http://xing.xingyunge.sbs/"
+    "https://pt.xingyungept.cn/"
   ],
   "primaryUrl": "https://pt.xingyungept.org/",
   "siteType": "NexusPHPWeb",

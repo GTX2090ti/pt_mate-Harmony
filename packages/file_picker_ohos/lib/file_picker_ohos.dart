@@ -12,7 +12,7 @@
  *   'any'/'media'/'image'/'video'/'audio'/'custom'  → 选择文件
  *       入参 {allowMultipleSelection: bool, allowedExtensions?: List<String>}
  *       出参 null（取消）或 List<{name, path, size, identifier}>
- *   'save'   → 入参 {fileName, bytes}，出参 沙箱内真实路径 String
+ *   'save'   → 入参 {fileName, bytes}，出参 用户选择的 URI（取消为 null）
  *   'clear'  → 无临时文件，空操作
  *
  * 注意：ArkTS 侧会把用户选中的文件先复制进沙箱再返回真实路径，
@@ -110,14 +110,23 @@ class FilePickerOhos extends FilePickerPlatform {
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
   }) async {
-    final path = await _channel.invokeMethod<String>('save', <String, dynamic>{
+    final location = await _channel.invokeMethod<String>('save', <String, dynamic>{
       'fileName': fileName,
       'bytes': bytes,
     });
-    if (path == null || path.isEmpty) {
+    if (location == null || location.isEmpty) {
       return null;
     }
-    return Uri.file(path);
+    return _parseLocation(location);
+  }
+
+  /// 原生侧返回用户选择的 URI（`file://docs/...`）；兼容返回普通路径的旧实现。
+  static Uri _parseLocation(String location) {
+    final parsed = Uri.tryParse(location);
+    if (parsed != null && parsed.hasScheme) {
+      return parsed;
+    }
+    return Uri.file(location);
   }
 
   @override

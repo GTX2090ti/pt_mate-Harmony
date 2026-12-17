@@ -151,7 +151,9 @@ class TorrentRowExtractor {
             zone: createDateTimeConfig?['zone'] as String?,
             fieldName: 'createdDate',
           ) ??
-          DateTime.now(),
+          // 解析失败不再回退到 DateTime.now()：那会让「未知发布时间」的种子
+          // 在按时间排序时排到最前，看起来像刚发布。用 epoch 0 明确未知。
+          DateTime.fromMillisecondsSinceEpoch(0),
       doubanRating: doubanRating.isNotEmpty ? doubanRating : 'N/A',
       imdbRating: imdbRating.isNotEmpty ? imdbRating : 'N/A',
       anidbId: anidbId.isNotEmpty ? anidbId : null,

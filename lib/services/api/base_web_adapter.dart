@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../../utils/format.dart';
 import 'dart:collection';
 
@@ -789,7 +791,15 @@ mixin BaseWebAdapterMixin {
       final format = filter['value'] as String?;
 
       if (args != null) {
-        final regex = _getCachedRegExp(args);
+        // 站点配置里的正则来自 JSON，写错（如未闭合括号）会让 RegExp() 抛
+        // FormatException 并中断整页解析；这里只当作「本条过滤不生效」。
+        final RegExp regex;
+        try {
+          regex = _getCachedRegExp(args);
+        } catch (e) {
+          debugPrint('applyFilter: 非法正则 "$args"，跳过过滤: $e');
+          return null;
+        }
         final match = regex.firstMatch(value);
         if (match != null) {
           final template = format ?? r'$0';

@@ -1,0 +1,4 @@
+[submodule "packages/flutter_inappwebview_ohos"]
+	path = packages/flutter_inappwebview_ohos
+	url = https://gitcode.com/openharmony-sig/flutter_inappwebview.git
+	branch = br_v6.1.5_ohos

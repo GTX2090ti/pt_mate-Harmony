@@ -20,6 +20,10 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          # packages/flutter_inappwebview_ohos 是 git 子模块（pubspec 以 path 依赖引用），
+          # 不拉取子模块时 flutter pub get 会因缺少本地依赖直接失败。
+          submodules: recursive
 
       - name: Read Flutter version
         id: flutter-version
@@ -53,6 +57,10 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          # packages/flutter_inappwebview_ohos 是 git 子模块（pubspec 以 path 依赖引用），
+          # 不拉取子模块时 flutter pub get 会因缺少本地依赖直接失败。
+          submodules: recursive
 
       - name: Read Flutter version
         id: flutter-version
@@ -89,6 +97,10 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          # packages/flutter_inappwebview_ohos 是 git 子模块（pubspec 以 path 依赖引用），
+          # 不拉取子模块时 flutter pub get 会因缺少本地依赖直接失败。
+          submodules: recursive
 
       - name: Setup Go
         uses: actions/setup-go@v6

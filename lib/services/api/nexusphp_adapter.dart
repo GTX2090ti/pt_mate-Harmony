@@ -360,7 +360,7 @@ class NexusPHPAdapter with NexusPHPHelper implements SiteAdapter {
         item['added'] != null ? item['added'] + ':00' : null,
         fieldName: 'createdDate',
       ),
-      isTop: item['pos_state'] != 'normal',
+      isTop: item['pos_state'] != null && item['pos_state'] != 'normal',
       tags: tags,
       comments: item['comments'] as int? ?? 0,
     );
@@ -531,10 +531,12 @@ class NexusPHPAdapter with NexusPHPHelper implements SiteAdapter {
   @override
   Future<bool> testConnection() async {
     try {
-      // TODO: 实现NexusPHP连接测试
-      // 临时返回true
-      return true;
-    } catch (e) {
+      // 之前直接 return true：Cookie/Token 失效、站点 403 都会显示「连接正常」。
+      // 用最小资料接口做真实探测，鉴权失败由 Dio 拦截器转成异常。
+      final response = await _dio.get('/api/v1/profile');
+      final data = response.data;
+      return data is Map && data['ret'] == 0;
+    } catch (_) {
       return false;
     }
   }

@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/app_models.dart';
+import '../utils/file_picker_utils.dart';
 import 'downloader/torrent_file_downloader_mixin.dart';
 import 'network/network_timeout_settings.dart';
 import 'storage/storage_service.dart';
@@ -156,7 +157,8 @@ class LocalDownloadService with TorrentFileDownloaderMixin {
       initialDirectory: initialDirectory,
       bytes: Uint8List.fromList(data),
     );
-    final result = savedUri?.toFilePath();
+    // 鸿蒙返回的是用户选择的文档 URI，直接 toFilePath() 会把 authority 丢掉。
+    final result = savedUri == null ? null : filePickerLocation(savedUri);
 
     if (result == null) {
       return null;

@@ -2876,16 +2876,20 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
                       final baseUri = Uri.parse(baseUrl);
                       final cookiePairs = widget.siteConfig!.cookie!.split(';');
                       for (final pair in cookiePairs) {
-                        final parts = pair.trim().split('=');
-                        if (parts.length == 2) {
-                          await cookieManager.setCookie(
-                            url: WebUri(baseUrl),
-                            name: parts[0].trim(),
-                            value: parts[1].trim(),
-                            domain: baseUri.host,
-                            isHttpOnly: true,
-                          );
-                        }
+                        // 按第一个 '=' 切分：JWT 等 Cookie 值里含 '='，
+                        // 用 split('=') + length==2 会把这些 Cookie 整条丢掉。
+                        final separator = pair.indexOf('=');
+                        if (separator <= 0) continue;
+                        final name = pair.substring(0, separator).trim();
+                        final value = pair.substring(separator + 1).trim();
+                        if (name.isEmpty) continue;
+                        await cookieManager.setCookie(
+                          url: WebUri(baseUrl),
+                          name: name,
+                          value: value,
+                          domain: baseUri.host,
+                          isHttpOnly: true,
+                        );
                       }
                     }
                   },

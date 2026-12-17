@@ -13,7 +13,6 @@ import 'package:dio/dio.dart';
 import 'package:beautiful_soup_dart/beautiful_soup.dart';
 
 import 'dart:convert';
-import 'dart:io';
 import '../logging/log_file_service.dart';
 import 'nexusphp_helper.dart';
 import 'external_subtitle_detector.dart';
@@ -573,19 +572,26 @@ class NexusPHPWebAdapter extends SiteAdapter
       throw Exception('无法从配置中提取PassKey');
     } catch (e) {
       _logRuleAndSoup('passKey.extract.failed', null, BeautifulSoup(''));
-      throw Exception('提取PassKey失败: $e');
+      // passKey 只是下载链接的可选凭据。提取失败时若继续抛出，整份用户资料
+      // （上传量、分享率、魔力）都会失败，站点小改版就会表现为「获取用户资料失败」。
+      _logger.w('提取PassKey失败，降级为 null: $e');
+      return null;
     }
   }
 
   @override
   Future<TorrentSearchResult> searchTorrents({
     String? keyword,
-    int pageNumber = 0,
+    int pageNumber = 1,
     int pageSize = 100,
     int? onlyFav,
     Map<String, dynamic>? additionalParams,
   }) async {
     try {
+      // 对外统一 1-based 页码；NexusPHP 请求参数从 0 开始。非法页码（0/负数）
+      // 按第 1 页处理，避免默认参数直接请求 page=-1。
+      final safePageNumber = pageNumber < 1 ? 1 : pageNumber;
+
       // 确定搜索动作类型
       String searchAction = 'search.normal';
 
@@ -622,7 +628,7 @@ class NexusPHPWebAdapter extends SiteAdapter
       final variables = <String, dynamic>{
         'keyword': keyword ?? '',
         // NexusPHPWeb 的既有分页协议是从 0 开始；保留该语义。
-        'page': pageNumber - 1,
+        'page': safePageNumber - 1,
         'pageSize': pageSize,
         'categoryId': categoryId,
         'onlyFav': onlyFav == 1 ? '1' : '',
@@ -671,7 +677,7 @@ class NexusPHPWebAdapter extends SiteAdapter
       // 如果搜索配置为空，直接返回空结果，不启动 Isolate
       if (searchConfig.isEmpty) {
         return TorrentSearchResult(
-          pageNumber: pageNumber,
+          pageNumber: safePageNumber,
           pageSize: pageSize,
           total: 0,
           totalPages: 0,
@@ -688,7 +694,7 @@ class NexusPHPWebAdapter extends SiteAdapter
         baseUrl: _siteConfig.baseUrl,
         passKey: _siteConfig.passKey ?? '',
         userId: _siteConfig.userId ?? '',
-        pageNumber: pageNumber,
+        pageNumber: safePageNumber,
         pageSize: pageSize,
       );
 
@@ -714,9 +720,9 @@ class NexusPHPWebAdapter extends SiteAdapter
       }
 
       return TorrentSearchResult(
-        pageNumber: pageNumber,
+        pageNumber: safePageNumber,
         pageSize: pageSize,
-        total: result.items.length * result.totalPages, // 估算值
+        total: result.items.length,
         totalPages: result.totalPages,
         items: result.items,
       );
@@ -964,17 +970,6 @@ class NexusPHPWebAdapter extends SiteAdapter
         final soup = BeautifulSoup(response.data);
         final aniDbInfo = _parseAniDbInfo(soup);
         final infoRows = _parseInfoRows(soup);
-        if (_siteConfig.id.contains('u2share')) {
-          final htmlDump = response.data.toString();
-          LogFileService.instance
-              .logsDirectoryPath()
-              .then((dir) {
-                try {
-                  File('$dir/dbg-info-$id.html').writeAsStringSync(htmlDump);
-                } catch (_) {}
-              })
-              .catchError((_) {});
-        }
 
         // 尝试通过配置获取详情选择器和内容类型
         String extractedContent = '';
@@ -1050,17 +1045,6 @@ class NexusPHPWebAdapter extends SiteAdapter
         // 如果提取失败，fallback 到 WebView
         if (kDebugMode) {
           _logger.w('NativeDetail: 未能提取到描述内容，回退到 WebView 模式');
-        }
-        if (_siteConfig.id.contains('u2share')) {
-          final htmlDump = response.data.toString();
-          LogFileService.instance
-              .logsDirectoryPath()
-              .then((dir) {
-                try {
-                  File('$dir/dbg-detail2-$id.html').writeAsStringSync(htmlDump);
-                } catch (_) {}
-              })
-              .catchError((_) {});
         }
       } catch (e) {
         // 提取失败，fallback 到 WebView
@@ -1797,10 +1781,12 @@ class NexusPHPWebAdapter extends SiteAdapter
   Future<Map<String, dynamic>> queryHistory({
     required List<String> tids,
   }) async {
-    // TODO: 实现查询下载历史
-    //getusertorrentlistajax.php?userid=20148&type=seeding
-    //getusertorrentlistajax.php?userid=20148&type=uploaded
-    throw UnimplementedError('queryHistory not implemented');
+    // Web 接口没有批量查询下载历史的入口。返回空历史让上层按「无记录」处理，
+    // 而不是抛 UnimplementedError 把整页打成错误态。
+    if (kDebugMode) {
+      _logger.w('NexusPHPWebAdapter.queryHistory 未实现，返回空历史');
+    }
+    return {'data': <String, dynamic>{}};
   }
 
   @override
@@ -1812,10 +1798,15 @@ class NexusPHPWebAdapter extends SiteAdapter
       // 从站点模板配置中获取收藏请求配置
       Map<String, dynamic>? actionConfig;
       if (!make) {
-        // 取消收藏：优先使用unCollect配置，如果没有则回退到collect配置
+        // 取消收藏必须用专门的 unCollect 配置：站点模板里没有它时回退到 collect，
+        // 会把「取消收藏」悄悄变成「再次收藏」，UI 状态看起来没变，
+        // 请求却已经真的执行了。
         actionConfig = await _getRequestConfig('unCollect');
+        if (actionConfig == null) {
+          throw SiteServiceException(message: '该站点未配置取消收藏请求，暂不支持取消收藏');
+        }
       }
-      // 如果是添加收藏，或者取消收藏但没有专门的unCollect配置，则使用collect配置
+      // 添加收藏使用 collect 配置
       actionConfig ??= await _getRequestConfig('collect');
 
       if (actionConfig != null) {
@@ -1883,8 +1874,17 @@ class NexusPHPWebAdapter extends SiteAdapter
 
   @override
   Future<bool> testConnection() async {
-    // TODO: 实现测试连接
-    throw UnimplementedError('testConnection not implemented');
+    // Web 站点没有 ping 接口，用用户资料页做真实探测：Cookie 失效时
+    // Dio 拦截器会识别登录跳转并抛 SiteAuthenticationException。
+    try {
+      await fetchMemberProfile();
+      return true;
+    } catch (e) {
+      if (kDebugMode) {
+        _logger.w('NexusPHPWebAdapter.testConnection 失败: $e');
+      }
+      return false;
+    }
   }
 
   @override

@@ -120,8 +120,8 @@ class MemberProfile {
       'uploadedBytesString': uploadedBytesString,
       'downloadedBytesString': downloadedBytesString,
       'userId': userId,
-      'passKey': passKey,
-      if (authKey != null) 'authKey': authKey,
+      // 这里会写进健康状态缓存（shared_preferences 明文），passKey / authKey
+      // 属于下载凭据，不随资料快照持久化；需要时从站点配置或实时接口取。
       'lastAccess': lastAccess?.toIso8601String(),
       if (bonusPerHour != null) 'bonusPerHour': bonusPerHour,
       if (seedingSizeBytes != null) 'seedingSizeBytes': seedingSizeBytes,

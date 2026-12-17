@@ -196,7 +196,7 @@ class RousiAdapter implements SiteAdapter {
           break;
         case 3:
           // 2X Upload. Download normal.
-          discount = DiscountType.normal;
+          discount = DiscountType.twoXUpload;
           break;
         case 4:
           discount = DiscountType.twoXFree;

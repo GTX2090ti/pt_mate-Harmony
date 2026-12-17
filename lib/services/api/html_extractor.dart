@@ -152,35 +152,14 @@ class ExtractedValue {
 /// 类型转换工具集合
 /// 纯函数，Isolate 安全
 class TypedConverter {
-  static final RegExp _sizeRegExp = RegExp(r'([\d.]+)\s*(\w+)');
-
   /// 解析文件大小字符串为字节数
   /// 支持: B, KB/KiB, MB/MiB, GB/GiB, TB/TiB
+  ///
+  /// 统一委托 [FormatUtil.parseSizeToBytes]：早前的正则实现不处理千分位逗号，
+  /// 「1,024.5 GB」会从 `024.5` 开始匹配，把 TB 级种子算成 GB 级。
   static int parseSizeToBytes(String? sizeText) {
     if (sizeText == null || sizeText.isEmpty) return 0;
-
-    final match = _sizeRegExp.firstMatch(sizeText);
-    if (match == null) return 0;
-
-    final sizeValue = double.tryParse(match.group(1) ?? '0') ?? 0;
-    final unit = match.group(2)?.toUpperCase() ?? 'B';
-
-    switch (unit) {
-      case 'KB':
-      case 'KIB':
-        return (sizeValue * 1024).round();
-      case 'MB':
-      case 'MIB':
-        return (sizeValue * 1024 * 1024).round();
-      case 'GB':
-      case 'GIB':
-        return (sizeValue * 1024 * 1024 * 1024).round();
-      case 'TB':
-      case 'TIB':
-        return (sizeValue * 1024 * 1024 * 1024 * 1024).round();
-      default:
-        return sizeValue.round();
-    }
+    return FormatUtil.parseSizeToBytes(sizeText) ?? 0;
   }
 
   /// 解析下载状态文本

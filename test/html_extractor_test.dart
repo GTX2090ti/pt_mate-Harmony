@@ -216,6 +216,18 @@ void main() {
       test('should handle invalid format', () {
         expect(TypedConverter.parseSizeToBytes('unknown'), 0);
       });
+
+      test('should parse sizes with thousands separators', () {
+        // NexusPHP 列表页会出现带千分位的写法，旧的本地正则会把
+        // 「1,024.5 GB」误算成 24.5 GB 量级。
+        expect(TypedConverter.parseSizeToBytes('1,024.5 GB'), 1100048498688);
+        expect(TypedConverter.parseSizeToBytes('1,024 MB'), 1073741824);
+      });
+
+      test('should parse TiB and decimal TB', () {
+        expect(TypedConverter.parseSizeToBytes('7.28 TiB'), 8004444650209);
+        expect(TypedConverter.parseSizeToBytes('6.702 TB'), 7368926929355);
+      });
     });
 
     group('parseDownloadStatus', () {
