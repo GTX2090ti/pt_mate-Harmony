@@ -7,14 +7,18 @@
  *
  * 本实现：
  *  - 数据落盘 filesDir/ptmate_secure_storage.bin
- *  - 先用 @kit.CryptoArchitectureKit 的 AES-256-GCM 加密；如设备能力不可用，
- *    退化为明文存储（仍保持接口语义，不阻塞启动），并在日志中明确告警
+ *  - 先用 @kit.CryptoArchitectureKit 的 AES-256-GCM 加密；密钥优先保存在
+ *    系统 @kit.AssetStoreKit（不落应用目录），不可用时放在 preferencesDir
+ *    （与密文文件不在同一目录），兼容迁移旧版 filesDir 中的密钥文件
+ *  - 密钥不可用时写入直接失败，不再降级为明文存储，避免凭据明文落盘
+ *  - 仍兼容读取旧版明文格式的 store 文件（下次写入时自动升级为密文）
  *  - 覆盖 flutter_secure_storage 10.x 的全部 channel 方法
  *
  * channel: plugins.it_nomads.com/flutter_secure_storage
  */
 
 import common from '@ohos.app.ability.common';
+import { asset } from '@kit.AssetStoreKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
@@ -26,6 +30,7 @@ const TAG = 'SecureStorageOhos';
 const CHANNEL_NAME = 'plugins.it_nomads.com/flutter_secure_storage';
 const STORE_FILE = 'ptmate_secure_storage.bin';
 const KEY_FILE = 'ptmate_secure_storage.key';
+const KEY_ASSET_ALIAS = 'ptmate_secure_storage_aes256_v1';
 const MAGIC = 'PTMS1:';
 const KEY_LEN = 32;
 /** GCM 认证标签长度。加密输出为「密文 + 追加的 TAG_LEN 字节 tag」（见 decryptText）。 */
@@ -166,7 +171,20 @@ export default class SecureStorageOhos implements FlutterPlugin {
   }
 
   private keyPath(): string {
-    const ctx = this.context as common.Context;
+    const ctx = this.context;
+    if (ctx == null) {
+      throw new Error('application context unavailable');
+    }
+    // 新密钥文件放在 preferencesDir，与 filesDir 的密文文件分离。
+    return `${ctx.preferencesDir}/${KEY_FILE}`;
+  }
+
+  /** 旧版本把密钥文件和密文文件一起放在 filesDir，仅用于迁移读取。 */
+  private legacyKeyPath(): string {
+    const ctx = this.context;
+    if (ctx == null) {
+      throw new Error('application context unavailable');
+    }
     return `${ctx.filesDir}/${KEY_FILE}`;
   }
 
@@ -214,8 +232,11 @@ export default class SecureStorageOhos implements FlutterPlugin {
   private persist(): void {
     const json = JSON.stringify(this.dumpAll());
     const enc = this.encryptText(json);
-    // 密钥不可用时刻意退化为明文：写出「下次解不开的密文」等于直接丢数据。
-    const content = enc == null ? json : MAGIC + enc;
+    if (enc == null) {
+      // 密钥不可用时不再降级明文：宁可让写入失败并回传错误，也不把凭据明文落盘。
+      throw new Error('secure storage key unavailable; refusing to write plaintext');
+    }
+    const content = MAGIC + enc;
     const path = this.storePath();
 
     const bytes = new Uint8Array(util.TextEncoder.create('utf-8').encodeInto(content));
@@ -253,6 +274,100 @@ export default class SecureStorageOhos implements FlutterPlugin {
     }
   }
 
+  // ------------------------------------------------- 密钥存储（AssetStore）
+
+  private keyAliasBytes(): Uint8Array {
+    return util.TextEncoder.create('utf-8').encodeInto(KEY_ASSET_ALIAS);
+  }
+
+  /** 从系统 AssetStore 读取密钥；不存在或不可用时返回 null。 */
+  private readKeyFromAsset(): Uint8Array | null {
+    try {
+      const query: asset.AssetMap = new Map<asset.Tag, asset.Value>();
+      query.set(asset.Tag.ALIAS, this.keyAliasBytes());
+      query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL);
+      const results: Array<asset.AssetMap> = asset.querySync(query);
+      if (results.length === 0) {
+        return null;
+      }
+      const secret = results[0].get(asset.Tag.SECRET);
+      if (secret === undefined || typeof secret === 'boolean' || typeof secret === 'number') {
+        return null;
+      }
+      const bytes = secret as Uint8Array;
+      return bytes.byteLength === KEY_LEN ? bytes : null;
+    } catch (e) {
+      const msg = e instanceof Error ? (e.message ?? '') : String(e);
+      Log.w(TAG, `asset key read unavailable, trying local key file: ${msg}`);
+      return null;
+    }
+  }
+
+  /** 把密钥写入系统 AssetStore；失败返回 false，由调用方回退到独立密钥文件。 */
+  private saveKeyToAsset(keyBytes: Uint8Array): boolean {
+    try {
+      const attrs: asset.AssetMap = new Map<asset.Tag, asset.Value>();
+      attrs.set(asset.Tag.ALIAS, this.keyAliasBytes());
+      attrs.set(asset.Tag.SECRET, keyBytes);
+      attrs.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_FIRST_UNLOCKED);
+      attrs.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE);
+      asset.addSync(attrs);
+      return true;
+    } catch (e) {
+      const msg = e instanceof Error ? (e.message ?? '') : String(e);
+      Log.w(TAG, `asset key save failed, trying local key file: ${msg}`);
+      return false;
+    }
+  }
+
+  private readKeyFile(path: string): Uint8Array | null {
+    try {
+      const stored = this.readBytes(path);
+      if (stored != null && stored.byteLength === KEY_LEN) {
+        return stored;
+      }
+      if (stored != null) {
+        Log.w(TAG, `stored key has wrong length (${stored.byteLength}): ${path}`);
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? (e.message ?? '') : String(e);
+      Log.w(TAG, `read key file failed: ${msg}`);
+    }
+    return null;
+  }
+
+  private persistKeyFile(path: string, keyBytes: Uint8Array): boolean {
+    try {
+      const written = this.writeBytes(path, keyBytes);
+      const back = this.readBytes(path);
+      if (written !== KEY_LEN || back == null || back.byteLength !== KEY_LEN
+        || !this.sameBytes(keyBytes, back)) {
+        const got = back == null ? -1 : back.byteLength;
+        Log.e(TAG, `key persist verification failed (written=${written}, reread=${got})`);
+        return false;
+      }
+      return true;
+    } catch (e) {
+      const msg = e instanceof Error ? (e.message ?? '') : String(e);
+      Log.w(TAG, `key file write failed: ${msg}`);
+      return false;
+    }
+  }
+
+  /** 迁移成功后清理旧版 filesDir 中的密钥文件；失败不影响当前运行。 */
+  private removeLegacyKeyFile(): void {
+    try {
+      const legacy = this.legacyKeyPath();
+      if (fileIo.accessSync(legacy)) {
+        fileIo.unlinkSync(legacy);
+        Log.i(TAG, 'legacy key file removed after migration');
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? (e.message ?? '') : String(e);
+      Log.w(TAG, `legacy key cleanup failed: ${msg}`);
+    }
+  }
+
   // --------------------------------------------------------- AES-256-GCM
 
   /**
@@ -269,8 +384,10 @@ export default class SecureStorageOhos implements FlutterPlugin {
    *   → 旧密文（Cookie、下载器密码）用新密钥解不开 → 永久丢失
    * 由于「启动应用」必然触发这条路径，用户感知就是「一重启/一升级，数据就没了」。
    *
-   * 现在的做法：写 ArrayBuffer + 回读比对；只要校验不过就降级为明文存储。
-   * 明文换不来机密性，但**绝不丢数据** —— 对用户而言后者重要得多。
+   * 现在的做法：
+   *  - 密钥优先存系统 AssetStore，其次写 preferencesDir 密钥文件（与 filesDir
+   *    里的密文分离），并回读校验；旧版 filesDir 密钥会被迁移后清理
+   *  - 所有密钥存储都失败时不再降级明文，写入直接报错（见 persist）
    */
   private ensureKey(): Uint8Array | null {
     if (this.key != null) {
@@ -280,33 +397,46 @@ export default class SecureStorageOhos implements FlutterPlugin {
       return null;
     }
     try {
-      const path = this.keyPath();
-
-      // 1) 复用已落盘的密钥
-      const stored = this.readBytes(path);
-      if (stored != null && stored.byteLength === KEY_LEN) {
-        this.key = stored;
+      // 1) 优先复用系统 AssetStore 中的密钥
+      const fromAsset = this.readKeyFromAsset();
+      if (fromAsset != null) {
+        this.removeLegacyKeyFile();
+        this.key = fromAsset;
         return this.key;
       }
-      if (stored != null) {
-        Log.w(TAG, `stored key has wrong length (${stored.byteLength}), regenerating`);
+
+      // 2) 复用 preferencesDir 中的独立密钥文件
+      const path = this.keyPath();
+      const fromNewFile = this.readKeyFile(path);
+      if (fromNewFile != null) {
+        this.saveKeyToAsset(fromNewFile);
+        this.removeLegacyKeyFile();
+        this.key = fromNewFile;
+        return this.key;
       }
 
-      // 2) 生成新密钥
+      // 3) 兼容旧版 filesDir 密钥文件，并迁移到 AssetStore 或 preferencesDir
+      const fromLegacyFile = this.readKeyFile(this.legacyKeyPath());
+      if (fromLegacyFile != null) {
+        const migrated = this.saveKeyToAsset(fromLegacyFile)
+          || this.persistKeyFile(path, fromLegacyFile);
+        if (migrated) {
+          this.removeLegacyKeyFile();
+        }
+        this.key = fromLegacyFile;
+        return this.key;
+      }
+
+      // 4) 生成新密钥并持久化：AssetStore 优先，失败回退独立密钥文件
       const symKey = cryptoFramework.createSymKeyGenerator('AES256');
       const material = symKey.generateSymKeySync().getEncoded();
       const fresh = material.data;
       if (fresh.byteLength !== KEY_LEN) {
         throw new Error(`unexpected generated key length ${fresh.byteLength}`);
       }
-
-      // 3) 落盘并回读校验 —— 不通过就说明加密数据下次必然读不回来
-      const written = this.writeBytes(path, fresh);
-      const back = this.readBytes(path);
-      if (written !== KEY_LEN || back == null || back.byteLength !== KEY_LEN
-        || !this.sameBytes(fresh, back)) {
-        const got = back == null ? -1 : back.byteLength;
-        throw new Error(`key persist verification failed (written=${written}, reread=${got})`);
+      const savedToAsset = this.saveKeyToAsset(fresh);
+      if (!savedToAsset && !this.persistKeyFile(path, fresh)) {
+        throw new Error('key persist failed in asset store and key file');
       }
 
       this.key = fresh;
@@ -314,7 +444,7 @@ export default class SecureStorageOhos implements FlutterPlugin {
       return this.key;
     } catch (e) {
       const msg = e instanceof Error ? (e.message ?? '') : String(e);
-      Log.e(TAG, `AES key unavailable, falling back to plaintext storage: ${msg}`);
+      Log.e(TAG, `AES key unavailable, refusing plaintext storage: ${msg}`);
       this.cryptoAvailable = false;
       this.key = null;
       return null;
@@ -406,7 +536,7 @@ export default class SecureStorageOhos implements FlutterPlugin {
       return this.toBase64(combined);
     } catch (e) {
       const msg = e instanceof Error ? (e.message ?? '') : String(e);
-      Log.e(TAG, `encrypt failed, storing plaintext for this write: ${msg}`);
+      Log.e(TAG, `encrypt failed, write will be rejected: ${msg}`);
       return null;
     }
   }
