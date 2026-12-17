@@ -1,10 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
-import 'package:pt_mate/utils/notification_helper.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:pt_mate/utils/url_launcher_helper.dart';
 
 import '../services/update_service.dart';
 
@@ -87,7 +85,7 @@ class UpdateNotificationDialog extends StatelessWidget {
                   data: updateResult.releaseNotes!,
                   onTapLink: (text, href, title) {
                     if (href == null) return;
-                    unawaited(_launch(href));
+                    unawaited(UrlLauncherHelper.launchBrowser(context, href));
                   },
                 ),
               ),
@@ -142,34 +140,8 @@ class UpdateNotificationDialog extends StatelessWidget {
 
   Future<void> _onOpenReleasesPressed(BuildContext context) async {
     final navigator = Navigator.of(context);
-    final launched = await _launch(_downloadUrl);
+    await UrlLauncherHelper.launchBrowser(context, _downloadUrl);
     if (!context.mounted) return;
-    if (!launched) {
-      NotificationHelper.showInfo(context, '当前平台无法唤起浏览器，链接已复制到剪贴板');
-    }
     navigator.pop();
-  }
-
-  /// 唤起外部浏览器；失败时退化为复制链接。
-  ///
-  /// 鸿蒙没有 url_launcher 的原生实现，[canLaunchUrl] / [launchUrl] 必然失败，
-  /// 由调用方提示用户到剪贴板里取地址。
-  Future<bool> _launch(String url) async {
-    try {
-      final uri = Uri.parse(url);
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-        return true;
-      }
-    } catch (_) {
-      // 交给下面的剪贴板兜底
-    }
-
-    try {
-      await Clipboard.setData(ClipboardData(text: url));
-    } catch (_) {
-      return false;
-    }
-    return false;
   }
 }
