@@ -109,6 +109,10 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
   }
 
   Future<void> _exportBackup() async {
+    final choice = await _showExportEncryptionDialog();
+    if (choice == null || !mounted) return;
+    final encryptionPassword = choice.encrypt ? choice.password : null;
+
     setState(() {
       _isLoading = true;
       _statusMessage = '正在创建备份...';
@@ -118,6 +122,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
 
     try {
       final filePath = await _backupService.exportBackup(
+        encryptionPassword: encryptionPassword,
         onProgress: (message) {
           if (!mounted) return;
           setState(() {
@@ -152,7 +157,9 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
     AppLog.action('开始导入备份');
 
     try {
-      final backup = await _backupService.importBackup();
+      final backup = await _backupService.importBackup(
+        requestPassword: _showImportPasswordDialog,
+      );
       if (backup == null) {
         AppLog.action('备份导入已取消');
         _showMessage('备份导入已取消', isError: false);
@@ -202,6 +209,138 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
         _statusMessage = null;
       });
     }
+  }
+
+  /// 导出前选择是否加密导出，并对明文导出的敏感数据风险给出明确警告。
+  Future<({bool encrypt, String? password})?>
+  _showExportEncryptionDialog() async {
+    final passwordController = TextEditingController();
+    final confirmController = TextEditingController();
+    String? errorText;
+
+    final result = await showDialog<({bool encrypt, String? password})>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          void submit({required bool encrypt}) {
+            if (!encrypt) {
+              Navigator.of(
+                dialogContext,
+              ).pop((encrypt: false, password: null));
+              return;
+            }
+            final password = passwordController.text;
+            if (password.isEmpty) {
+              setDialogState(() => errorText = '请输入备份密码，或选择“不加密导出”');
+              return;
+            }
+            if (password.length < 8) {
+              setDialogState(() => errorText = '备份密码至少需要 8 位');
+              return;
+            }
+            if (password != confirmController.text) {
+              setDialogState(() => errorText = '两次输入的密码不一致');
+              return;
+            }
+            Navigator.of(
+              dialogContext,
+            ).pop((encrypt: true, password: password));
+          }
+
+          return AlertDialog(
+            title: const Text('导出备份'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '设置密码后将以 AES-256-GCM 加密备份，导入时需要输入同一密码，密码无法找回。',
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '不加密导出的 JSON 包含 API Key、Cookie、下载器/WebDAV 密码与代理密码等敏感数据，请妥善保管。',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: passwordController,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: '备份密码（至少 8 位）',
+                    ),
+                  ),
+                  TextField(
+                    controller: confirmController,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: '确认密码'),
+                  ),
+                  if (errorText != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      errorText!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: () => submit(encrypt: false),
+                child: const Text('不加密导出'),
+              ),
+              FilledButton(
+                onPressed: () => submit(encrypt: true),
+                child: const Text('加密导出'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    passwordController.dispose();
+    confirmController.dispose();
+    return result;
+  }
+
+  /// 导入加密备份时询问解密密码。
+  Future<String?> _showImportPasswordDialog() async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('输入备份密码'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: '备份密码'),
+          onSubmitted: (value) => Navigator.of(dialogContext).pop(value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
   }
 
   Future<bool> _showRestoreConfirmDialog() async {
