@@ -21,7 +21,11 @@ class TorrentCoverService {
 
   static final TorrentCoverService instance = TorrentCoverService._();
 
-  static const int _maxConcurrent = 4;
+  static const int _maxConcurrent = 2;
+
+  /// 与 nexusphp_web_adapter 注释中的全局并发槽数量保持一致。
+  @visibleForTesting
+  static int get maxConcurrent => _maxConcurrent;
   static const int _maxCacheEntries = 4000;
 
   /// 解析失败（网络错误、被限流）后的冷却时间，到期后允许重试。

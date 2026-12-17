@@ -398,6 +398,10 @@ void main() {
       cover: '',
     );
 
+    test('全局并发上限与文档一致为 2', () {
+      expect(TorrentCoverService.maxConcurrent, 2);
+    });
+
     test('10 分钟内算冷却，超过后允许重试', () {
       final now = DateTime(2026, 12, 5, 12);
       expect(
