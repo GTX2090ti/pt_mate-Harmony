@@ -98,8 +98,8 @@ class _TrackerManagerPageState extends State<TrackerManagerPage> {
         _loading = false;
       });
     } catch (e, st) {
-      print('[TRACKER] 加载异常: $e');
-      print('[TRACKER] $st');
+      debugPrint('[TRACKER] 加载异常: $e');
+      debugPrint('[TRACKER] $st');
       if (!mounted) return;
       setState(() {
         _loading = false;
