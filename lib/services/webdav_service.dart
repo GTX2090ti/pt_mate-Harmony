@@ -412,10 +412,11 @@ class WebDAVService {
 
         final bytes = await client.read(remotePath);
         _storageService.requireSecureStorageOperationEpoch(epoch);
-        return _decodeBackupContent(
+        final content = await _decodeBackupContent(
           utf8.decode(bytes),
           _currentConfig!,
         );
+        return content;
       } on SecureStorageUnavailableException {
         rethrow;
       } catch (e) {

@@ -811,7 +811,7 @@ class NexusPHPWebAdapter extends SiteAdapter
       );
       _logger.d(
         'NexusPHPWebAdapter: Response header names: '
-        '${response.headers.keys.toList()}',
+        '${response.headers.map.keys.toList()}',
       );
       _logger.d(
         'NexusPHPWebAdapter: Final URI: '

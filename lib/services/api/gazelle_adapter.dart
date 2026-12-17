@@ -131,7 +131,6 @@ class GazelleAdapter extends SiteAdapter {
   MemberProfile _parseMemberProfile(Map<String, dynamic> json) {
     final userstats = json['userstats'] as Map<String, dynamic>? ?? {};
 
-    int parseInt(dynamic v) => FormatUtil.parseInt(v) ?? 0;
     double parseDouble(dynamic v) {
       if (v is num) return v.toDouble();
       if (v is String) return double.tryParse(v) ?? 0.0;

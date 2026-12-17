@@ -232,7 +232,6 @@ class MTeamAdapter extends SiteAdapter {
     final memberStatus = json['memberStatus'] as Map<String, dynamic>?;
     double parseDouble(dynamic v) =>
         v == null ? 0.0 : double.tryParse(v.toString()) ?? 0.0;
-    int parseInt(dynamic v) => FormatUtil.parseInt(v) ?? 0;
 
     final uploadedBytes =
         FormatUtil.parseSizeToBytes(mc?['uploaded']) ?? 0;
