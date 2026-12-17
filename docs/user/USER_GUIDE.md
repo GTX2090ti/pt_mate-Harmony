@@ -1,6 +1,6 @@
 # 使用指南
 
-本指南介绍 PT-Mate 鸿蒙版的常用操作。功能与版本变更见 [功能清单](FEATURES.md) 和根 README 的[「已修复的问题」](../../README.md#已修复的问题)。
+本指南介绍 PT-Mate 鸿蒙版的常用操作。功能与版本变更见 [功能清单](FEATURES.md) 和[已修复的问题清单](../changelog/FIXED_ISSUES.md)。
 
 ## 首页搜索与聚合搜索
 

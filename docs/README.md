@@ -51,6 +51,7 @@ docs/
 
 ### 修复专题
 
+- [已修复的问题清单](./changelog/FIXED_ISSUES.md)：按版本与主题汇总的修复记录（原根 README「已修复的问题」正文）。
 - [ohos-v1.2.1 备份导出修复](./changelog/fixes/ohos-v1.2.1-备份导出修复.md)：鸿蒙端把 JSON 字符串偏好误判为列表，导致导出在打开保存对话框前失败（提交 `4db2f43`）。
 - [ohos-v1.2.18 备份导入导出失败修复](./changelog/fixes/ohos-备份导入导出失败修复.md)：`file_picker_ohos` 未进入插件注册表，以及导入 / 导出实现回退的问题。
 - [ohos-v1.2.21 下载失败修复](./changelog/fixes/ohos-v1.2.21-下载失败修复.md)：相对地址 / HTML 转义 / magnet 统一规范化，修复 NexusPHP 自定义站（kamept、pandapt）下载 404。
@@ -61,7 +62,7 @@ docs/
 - [ohos-v1.2.1](./changelog/release-notes/ohos-v1.2.1.md)：备份导出修复的发布摘要。
 - [ohos-v1.2.21](./changelog/release-notes/ohos-v1.2.21.md)：下载链路修复摘要（2.29.10+273）。
 
-根 README 的[「已修复的问题」](../README.md#已修复的问题)维护当前版本及近期修复摘要；早期发布说明保留在以上目录，不再逐版搬运到首页。
+根 README 的[「已修复的问题」](../README.md#已修复的问题)指向上述[已修复的问题清单](./changelog/FIXED_ISSUES.md)；早期发布说明保留在以上目录，不再逐版搬运到首页。
 
 ## 归档
 
