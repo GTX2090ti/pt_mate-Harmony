@@ -15,9 +15,10 @@ const _ohosRepositoryUrl = 'https://github.com/GTX2090ti/pt_mate-Harmony';
 const _ohosReleasesUrl = '$_ohosRepositoryUrl/releases';
 const _issuesUrl = '$_repositoryUrl/issues';
 const _telegramUrl = 'https://t.me/pt_mate';
-const _userGuideUrl = '$_repositoryUrl/blob/master/docs/USER_GUIDE.md';
+const _userGuideUrl =
+    '$_ohosRepositoryUrl/blob/master/docs/user/USER_GUIDE.md';
 const _siteGuideUrl =
-    '$_repositoryUrl/blob/master/docs/SITE_CONFIGURATION_GUIDE.md';
+    '$_ohosRepositoryUrl/blob/master/docs/sites/SITE_CONFIGURATION_GUIDE.md';
 const _licenseUrl = '$_repositoryUrl/blob/master/LICENSE';
 
 class AboutPage extends StatefulWidget {

@@ -71,4 +71,4 @@
 
 应用当前定义的站点类型还包括 `Gazelle`、`RousiPro`、`Unit3D` 等。不同类型的认证方式不同：M-Team / NexusPHP / Unit3D 多使用 API Key 或访问令牌，RousiPro 使用 Passkey，NexusPHPWeb / Web / Gazelle 主要使用网页登录 Cookie。
 
-自定义站点不能选择 `Web` 类型；该类型只用于内置的配置驱动适配。新增适配方法见 [网站配置文件编写指南](./SITE_CONFIGURATION_GUIDE.md)。
+自定义站点不能选择 `Web` 类型；该类型只用于内置的配置驱动适配。新增适配方法见 [网站配置文件编写指南](SITE_CONFIGURATION_GUIDE.md)。

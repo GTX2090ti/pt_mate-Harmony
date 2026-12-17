@@ -1,6 +1,6 @@
 # 开发指南
 
-本文面向参与本仓库开发、适配站点或构建鸿蒙 HAP 的开发者。用户操作见 [使用指南](./USER_GUIDE.md)，站点字段见 [网站配置指南](./SITE_CONFIGURATION_GUIDE.md)。
+本文面向参与本仓库开发、适配站点或构建鸿蒙 HAP 的开发者。用户操作见 [使用指南](../user/USER_GUIDE.md)，站点字段见 [网站配置指南](../sites/SITE_CONFIGURATION_GUIDE.md)。
 
 ## 项目结构
 
@@ -42,7 +42,7 @@ conductor/                     # 早期 Conductor 任务资料（历史规划）
 - `flutter_inappwebview` 本地鸿蒙移植副本用于网页登录与 WebView
 - Go 1.23（工具链 1.24.5）、Gin、GORM、PostgreSQL、Goose（后端）
 
-以 [pubspec.yaml](../pubspec.yaml)、[server/go.mod](../server/go.mod) 和实际安装的 Flutter-OH 工具链为准。
+以 [pubspec.yaml](../../pubspec.yaml)、[server/go.mod](../../server/go.mod) 和实际安装的 Flutter-OH 工具链为准。
 
 ## 环境准备
 
@@ -54,7 +54,7 @@ conductor/                     # 早期 Conductor 任务资料（历史规划）
 flutter pub get
 ```
 
-4. 如需构建后端，另装 Go 1.23+ 和 PostgreSQL；详见 [server/README.md](../server/README.md)。
+4. 如需构建后端，另装 Go 1.23+ 和 PostgreSQL；详见 [server/README.md](../../server/README.md)。
 
 ## 日常开发
 
@@ -70,11 +70,11 @@ flutter test
 flutter test test/services/backup_file_picker_test.dart
 ```
 
-代码风格遵循 [analysis_options.yaml](../analysis_options.yaml) 与 [AGENTS.md](../AGENTS.md)。提交前保持 analyzer 无新增警告；行为变更应补充或更新适配器、解析、存储和 Widget 测试。
+代码风格遵循 [analysis_options.yaml](../../analysis_options.yaml) 与 [AGENTS.md](../../AGENTS.md)。提交前保持 analyzer 无新增警告；行为变更应补充或更新适配器、解析、存储和 Widget 测试。
 
 ### Git hook（可选）
 
-版本化 hook 位于 `.githooks/pre-commit`，可执行 Dart 格式化并重新生成站点清单。它**不会自动生效**，启用方式、格式化风险与现状复核见 [Git Hook 机制说明](./GIT_HOOKS.md)：
+版本化 hook 位于 `.githooks/pre-commit`，可执行 Dart 格式化并重新生成站点清单。它**不会自动生效**，启用方式、格式化风险与现状复核见 [Git Hook 机制说明](GIT_HOOKS.md)：
 
 ```bash
 git config core.hooksPath .githooks
@@ -102,7 +102,7 @@ flutter build hap --release
 
 脚本会处理 DevEco Studio 工具链的 `PATH` 与 `NODE_HOME`；本机安装位置不同时，可用 `DEVECO_STUDIO_HOME`、`FLUTTER_HOME` 覆盖。`hap/` 是本地发布产物目录（已被 `.gitignore` 忽略），不要把发布说明或长期文档只放在那里。
 
-发布时还需按 [AGENTS.md](../AGENTS.md) 同步 `pubspec.yaml` 的 `version` 与 `ohos/local.properties` 的 `flutter.versionName` / `flutter.versionCode`。当前版本以根 [README](../README.md) 为准。
+发布时还需按 [AGENTS.md](../../AGENTS.md) 同步 `pubspec.yaml` 的 `version` 与 `ohos/local.properties` 的 `flutter.versionName` / `flutter.versionCode`。当前版本以根 [README](../../README.md) 为准。
 
 ## 适配新网站
 
@@ -115,9 +115,9 @@ flutter build hap --release
 ```
 
 4. 为解析、认证或下载行为补充测试，并在真机验证搜索、详情、收藏、下载和登录。
-5. 更新 [支持网站清单](./SUPPORTED_SITES.md)；如属于重要功能或修复，同步 [FEATURES.md](./FEATURES.md) / 根 README。
+5. 更新 [支持网站清单](../sites/SUPPORTED_SITES.md)；如属于重要功能或修复，同步 [FEATURES.md](../user/FEATURES.md) / 根 README。
 
-完整字段与调试方法见 [网站配置指南](./SITE_CONFIGURATION_GUIDE.md)。当前支持的站点类型包括 `M-Team`、`NexusPHP`、`NexusPHPWeb`、`Web`、`RousiPro`、`Gazelle`、`Unit3D`；`Web` 仅用于内置配置驱动适配，不能作为自定义站点类型新建。
+完整字段与调试方法见 [网站配置指南](../sites/SITE_CONFIGURATION_GUIDE.md)。当前支持的站点类型包括 `M-Team`、`NexusPHP`、`NexusPHPWeb`、`Web`、`RousiPro`、`Gazelle`、`Unit3D`；`Web` 仅用于内置配置驱动适配，不能作为自定义站点类型新建。
 
 ## 下载器与数据
 
@@ -141,8 +141,8 @@ go run ./cmd/migrate status
 go run ./cmd/migrate up
 ```
 
-完整配置与 API 见 [server/README.md](../server/README.md)。
+完整配置与 API 见 [server/README.md](../../server/README.md)。
 
 ## 许可
 
-MIT License，详见 [LICENSE](../LICENSE)。
+MIT License，详见 [LICENSE](../../LICENSE)。

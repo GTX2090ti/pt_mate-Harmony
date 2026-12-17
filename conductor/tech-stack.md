@@ -1,6 +1,6 @@
 # Technology Stack
 
-> **历史快照**：本文记录早期技术选型。当前仓库已移除 Android、iOS、桌面和 Web 平台目录，仅维护 HarmonyOS 客户端；完整现状以 [docs/DEVELOPMENT_GUIDE.md](../docs/DEVELOPMENT_GUIDE.md) 和 `pubspec.yaml` 为准。以下平台与依赖列表保留原文。
+> **历史快照**：本文记录早期技术选型。当前仓库已移除 Android、iOS、桌面和 Web 平台目录，仅维护 HarmonyOS 客户端；完整现状以 [docs/development/DEVELOPMENT_GUIDE.md](../docs/development/DEVELOPMENT_GUIDE.md) 和 `pubspec.yaml` 为准。以下平台与依赖列表保留原文。
 
 ## Core Technologies
 - **Programming Language**: Dart

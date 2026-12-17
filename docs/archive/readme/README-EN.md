@@ -107,9 +107,9 @@ https://raw.githubusercontent.com/JustLookAtNow/pt_mate/refs/heads/master/altsou
 ## Documentation
 
 - [Documentation Index](../../README.md)
-- [User Guide](../../USER_GUIDE.md)
-- [Development Guide](../../DEVELOPMENT_GUIDE.md)
-- [Site Configuration Guide](../../SITE_CONFIGURATION_GUIDE.md)
+- [User Guide](../../user/USER_GUIDE.md)
+- [Development Guide](../../development/DEVELOPMENT_GUIDE.md)
+- [Site Configuration Guide](../../sites/SITE_CONFIGURATION_GUIDE.md)
 - [API Docs](../../api)
 
 ## License

@@ -2,7 +2,7 @@
 
 基于 [JustLookAtNow/pt_mate](https://github.com/JustLookAtNow/pt_mate) 适配的 **HarmonyOS 鸿蒙原生版本**，Flutter 3.50.0+ohos-1.4.3（Dart 3.14.0）构建，仅供个人自用，在原版基础上添加了多项下载管理与使用体验增强功能。
 
-📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v1.2.20**（应用版本 `2.29.10+271`）。
+📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v1.2.21**（应用版本 `2.29.10+273`）。
 
 ## 鸿蒙化适配
 
@@ -12,9 +12,15 @@
 
 ## 在自用版中新增的功能
 
-功能细节（详情页四标签、按站点代理、远程日志面板、动效与转场、外挂字幕提示、下载管理、qBittorrent 集成等）已整理到独立文档：[新增功能说明](./docs/FEATURES.md)。
+功能细节（详情页四标签、按站点代理、远程日志面板、动效与转场、外挂字幕提示、下载管理、qBittorrent 集成等）已整理到独立文档：[新增功能说明](docs/user/FEATURES.md)。
 
 ## 已修复的问题
+
+### 下载链路（ohos-v1.2.21）
+
+- **「本地中转」报「下载地址不是 http(s) 直链（无法解析）」**：站点返回相对地址、HTML 转义残留、重复 `##` 前缀或大小写 `magnet` 时地址未规范化就进入中转，`Uri.tryParse` 拿不到 http(s) scheme。现新增统一规范化工具，qBittorrent / Deluge / ruTorrent / Transmission 及 Web / NexusPHP 适配器统一接入，详见 [修复说明](docs/changelog/fixes/ohos-v1.2.21-下载失败修复.md)
+- **NexusPHP 自定义站（kamept、pandapt）下载 404**：默认 NexusPHPWeb 模板 `downloadUrl` 为空，提取器把整行文本当下载地址，补全后请求的是伪 URL；`baseUrl` 带 `index.php` 时还会拼成 `/index.php/download.php`。现改为从行内提取站点自带 `download.php` 链接，并修正 `index.php` 入口拼接
+- **本地中转请求与诊断**：补充 `Referer` / `Accept`，Cookie 判定容忍 `www` 前缀；下载失败信息附带打码后的最终 URL、状态码、Cookie / Referer 状态与重定向次数
 
 ### 上游同步与站点适配（ohos-v1.2.20）
 
@@ -52,10 +58,10 @@
 
 ### 鸿蒙移植
 
-1. **导出备份失败**（ohos-v1.2.1）：鸿蒙侧 `shared_preferences` 把内容形如 `[]` 的字符串偏好误判成列表回传，`getString()` 裸强转抛类型转换异常，导出在弹出保存对话框前就中止；插件侧改为按标记识别降级列表，Dart 侧读取改走无强转路径并统一归一。导入不受影响，详见 [ohos-v1.2.1 修复说明](./docs/changelog/ohos-v1.2.1-备份导出修复.md)
+1. **导出备份失败**（ohos-v1.2.1）：鸿蒙侧 `shared_preferences` 把内容形如 `[]` 的字符串偏好误判成列表回传，`getString()` 裸强转抛类型转换异常，导出在弹出保存对话框前就中止；插件侧改为按标记识别降级列表，Dart 侧读取改走无强转路径并统一归一。导入不受影响，详见 [ohos-v1.2.1 修复说明](docs/changelog/fixes/ohos-v1.2.1-备份导出修复.md)
 2. **站点刷新偶发 SecureStorageUnavailableException**：优化前台恢复时安全存储初始化逻辑，避免打断进行中的站点刷新；放宽安全存储平台调用超时
 3. **启动页背景与各端不一致**：启动窗口背景曾写死白色、深色模式又改成黑色；现与 iOS/Android 原生启动图对齐，深浅色统一为品牌蓝 `#4D74FF`
-4. **备份导入与导出在鸿蒙端双双失败**（ohos-v1.2.18）：联邦式 `file_picker` 13.x 之后，本地鸿蒙实现包 `file_picker_ohos` 只写在了 `dependency_overrides` 里，flutter 的插件发现看不到它，Dart 侧 `FilePickerPlatform` 一直停在空实现上，`pickFile()` / `saveFile()` 一律抛 `UnimplementedError`——导入和导出同时不可用（`file_picker` 10.x 时代靠整包本地副本顶替时是好的，升级 13.x 时回归）。现把该包写进 `dependencies` 让 ohos 插件注册表接管，并回填上游在同步合并中被丢掉的导入实现，详见 [修复说明](./docs/changelog/ohos-备份导入导出失败修复.md)
+4. **备份导入与导出在鸿蒙端双双失败**（ohos-v1.2.18）：联邦式 `file_picker` 13.x 之后，本地鸿蒙实现包 `file_picker_ohos` 只写在了 `dependency_overrides` 里，flutter 的插件发现看不到它，Dart 侧 `FilePickerPlatform` 一直停在空实现上，`pickFile()` / `saveFile()` 一律抛 `UnimplementedError`——导入和导出同时不可用（`file_picker` 10.x 时代靠整包本地副本顶替时是好的，升级 13.x 时回归）。现把该包写进 `dependencies` 让 ohos 插件注册表接管，并回填上游在同步合并中被丢掉的导入实现，详见 [修复说明](docs/changelog/fixes/ohos-备份导入导出失败修复.md)
 
 ### qBittorrent WebAPI 参数
 
@@ -112,13 +118,14 @@ flutter build hap --release
 
 完整索引见 [文档中心](./docs/README.md)，常用入口：
 
-- [使用指南](./docs/USER_GUIDE.md)
-- [开发指南](./docs/DEVELOPMENT_GUIDE.md)
-- [网站配置指南](./docs/SITE_CONFIGURATION_GUIDE.md)
-- [支持网站清单](./docs/SUPPORTED_SITES.md)
+- [使用指南](./docs/user/USER_GUIDE.md)
+- [开发指南](./docs/development/DEVELOPMENT_GUIDE.md)
+- [网站配置指南](./docs/sites/SITE_CONFIGURATION_GUIDE.md)
+- [支持网站清单](./docs/sites/SUPPORTED_SITES.md)
 - [Server 后端说明](./server/README.md)
-- [ohos-v1.2.1 备份导出修复](./docs/changelog/ohos-v1.2.1-备份导出修复.md)
-- [修改记录（2026-09）](./docs/changelog/pt_mate_修改记录_2026-09.md)
+- [ohos-v1.2.1 备份导出修复](./docs/changelog/fixes/ohos-v1.2.1-备份导出修复.md)
+- [ohos-v1.2.21 下载失败修复](./docs/changelog/fixes/ohos-v1.2.21-下载失败修复.md)
+- [修改记录（2026-09）](./docs/changelog/monthly/pt_mate_修改记录_2026-09.md)
 - [英文原版介绍（归档）](./docs/archive/readme/README-EN.md) · [旧中文介绍（归档）](./docs/archive/readme/README-zh-CN.md)
 
 ## 许可

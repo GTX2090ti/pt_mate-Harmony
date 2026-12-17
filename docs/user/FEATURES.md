@@ -1,6 +1,6 @@
 # 在自用版中新增的功能
 
-本文件汇总自用版在[上游原版](https://github.com/JustLookAtNow/pt_mate)基础上新增的功能。项目概览与安装方式见仓库根目录 [README](../README.md)。
+本文件汇总自用版在[上游原版](https://github.com/JustLookAtNow/pt_mate)基础上新增的功能。项目概览与安装方式见仓库根目录 [README](../../README.md)。
 
 ## 动效与转场
 
@@ -81,6 +81,6 @@
 
 ## 上游同步（ohos-v1.2.20）
 
-- 合并上游 2.29.10：PigGo 适配新版 Lab API（无关键词浏览、分类标签、目录标签 `catalogLabels` 显示、付费下载前确认且超时不重试），详见 [PigGo Lab API 说明](./piggo-lab-api.md)
+- 合并上游 2.29.10：PigGo 适配新版 Lab API（无关键词浏览、分类标签、目录标签 `catalogLabels` 显示、付费下载前确认且超时不重试），详见 [PigGo Lab API 说明](../sites/piggo-lab-api.md)
 - 首页搜索入口显示已提交的关键词；下载确认流程统一到 `single_download_flow.dart`
 - 自用版适配：PigGo 沿用本地搜索 FAB 展示关键词；PigGoAdapter 补齐外挂字幕探测 / 封面补抓的默认实现；PigGo 已保存的能力开关不被站点模板覆盖

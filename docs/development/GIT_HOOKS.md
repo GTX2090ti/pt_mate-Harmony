@@ -7,7 +7,7 @@
 
 | 问题 | 答案 |
 | --- | --- |
-| 仓库里有几个版本化 hook | **1 个**：[.githooks/pre-commit](../.githooks/pre-commit)（无 `pre-push`、无 `commit-msg`、无 `pre-commit` 之外的任何脚本） |
+| 仓库里有几个版本化 hook | **1 个**：[.githooks/pre-commit](../../.githooks/pre-commit)（无 `pre-push`、无 `commit-msg`、无 `pre-commit` 之外的任何脚本） |
 | hook 是什么时候「推送」进来的 | 由上游提交 `fcffadb chore: add versioned pre-commit hook`（作者/提交者 liyuzhe，**2026-06-17 11:01:32 +0800**）引入，同一提交还改了 `README.md` 与 `README.zh-CN.md`（各 +8 行）。此后**没有任何提交再改动过这个文件**。它在 `origin/master` 和 `upstream/master` 上都存在，属于上游就带来的资产，不是本 fork 新写的 |
 | 它现在生效吗 | **不生效**。`core.hooksPath` 在 local/global/system 三个作用域都没配置，而 `.git/hooks/` 目录下只有 Git 自带的 `*.sample` 文件 —— 也就是说这台机器上一次 `git commit` 都没跑过这个 hook |
 | 启用方式 | `git config core.hooksPath .githooks`（克隆后每人执行一次，Git 不会自动接管版本库里的 hook 目录） |
@@ -19,7 +19,7 @@
 
 ### 2.1 Dart 格式化块
 
-[.githooks/pre-commit:3-14](../.githooks/pre-commit#L3-L14)
+[.githooks/pre-commit:3-14](../../.githooks/pre-commit#L3-L14)
 
 ```sh
 if git diff --cached --name-only --diff-filter=ACMR -- '*.dart' | grep -q .; then
@@ -35,7 +35,7 @@ fi
 
 ### 2.2 站点清单再生成块
 
-[.githooks/pre-commit:17-34](../.githooks/pre-commit#L17-L34)
+[.githooks/pre-commit:17-34](../../.githooks/pre-commit#L17-L34)
 
 ```sh
 if git diff --cached --name-only | grep -q ^assets/; then
@@ -47,7 +47,7 @@ fi
 
 - 触发条件是「暂存区里有任何 `assets/` 开头的路径」，**不限于 `assets/sites/`**。改一张图标、动一个 i18n json 同样会触发清单再生成。
 - 这里没用 `--diff-filter`，所以删除 `assets/` 下文件时也会跑一次脚本。
-- [generate_sites_manifest.sh](../generate_sites_manifest.sh) 本身 `set -e`，扫描 `assets/sites/*.json` 产出 `assets/sites_manifest.json`；脚本末尾的 JSON 格式校验只是可选增强（`command -v python3` / `node`，都没有就打印提示跳过），不是必需依赖。
+- [generate_sites_manifest.sh](../../generate_sites_manifest.sh) 本身 `set -e`，扫描 `assets/sites/*.json` 产出 `assets/sites_manifest.json`；脚本末尾的 JSON 格式校验只是可选增强（`command -v python3` / `node`，都没有就打印提示跳过），不是必需依赖。
 
 ## 3. 触发时机（「什么时候跑」）
 
@@ -97,7 +97,7 @@ DART=D:/HarmonyDev/flutter_flutter_341/bin/cache/dart-sdk/bin/dart.exe
 # Formatted 112 files (51 changed) in 1.15 seconds.
 ```
 
-当时的检测结果是 **112 个 lib 文件里 51 个不满足 `dart format`**。因此在当时的基线上启用 hook，即使只改三行逻辑，也可能把整个文件的排版重排带进提交。现行 [AGENTS.md](../AGENTS.md) 已明确要求使用 Dart 默认格式化风格；是否全量格式化、何时格式化应以当前代码与提交范围为准，上述数量不再作为当前基线。
+当时的检测结果是 **112 个 lib 文件里 51 个不满足 `dart format`**。因此在当时的基线上启用 hook，即使只改三行逻辑，也可能把整个文件的排版重排带进提交。现行 [AGENTS.md](../../AGENTS.md) 已明确要求使用 Dart 默认格式化风格；是否全量格式化、何时格式化应以当前代码与提交范围为准，上述数量不再作为当前基线。
 
 > 如果要启用，建议先做一次独立的 `dart format .` 全量提交把基线拉平，再开 hook；否则保持 `core.hooksPath` 不设置，改由提交前手工执行 `./generate_sites_manifest.sh`。
 
@@ -117,11 +117,11 @@ hook 用的是裸命令 `dart format`。在本次复核所在的 Qoder Bash 会�
 
 | 位置 | 内容 | 状态 |
 | --- | --- | --- |
-| [旧版中文 README：开发 Hooks](./archive/readme/README-zh-CN.md#开发-hooks)、[旧版英文 README：Development Hooks](./archive/readme/README-EN.md#development-hooks) | 「本仓库使用版本化的 Git hook…克隆后执行一次 `git config core.hooksPath .githooks`」 | 由 `fcffadb` 写入，但所在 README 现已移至 `docs/archive/readme/`，不再出现在主文档路径上 |
+| [旧版中文 README：开发 Hooks](../archive/readme/README-zh-CN.md#开发-hooks)、[旧版英文 README：Development Hooks](../archive/readme/README-EN.md#development-hooks) | 「本仓库使用版本化的 Git hook…克隆后执行一次 `git config core.hooksPath .githooks`」 | 由 `fcffadb` 写入，但所在 README 现已移至 `docs/archive/readme/`，不再出现在主文档路径上 |
 | `README.md`（仓库根） | `grep -i hook` 无任何命中 | 2026-12-15 复核时，根 README 仍未直接介绍 hook；统一入口在文档中心和开发指南 |
-| [开发指南](./DEVELOPMENT_GUIDE.md) | 曾写「可选：在 `.git/hooks/pre-commit` 添加自动更新脚本」 | **已修正**：2026-12 整理后改为说明 `.githooks/` + `core.hooksPath`；旧写法指本地、不版本化的 `.git/hooks/`，两者不是同一套机制 |
+| [开发指南](DEVELOPMENT_GUIDE.md) | 曾写「可选：在 `.git/hooks/pre-commit` 添加自动更新脚本」 | **已修正**：2026-12 整理后改为说明 `.githooks/` + `core.hooksPath`；旧写法指本地、不版本化的 `.git/hooks/`，两者不是同一套机制 |
 
-另外：该 hook 只做了 `dart format` 和站点清单再生成，**不跑** `flutter analyze`、**不跑** `flutter test`，也不是 CI。验收基线仍以 [AGENTS.md](../AGENTS.md) 的构建/测试命令为准。
+另外：该 hook 只做了 `dart format` 和站点清单再生成，**不跑** `flutter analyze`、**不跑** `flutter test`，也不是 CI。验收基线仍以 [AGENTS.md](../../AGENTS.md) 的构建/测试命令为准。
 
 ## 7. 常用操作
 

@@ -8,7 +8,7 @@
 
 - `assets/sites/` - 存放具体网站的配置文件
 - `assets/site_configs.json` - 存放默认模板配置
-- `assets/sites_manifest.json` - 网站清单文件（此文件不需要手动改动，增加配置文件后运行根目录下的 `generate_sites_manifest.sh` 即可自动生成；也可自行配置 Git hook 自动执行，详见 [Git Hook 机制说明](./GIT_HOOKS.md)）
+- `assets/sites_manifest.json` - 网站清单文件（此文件不需要手动改动，增加配置文件后运行根目录下的 `generate_sites_manifest.sh` 即可自动生成；也可自行配置 Git hook 自动执行，详见 [Git Hook 机制说明](../development/GIT_HOOKS.md)）
 
 ## 配置文件类型
 
@@ -271,7 +271,7 @@
 - `rows`：
   - `selector`：包含提取目标的大区域，方便提取fields时进一步在此基础上筛选。可以匹配到多个，比如种子列表就需要匹配多个。
 - `fields`：从上面的区域中提取具体的字段。
-  - `userId`：要提取的字段id，这是固定的，具体请参考[默认配置文件 site_configs.json](../assets/site_configs.json)。
+  - `userId`：要提取的字段id，这是固定的，具体请参考[默认配置文件 site_configs.json](../../assets/site_configs.json)。
     - `selector`：进一步的选择器，在这里进一步定位到目标数据所在dom节点。
     - `attribute`：提取属性，比如`href`、`src`等，其中有一个比较特殊的`text`，效果类似于innerHTML，提取节点的纯文本（去除所有的html标签）内容。
     - `filter`：如果需要对提取到的数据进行进一步处理，这里可以配置相应的过滤器。

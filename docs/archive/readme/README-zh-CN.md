@@ -105,9 +105,9 @@ https://raw.githubusercontent.com/JustLookAtNow/pt_mate/refs/heads/master/altsou
 ## 文档
 
 - [文档目录](../../README.md)
-- [使用指南](../../USER_GUIDE.md)
-- [开发指南](../../DEVELOPMENT_GUIDE.md)
-- [网站配置指南](../../SITE_CONFIGURATION_GUIDE.md)
+- [使用指南](../../user/USER_GUIDE.md)
+- [开发指南](../../development/DEVELOPMENT_GUIDE.md)
+- [网站配置指南](../../sites/SITE_CONFIGURATION_GUIDE.md)
 - [API 文档目录](../../api)
 
 ## 许可证
