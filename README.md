@@ -4,6 +4,16 @@
 
 📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v1.2.21**（应用版本 `2.29.10+273`）。
 
+## 界面预览
+
+<p align="center">
+  <img src="screenshots/4-home.jpg" width="170" alt="种子列表">
+  <img src="screenshots/5-download-manager.jpg" width="170" alt="下载管理">
+  <img src="screenshots/6-free-center.jpg" width="170" alt="免费中心">
+  <img src="screenshots/7-site-data.jpg" width="170" alt="站点数据（用户名打码）">
+  <img src="screenshots/8-site-config.jpg" width="170" alt="站点配置（用户名打码）">
+</p>
+
 ## 鸿蒙化适配
 
 - 基于 Flutter 3.50.0+ohos-1.4.3（Dart 3.14.0）完成鸿蒙真机适配，支持深色模式
