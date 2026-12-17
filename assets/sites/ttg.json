@@ -485,7 +485,7 @@
           "attribute": "text"
         },
         "downloadStatus": {
-          "selector": "td:nth-child(2) > dev.process > span",
+          "selector": "td:nth-child(2) > div.process > span",
           "attribute": "style",
           "filter": {
             "name": "regexp",
@@ -573,18 +573,6 @@
       },
       "params": {
         "tid": "{torrentId}"
-      }
-    },
-    "unCollect": {
-      "备注": "取消收藏需要传收藏id不是种子id，暂时不实现",
-      "path": "/takedelbookmarks.php",
-      "method": "POST",
-      "headers": {
-        "referer": "https://totheglory.im/bookmarks.php",
-        "Content-Type": "application/x-www-form-urlencoded"
-      },
-      "params": {
-        "delbookmark[]": "{torrentId}"
       }
     }
   },

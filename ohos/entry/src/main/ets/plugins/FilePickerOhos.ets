@@ -141,8 +141,12 @@ export default class FilePickerOhos implements FlutterPlugin {
     try {
       src = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
       const stat = fileIo.statSync(src.fd);
-      const name = this.baseName(uri);
-      const path = `${ctx.filesDir}/${name}`;
+      const name = this.safeName(this.baseName(uri));
+      // 导入文件统一落在独立子目录：以前直接写 filesDir 根目录，会和备份、
+      // 日志等同名文件互相覆盖，也会让文件管理器里的应用目录越来越乱。
+      const dir = `${ctx.filesDir}/file_picker_imports`;
+      this.ensureDir(dir);
+      const path = this.uniquePath(dir, name);
 
       dst = fileIo.openSync(
         path,
@@ -185,9 +189,10 @@ export default class FilePickerOhos implements FlutterPlugin {
     let sandboxPath = '';
     try {
       const fileNameArg: Any = call.argument('fileName');
-      const fileName = fileNameArg == null ? 'pt-mate-backup.json' : String(fileNameArg);
+      const requested = fileNameArg == null ? 'pt-mate-backup.json' : String(fileNameArg);
+      const fileName = this.safeName(requested);
 
-      // 1) 先落沙箱：Dart 侧 exportBackup 期望拿到可被 File(path) 操作的路径
+      // 1) 先落沙箱：DocumentSaveOptions 需要真实文件存在才能复制
       sandboxPath = `${ctx.filesDir}/${fileName}`;
       const bytes = this.toArrayBuffer(call.argument('bytes'));
       const sandboxFile = fileIo.openSync(
@@ -236,7 +241,11 @@ export default class FilePickerOhos implements FlutterPlugin {
       }
       Log.i(TAG, `saved backup to user location`);
 
-      result.success(sandboxPath);
+      // 返回用户选择的真实位置，而不是应用沙箱里的临时副本：沙箱路径对用户
+      // 没有意义，之前「日志已导出 / 备份已导出」提示后面跟着的也是内部路径。
+      // 临时副本随后删除，避免 filesDir 里残留一份明文备份。
+      this.discardSandboxFile(sandboxPath);
+      result.success(uris[0]);
     } catch (e) {
       // 部分系统版本取消保存时以 reject 抛出 13900042，同样按取消处理。
       if (this.isPickerCancel(e)) {
@@ -270,6 +279,53 @@ export default class FilePickerOhos implements FlutterPlugin {
       out.push(text.startsWith('.') ? text : `.${text}`);
     }
     return out;
+  }
+
+  /**
+   * 清洗文件名为单段安全名称。
+   *
+   * Picker 返回的名字是经过编码的 URI 片段，解码后可能带 `/`、`\`、控制字符
+   * 或 `..`；直接拼进 `${filesDir}/${name}` 会写到目录外或覆盖其他文件。
+   */
+  private safeName(raw: string): string {
+    let name = raw.replace(/\\/g, '/');
+    const slash = name.lastIndexOf('/');
+    if (slash >= 0) {
+      name = name.substring(slash + 1);
+    }
+    name = name.replace(/[\u0000-\u001f]/g, '').trim();
+    // 去掉开头的连续点，避免 `..`、`.hidden` 之类
+    while (name.startsWith('.')) {
+      name = name.substring(1);
+    }
+    return name.length === 0 ? 'picked_file' : name;
+  }
+
+  /** 创建导入目录；已存在时 mkdirSync 会抛错，忽略即可。 */
+  private ensureDir(dir: string): void {
+    try {
+      fileIo.mkdirSync(dir, true);
+    } catch (e) {
+      // 目录已存在或无权限，后续 openSync 会给出明确错误
+    }
+  }
+
+  /** 同名文件已存在时追加序号，避免第二次导入静默覆盖第一次。 */
+  private uniquePath(dir: string, name: string): string {
+    let candidate = `${dir}/${name}`;
+    if (!fileIo.accessSync(candidate)) {
+      return candidate;
+    }
+    const dot = name.lastIndexOf('.');
+    const stem = dot > 0 ? name.substring(0, dot) : name;
+    const ext = dot > 0 ? name.substring(dot) : '';
+    for (let i = 1; i < 1000; i++) {
+      candidate = `${dir}/${stem}_${i}${ext}`;
+      if (!fileIo.accessSync(candidate)) {
+        return candidate;
+      }
+    }
+    return `${dir}/${stem}_${Date.now()}${ext}`;
   }
 
   /** 从 Picker 返回的 URI 里取文件名。 */

@@ -105,4 +105,16 @@ void main() {
       '{"data":{}}',
     );
   });
+
+  test('propagates the user-selected ohos document URI', () async {
+    // 原生侧现在返回用户实际保存位置（file://docs/...），而不是沙箱临时副本。
+    mockPicker((call) async => 'file://docs/storage/Users/current/backup.json');
+
+    final uri = await FilePicker.saveFile(
+      fileName: 'backup.json',
+      bytes: Uint8List.fromList(utf8.encode('{}')),
+    );
+
+    expect(uri, Uri.parse('file://docs/storage/Users/current/backup.json'));
+  });
 }

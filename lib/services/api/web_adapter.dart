@@ -729,7 +729,7 @@ class WebSearchParser {
       seeders: _asInt(_first(values, const ['seedersText', 'seeders'])) ?? 0,
       leechers: _asInt(_first(values, const ['leechersText', 'leechers'])) ?? 0,
       sizeBytes: TypedConverter.parseSizeToBytes(sizeText),
-      createdDate: createDate ?? DateTime.now(),
+      createdDate: createDate ?? DateTime.fromMillisecondsSinceEpoch(0),
       imageList: const [],
       cover: WebAdapterCore.resolveHttpUrl(values['cover'], baseUrl) ?? '',
       downloadStatus: TypedConverter.parseDownloadStatus(
@@ -1194,7 +1194,7 @@ class WebAdapter extends SiteAdapter {
       return TorrentSearchResult(
         pageNumber: pageNumber,
         pageSize: pageSize,
-        total: parsed.items.length * parsed.totalPages,
+        total: parsed.items.length,
         totalPages: parsed.totalPages,
         items: parsed.items,
       );

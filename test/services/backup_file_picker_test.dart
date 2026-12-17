@@ -98,4 +98,11 @@ void main() {
     final uri = Uri.parse('content://documents/document/primary%3Abackup.json');
     expect(filePickerLocation(uri), uri.toString());
   });
+
+  test('saved ohos picker locations keep the docs authority', () {
+    // 鸿蒙 Picker 返回 file://docs/...，authority 是文档提供方而不是主机名。
+    // 转成本地路径会把 docs 段吃掉，变成 /storage/... 这类不存在的路径。
+    final uri = Uri.parse('file://docs/storage/Users/current/backup.json');
+    expect(filePickerLocation(uri), uri.toString());
+  });
 }

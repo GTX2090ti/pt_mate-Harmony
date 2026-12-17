@@ -99,8 +99,9 @@ class SiteConfigService {
           );
         }
       } catch (e) {
-        // 如果某个文件加载失败，跳过该文件继续加载其他文件
-        // Failed to load preset site template from $filePath: $e
+        // 单个站点配置损坏时跳过它并留下日志：之前只有注释，静默跳过会让
+        // 「某个站点从列表里消失」完全无从排查。
+        _logger.w('加载站点模板失败，已跳过 $filePath: $e');
         continue;
       }
     }
@@ -122,6 +123,9 @@ class SiteConfigService {
     Map<String, dynamic> siteJson,
   ) async {
     final siteType = _parseSiteType(siteJson['siteType'] as String?);
+    if (siteType == null) {
+      return siteJson;
+    }
     final defaultTemplate = await _getDefaultTemplateConfig(siteType);
     if (defaultTemplate == null) {
       return siteJson;
@@ -129,11 +133,16 @@ class SiteConfigService {
     return _mergeMissingKeys(siteJson, defaultTemplate);
   }
 
-  static SiteType _parseSiteType(String? siteTypeId) {
-    return SiteType.values.firstWhere(
-      (type) => type.id == (siteTypeId ?? SiteType.mteam.id),
-      orElse: () => SiteType.mteam,
-    );
+  static SiteType? _parseSiteType(String? siteTypeId) {
+    final id = siteTypeId?.trim();
+    if (id == null || id.isEmpty) return SiteType.mteam;
+    for (final type in SiteType.values) {
+      if (type.id == id) return type;
+    }
+    // 未知类型不能静默回退到 M-Team：那会把 M-Team 的模板字段并进别的站点，
+    // 解析失败原因会变得完全不可见。返回 null 表示不做类型默认值合并。
+    _logger.w('未知的站点类型 "$id"，不合并类型默认模板');
+    return null;
   }
 
   /// 仅在目标配置缺少键时才补齐默认值；显式值（包括 false、空对象、空数组）优先。
