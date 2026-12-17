@@ -127,5 +127,71 @@ void main() {
       );
       expect(css.single.text.trim(), 'Beta');
     });
+
+    test('treats bare :nth-child without index as wildcard', () {
+      final rows = harness.findElementBySelector(
+        soup,
+        'table.items > tbody:nth-child > tr:nth-child',
+      );
+      expect(rows, hasLength(2));
+      expect(rows.map((e) => e.attributes['data-row']), ['1', '2']);
+
+      final cells = harness.findElementBySelector(
+        soup,
+        'table.items > tbody > tr:nth-child(1) > td:nth-child',
+      );
+      expect(cells, hasLength(2));
+      expect(cells.map((e) => e.attributes['class']), ['name', 'meta']);
+
+      final anyChild = harness.findElementBySelector(
+        soup,
+        'tr[data-row="1"] > :nth-child',
+      );
+      expect(anyChild, hasLength(2));
+    });
+
+    test('next/prev/nextNode skip whitespace text nodes', () {
+      final spaced = BeautifulSoup('''
+        <html><body>
+          <div id="wrap">
+            <img class="marker" title="Free">
+            <span class="after">After</span>
+            <em class="tail">Tail</em>
+          </div>
+        </body></html>
+      ''');
+
+      expect(
+        harness.findElementBySelector(spaced, 'img.marker > next').single.text.trim(),
+        'After',
+      );
+      expect(
+        harness
+            .findElementBySelector(spaced, 'img.marker > nextNode')
+            .single
+            .text
+            .trim(),
+        'After',
+      );
+      expect(
+        harness.findElementBySelector(spaced, 'span.after > prev').single.attributes['title'],
+        'Free',
+      );
+      expect(
+        harness
+            .findElementBySelector(spaced, 'span.after > previousNode')
+            .single
+            .attributes['title'],
+        'Free',
+      );
+      expect(
+        harness
+            .findElementBySelector(spaced, 'img.marker > next > nextParsed')
+            .single
+            .text
+            .trim(),
+        'After',
+      );
+    });
   });
 }
