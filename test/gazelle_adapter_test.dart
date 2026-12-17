@@ -53,7 +53,7 @@ void main() {
                         'isFreeleech': true,
                         'seeders': 3,
                         'leechers': 1,
-                        'size': 4096,
+                        'size': '1.5 GB',
                         'time': '2025-04-01 15:12:00',
                       },
                     ],
@@ -96,6 +96,7 @@ void main() {
         expect(item.discount, DiscountType.free);
         expect(item.downloadUrl, contains('authkey=configured-authkey'));
         expect(item.downloadUrl, contains('torrent_pass=configured-passkey'));
+        expect(item.sizeBytes, 1610612736);
         expect(receivedCookies, everyElement('session=json-gazelle-cookie'));
       } finally {
         await server.close(force: true);

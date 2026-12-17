@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 
 import '../../models/app_models.dart';
+import '../../utils/format.dart';
 import '../network/network_timeout_settings.dart';
 import 'api_exceptions.dart';
 import 'site_adapter.dart';
@@ -195,7 +196,7 @@ class Unit3dAdapter extends SiteAdapter {
       name: title,
       smallDescr: subhead,
       description: attributes['description'] ?? '',
-      sizeBytes: (attributes['size'] as num?)?.toInt() ?? 0,
+      sizeBytes: FormatUtil.parseSizeToBytes(attributes['size']) ?? 0,
       createdDate: publishDate,
       seeders: (attributes['seeders'] as num?)?.toInt() ?? 0,
       leechers: (attributes['leechers'] as num?)?.toInt() ?? 0,

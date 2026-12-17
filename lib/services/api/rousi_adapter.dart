@@ -86,12 +86,13 @@ class RousiAdapter implements SiteAdapter {
   }
 
   MemberProfile _parseMemberProfile(Map<String, dynamic> data) {
-    final uploadedBytes = (data['uploaded'] ?? 0).toInt();
-    final downloadedBytes = (data['downloaded'] ?? 0).toInt();
+    final uploadedBytes = FormatUtil.parseSizeToBytes(data['uploaded']) ?? 0;
+    final downloadedBytes =
+        FormatUtil.parseSizeToBytes(data['downloaded']) ?? 0;
 
     // seeding_leeching_data
     final slData = data['seeding_leeching_data'] as Map<String, dynamic>?;
-    final seedingSize = slData?['seeding_size']?.toInt();
+    final seedingSize = FormatUtil.parseSizeToBytes(slData?['seeding_size']);
 
     // bonus -> karma
     final bonus = (data['karma'] ?? 0).toDouble();
@@ -238,7 +239,7 @@ class RousiAdapter implements SiteAdapter {
       downloadUrl: null, // 列表不返回下载链接，需详情获取
       seeders: (map['seeders'] ?? 0).toInt(),
       leechers: (map['leechers'] ?? 0).toInt(),
-      sizeBytes: (map['size'] ?? 0).toInt(),
+      sizeBytes: FormatUtil.parseSizeToBytes(map['size']) ?? 0,
       createdDate: Formatters.parseDateTimeCustom(
         map['created_at']?.toString(),
         fieldName: 'createdDate',
