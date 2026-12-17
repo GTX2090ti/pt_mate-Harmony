@@ -485,7 +485,7 @@
           "attribute": "text"
         },
         "downloadStatus": {
-          "selector": "td:nth-child(2) > dev.process > span",
+          "selector": "td:nth-child(2) > div.process > span",
           "attribute": "style",
           "filter": {
             "name": "regexp",
