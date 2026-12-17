@@ -1722,6 +1722,8 @@ class NexusPHPWebAdapter extends SiteAdapter
           validateStatus: (_) => true,
           sendTimeout: _probeImageTimeout,
           receiveTimeout: _probeImageTimeout,
+          // 第三方候选图（如 doubanio.com）可能不在站点域名下，探测不携带 Cookie。
+          extra: const {WebAdapterCore.skipCookieExtraKey: true},
         ),
       );
       final status = response.statusCode ?? 0;
@@ -1745,6 +1747,7 @@ class NexusPHPWebAdapter extends SiteAdapter
           validateStatus: (_) => true,
           sendTimeout: const Duration(seconds: 8),
           receiveTimeout: const Duration(seconds: 8),
+          extra: const {WebAdapterCore.skipCookieExtraKey: true},
         ),
       );
       if (response.statusCode == 200) return url;

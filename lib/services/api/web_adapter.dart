@@ -37,6 +37,27 @@ class WebAdapterCore {
   /// `{name}` 占位符；替换请求参数时高频调用，预编译避免重复构建。
   static final RegExp _placeholderRegExp = RegExp(r'\{([A-Za-z0-9_]+)\}');
 
+  /// 在 [Options.extra] 中置为 true 时，即使是同站请求也不注入站点 Cookie。
+  /// 用于封面探测等不应携带用户凭据的请求。
+  static const String skipCookieExtraKey = 'ptMateSkipCookie';
+
+  /// 请求目标是否与站点 [baseUrl] 同主机（忽略大小写与末尾点号）。
+  ///
+  /// 站点 Cookie 只应发给站点自身，不能随外链图片/第三方主机请求泄露。
+  static bool shouldAttachCookie(Uri requestUri, String baseUrl) {
+    String normalize(String host) {
+      final lower = host.toLowerCase();
+      return lower.endsWith('.') ? lower.substring(0, lower.length - 1) : lower;
+    }
+
+    final targetHost = normalize(requestUri.host);
+    if (targetHost.isEmpty) return false;
+    final baseUri = Uri.tryParse(baseUrl);
+    final siteHost = normalize(baseUri?.host ?? '');
+    if (siteHost.isEmpty) return false;
+    return targetHost == siteHost;
+  }
+
   static Dio createCookieDio(SiteConfig config) {
     final dio = NetworkTimeoutSettings.instance.createDio(
       BaseOptions(
@@ -50,7 +71,10 @@ class WebAdapterCore {
       InterceptorsWrapper(
         onRequest: (options, handler) {
           final cookie = config.cookie;
-          if (cookie != null && cookie.isNotEmpty) {
+          if (cookie != null &&
+              cookie.isNotEmpty &&
+              options.extra[skipCookieExtraKey] != true &&
+              shouldAttachCookie(options.uri, config.baseUrl)) {
             options.headers['Cookie'] = cookie;
           }
           handler.next(options);
