@@ -75,4 +75,12 @@ ohos/HoKit/
 /STATUS-*.md
 /review-*.md
 /log.properties
+# 构建产物与本地工具残留
+$null
+cuttlefish/
+.cxx/
+**/.cxx/
+**/oh_modules/
+ohos/build/
+ohos/har/
 
