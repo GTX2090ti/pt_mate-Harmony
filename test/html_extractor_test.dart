@@ -205,6 +205,16 @@ void main() {
         expect(TypedConverter.parseSizeToBytes('1 TB'), 1099511627776);
       });
 
+      test('should parse sizes with thousands separators', () {
+        expect(TypedConverter.parseSizeToBytes('1,024 MB'), 1073741824);
+        expect(TypedConverter.parseSizeToBytes('2,048.5 KiB'), 2097664);
+        expect(TypedConverter.parseSizeToBytes('1,024'), 1024);
+      });
+
+      test('should parse size embedded in surrounding text', () {
+        expect(TypedConverter.parseSizeToBytes('大小：1.5 GB'), 1610612736);
+      });
+
       test('should handle null', () {
         expect(TypedConverter.parseSizeToBytes(null), 0);
       });

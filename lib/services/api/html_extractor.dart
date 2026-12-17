@@ -152,35 +152,27 @@ class ExtractedValue {
 /// 类型转换工具集合
 /// 纯函数，Isolate 安全
 class TypedConverter {
-  static final RegExp _sizeRegExp = RegExp(r'([\d.]+)\s*(\w+)');
+  /// 文本前后带说明时提取第一个「数字+单位」片段用于兜底解析。
+  static final RegExp _sizeRegExp = RegExp(
+    r'([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]+)',
+  );
 
   /// 解析文件大小字符串为字节数
-  /// 支持: B, KB/KiB, MB/MiB, GB/GiB, TB/TiB
+  /// 支持: B, KB/KiB, MB/MiB, GB/GiB, TB/TiB，以及 `1,024 MB` 等千分位写法。
   static int parseSizeToBytes(String? sizeText) {
     if (sizeText == null || sizeText.isEmpty) return 0;
 
-    final match = _sizeRegExp.firstMatch(sizeText);
+    // 优先复用 FormatUtil 的严格解析（会去掉逗号/空白并校验完整格式）。
+    final direct = FormatUtil.parseSizeToBytes(sizeText);
+    if (direct != null) return direct;
+
+    // 文本前后带说明时，提取第一个「数字+单位」片段再交给 FormatUtil。
+    final normalized = sizeText.replaceAll(',', '');
+    final match = _sizeRegExp.firstMatch(normalized);
     if (match == null) return 0;
-
-    final sizeValue = double.tryParse(match.group(1) ?? '0') ?? 0;
-    final unit = match.group(2)?.toUpperCase() ?? 'B';
-
-    switch (unit) {
-      case 'KB':
-      case 'KIB':
-        return (sizeValue * 1024).round();
-      case 'MB':
-      case 'MIB':
-        return (sizeValue * 1024 * 1024).round();
-      case 'GB':
-      case 'GIB':
-        return (sizeValue * 1024 * 1024 * 1024).round();
-      case 'TB':
-      case 'TIB':
-        return (sizeValue * 1024 * 1024 * 1024 * 1024).round();
-      default:
-        return sizeValue.round();
-    }
+    return FormatUtil.parseSizeToBytes(
+      '${match.group(1)}${match.group(2)}',
+    ) ?? 0;
   }
 
   /// 解析下载状态文本
