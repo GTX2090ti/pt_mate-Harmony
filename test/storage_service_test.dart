@@ -293,6 +293,14 @@ void main() {
     expect(legacy['legacy']!['profile'], isNot(contains('authKey')));
     expect(legacy['legacy']!['profile']!['username'], 'bob');
     expect(legacy['legacy']!['profile']!['uploadedBytes'], 1024);
+    expect(
+      prefs.getString(StorageKeys.healthStatuses),
+      isNot(contains(legacyPass)),
+    );
+    expect(
+      prefs.getString(StorageKeys.healthStatuses),
+      isNot(contains(legacyAuth)),
+    );
 
     await service.mergeHealthStatuses({'site-b': statusJson});
     final mergedRaw = prefs.getString(StorageKeys.healthStatuses)!;

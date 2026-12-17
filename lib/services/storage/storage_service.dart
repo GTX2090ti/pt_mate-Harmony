@@ -6281,13 +6281,24 @@ class StorageService {
       final decoded = jsonDecode(str);
       if (decoded is Map) {
         // 强制转换为 Map<String, Map<String, dynamic>>
-        return decoded.map((key, value) {
+        final sanitized = <String, Map<String, dynamic>>{};
+        decoded.forEach((key, value) {
           final k = key.toString();
           final v = (value is Map)
               ? _sanitizeHealthStatus(value.cast<String, dynamic>())
               : <String, dynamic>{};
-          return MapEntry(k, v);
+          sanitized[k] = v;
         });
+        final sanitizedEncoded = jsonEncode(sanitized);
+        if (sanitizedEncoded != str) {
+          // 旧版本缓存曾把凭据明文落盘：读取时顺手回写清理，失败不影响读取。
+          try {
+            await prefs.setString(StorageKeys.healthStatuses, sanitizedEncoded);
+          } catch (_) {
+            // ignore cleanup write errors
+          }
+        }
+        return sanitized;
       }
     } catch (_) {
       // ignore decode errors
