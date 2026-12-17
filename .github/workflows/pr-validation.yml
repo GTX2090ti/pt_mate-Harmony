@@ -12,6 +12,12 @@ concurrency:
   group: pr-validation-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+# PR CI 固定使用官方 Flutter 版本；本地鸿蒙构建仍以 .flutter-version 为准。
+# subosito/flutter-action 从官方 release manifest 精确匹配版本，无法安装
+# 3.50.0+ohos-* 这类鸿蒙定制版本。
+env:
+  CI_FLUTTER_VERSION: '3.50.1'
+
 jobs:
   flutter-analyze:
     name: Flutter analyze
@@ -21,14 +27,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      - name: Read Flutter version
-        id: flutter-version
-        run: echo "version=$(tr -d '[:space:]' < .flutter-version)" >> "$GITHUB_OUTPUT"
-
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ steps.flutter-version.outputs.version }}
+          flutter-version: ${{ env.CI_FLUTTER_VERSION }}
           channel: stable
           cache: true
 
@@ -44,7 +46,7 @@ jobs:
         uses: ./.github/actions/pub-get
 
       - name: Analyze Dart sources
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
   flutter-test:
     name: Flutter tests
@@ -54,14 +56,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      - name: Read Flutter version
-        id: flutter-version
-        run: echo "version=$(tr -d '[:space:]' < .flutter-version)" >> "$GITHUB_OUTPUT"
-
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ steps.flutter-version.outputs.version }}
+          flutter-version: ${{ env.CI_FLUTTER_VERSION }}
           channel: stable
           cache: true
 

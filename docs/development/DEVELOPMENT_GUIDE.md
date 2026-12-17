@@ -36,7 +36,7 @@ conductor/                     # 早期 Conductor 任务资料（历史规划）
 
 ## 技术栈
 
-- Dart 3.14、Flutter 3.50.x（OHOS 分支；根 README 当前记录 3.50.0+ohos-1.4.3），状态管理使用 Provider
+- Dart 3.14、Flutter 3.50.x（OHOS 分支；根 README 当前记录 3.50.0+ohos-1.4.3，PR CI 固定使用官方 3.50.1），状态管理使用 Provider
 - Dio 用于网络请求与文件下载，HTML 解析使用 `beautiful_soup_dart`、`html` 等
 - `shared_preferences` 保存普通配置，`flutter_secure_storage` 保存敏感凭据
 - `flutter_inappwebview` 本地鸿蒙移植副本用于网页登录与 WebView
@@ -46,7 +46,7 @@ conductor/                     # 早期 Conductor 任务资料（历史规划）
 
 ## 环境准备
 
-1. 安装 Flutter 鸿蒙分支及对应 DevEco Studio / HarmonyOS SDK。当前代码要求 Dart `^3.14.0`、Flutter `>=3.50.0`；根 README 记录的是 Flutter 3.50.0+ohos-1.4.3 / Dart 3.14.0，`.flutter-version` 为 `3.50.0+ohos-1.4.3`。
+1. 安装 Flutter 鸿蒙分支及对应 DevEco Studio / HarmonyOS SDK。当前代码要求 Dart `^3.14.0`、Flutter `>=3.50.0`；根 README 记录的是 Flutter 3.50.0+ohos-1.4.3 / Dart 3.14.0，`.flutter-version` 为 `3.50.0+ohos-1.4.3`，本地鸿蒙构建请使用该版本。PR CI（GitHub Actions）不读取 `.flutter-version`，固定使用官方 `3.50.1`，因为 `subosito/flutter-action` 只能从官方 release manifest 匹配版本，无法安装 `+ohos` 定制版本。
 2. 配置 `flutter.sdk`、`hwsdk.dir` 等本机路径。`ohos/local.properties` 含机器相关路径；提交版本号时只改必要字段，不要顺带提交本机路径变化。
 3. 安装 Dart / Flutter 依赖：
 
