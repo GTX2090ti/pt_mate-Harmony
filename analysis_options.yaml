@@ -10,6 +10,8 @@
 analyzer:
   exclude:
     - build/**
+    # 直接入库的第三方鸿蒙移植包（含示例与独立开发依赖），不参与本应用静态分析
+    - packages/flutter_inappwebview_ohos/**
 include: package:flutter_lints/flutter.yaml
 
 linter:
