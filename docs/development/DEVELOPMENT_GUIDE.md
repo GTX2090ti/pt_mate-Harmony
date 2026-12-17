@@ -46,7 +46,7 @@ conductor/                     # 早期 Conductor 任务资料（历史规划）
 
 ## 环境准备
 
-1. 安装 Flutter 鸿蒙分支及对应 DevEco Studio / HarmonyOS SDK。当前代码要求 Dart `^3.14.0`、Flutter `>=3.50.0`；根 README 记录的是 Flutter 3.50.0+ohos-1.4.3 / Dart 3.14.0，`.flutter-version` 为 `3.50.1`。
+1. 安装 Flutter 鸿蒙分支及对应 DevEco Studio / HarmonyOS SDK。当前代码要求 Dart `^3.14.0`、Flutter `>=3.50.0`；根 README 记录的是 Flutter 3.50.0+ohos-1.4.3 / Dart 3.14.0，`.flutter-version` 为 `3.50.0+ohos-1.4.3`。
 2. 配置 `flutter.sdk`、`hwsdk.dir` 等本机路径。`ohos/local.properties` 含机器相关路径；提交版本号时只改必要字段，不要顺带提交本机路径变化。
 3. 安装 Dart / Flutter 依赖：
 
