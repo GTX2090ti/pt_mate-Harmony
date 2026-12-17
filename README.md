@@ -11,7 +11,6 @@
   <img src="screenshots/5-download-manager.jpg" width="170" alt="下载管理">
   <img src="screenshots/6-free-center.jpg" width="170" alt="免费中心">
   <img src="screenshots/7-site-data.jpg" width="170" alt="站点数据（用户名打码）">
-  <img src="screenshots/8-site-config.jpg" width="170" alt="站点配置（用户名打码）">
 </p>
 
 ## 鸿蒙化适配
