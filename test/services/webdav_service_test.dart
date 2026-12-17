@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pt_mate/services/backup_service.dart';
+import 'package:pt_mate/utils/backup_crypto.dart';
 import 'package:webdav_client/webdav_client.dart' as webdav;
 
 import '../support/webdav_test_support.dart';
@@ -133,9 +134,13 @@ void main() {
         .exportBackupWithWebDAV();
     expect(result, 'WebDAV云端备份');
     expect(harness.client.uploads, hasLength(1));
-    final backup = jsonDecode(
-      utf8.decode(harness.client.uploads.values.single),
-    );
+    final uploadedText = utf8.decode(harness.client.uploads.values.single);
+    expect(uploadedText, isNot(contains('"siteConfigs"')));
+    expect(uploadedText, isNot(contains('"webdavPasswords"')));
+    expect(BackupCipher.isEnvelope(uploadedText), isTrue);
+    final backup =
+        jsonDecode(BackupCipher.decryptEnvelope(uploadedText, 'password'))
+            as Map<String, dynamic>;
     expect(backup['version'], BackupVersion.current);
     expect(await harness.webdavService.getLastSyncTime(), isNotNull);
   });

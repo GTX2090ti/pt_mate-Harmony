@@ -262,7 +262,7 @@ class PigGoAdapter implements SiteAdapter {
       detailUrl: _pageUrl(item, id),
       seeders: _int(item['seeders']) ?? 0,
       leechers: _int(item['leechers']) ?? 0,
-      sizeBytes: _int(item['size']) ?? 0,
+      sizeBytes: FormatUtil.parseSizeToBytes(item['size']) ?? 0,
       createdDate: Formatters.parseDateTimeCustom(
         _text(item['added_at']),
         fieldName: 'added_at',

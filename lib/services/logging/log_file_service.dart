@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import '../../utils/sensitive_data_redactor.dart';
 
 class LogFileService {
   LogFileService._();
@@ -124,8 +126,54 @@ class LogFileService {
     final snapshot = File(
       '${exportDir.path}${Platform.pathSeparator}pt-mate-${_fileNameFor(now)}',
     );
-    return source.copy(snapshot.path);
+    // 导出前逐行脱敏，避免日志中的 passkey / Cookie / token 随分享泄露。
+    final sink = snapshot.openWrite();
+    try {
+      await for (final line in source
+          .openRead()
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())) {
+        sink.writeln(SensitiveDataRedactor.redact(line, maxLength: 0));
+      }
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+    await cleanupShareSnapshots();
+    return snapshot;
   }
+
+  /// 清理导出目录中的旧日志快照。
+  Future<void> cleanupShareSnapshots({
+    Duration maxAge = const Duration(hours: 1),
+  }) async {
+    if (kIsWeb) return;
+    try {
+      final cacheDir = await getTemporaryDirectory();
+      final exportDir = Directory(
+        '${cacheDir.path}${Platform.pathSeparator}log_exports',
+      );
+      if (!await exportDir.exists()) return;
+      final now = DateTime.now();
+      await for (final entity in exportDir.list()) {
+        if (entity is! File) continue;
+        try {
+          final stale = maxAge == Duration.zero ||
+              now.difference((await entity.lastModified())) > maxAge;
+          if (stale) await entity.delete();
+        } catch (_) {}
+      }
+    } catch (_) {
+      // 清理失败不影响导出
+    }
+  }
+
+  /// 纯文本脱敏（供测试与快照导出使用）。
+  @visibleForTesting
+  static String redactLogText(String content) => const LineSplitter()
+      .convert(content)
+      .map((line) => SensitiveDataRedactor.redact(line, maxLength: 0))
+      .join('\n');
 
   Future<String> logsDirectoryPath() async {
     final dir = await _resolveBaseDir();

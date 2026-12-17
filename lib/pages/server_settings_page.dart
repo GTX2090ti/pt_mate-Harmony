@@ -17,6 +17,7 @@ import '../widgets/responsive_layout.dart';
 
 import '../utils/format.dart';
 import '../utils/reorder_haptic_feedback.dart';
+import '../utils/sensitive_data_redactor.dart';
 import '../app.dart';
 import 'package:pt_mate/utils/notification_helper.dart';
 
@@ -2570,7 +2571,7 @@ class _SiteEditPageState extends State<SiteEditPage> {
         await StorageService.instance.mergeHealthStatuses({
           site.id: HealthStatus(
             ok: false,
-            message: e.toString(),
+            message: SensitiveDataRedactor.redactError(e),
             username: null,
             profile: null,
             updatedAt: DateTime.now(),
@@ -2583,7 +2584,7 @@ class _SiteEditPageState extends State<SiteEditPage> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('测试连接失败'),
-          content: Text(e.toString()),
+          content: Text(SensitiveDataRedactor.redactError(e)),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),

@@ -1424,6 +1424,11 @@ class _ExportLogsTile extends StatelessWidget {
     } catch (e) {
       if (!context.mounted) return;
       NotificationHelper.showError(context, '导出日志失败: $e');
+    } finally {
+      // 导出后清理旧快照，避免临时目录长期堆积日志副本。
+      try {
+        await LogFileService.instance.cleanupShareSnapshots();
+      } catch (_) {}
     }
   }
 

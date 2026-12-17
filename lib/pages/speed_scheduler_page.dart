@@ -236,7 +236,7 @@ class _SpeedSchedulerPageState extends State<SpeedSchedulerPage> {
 
   String _fmtLimit(int limitKib) {
     if (limitKib <= 0) return '不限速';
-    return '${FormatUtil.formatSpeed(limitKib * 1024)}';
+    return FormatUtil.formatSpeed(limitKib * 1024);
   }
 }
 

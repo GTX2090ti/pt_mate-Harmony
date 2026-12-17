@@ -31,6 +31,7 @@ import 'package:pt_mate/utils/notification_helper.dart';
 import '../utils/screen_utils.dart';
 import '../utils/detail_page_route.dart';
 import '../utils/motion.dart';
+import '../utils/sensitive_data_redactor.dart';
 import '../services/logging/app_log.dart';
 
 // 自定义Quote标签处理器
@@ -578,7 +579,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = SensitiveDataRedactor.redactError(e, maxLength: 500);
           _loading = false;
         });
       }
@@ -857,7 +858,10 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
               ),
             );
           } else {
-            NotificationHelper.showError(context, '下载失败：$e');
+            NotificationHelper.showError(
+              context,
+              '下载失败：${SensitiveDataRedactor.redactError(e)}',
+            );
           }
         }
       }
@@ -895,7 +899,10 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
         // 添加短暂延迟，确保UI稳定后再显示SnackBar
         await Future.delayed(const Duration(milliseconds: 50));
         if (mounted) {
-          NotificationHelper.showError(context, '收藏操作失败：$e');
+          NotificationHelper.showError(
+        context,
+        '收藏操作失败：${SensitiveDataRedactor.redactError(e)}',
+      );
         }
       }
     }
@@ -1853,7 +1860,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
       NotificationHelper.showInfo(context, '暂无可用链接');
       return;
     }
-    debugPrint('PTM-DEBUG copyDetail: $url');
+    debugPrint(
+      'PTM-DEBUG copyDetail: ${SensitiveDataRedactor.redact(url, maxLength: 200)}',
+    );
     final messenger = ScaffoldMessenger.of(context);
     try {
       await Clipboard.setData(ClipboardData(text: url));
@@ -2307,7 +2316,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
       onTapUrl: (url) {
         // [移植适配-OHOS] 鸿蒙无法打开外部浏览器（launchBrowser 会失败），
         // 因此点击正文中的链接直接复制链接地址到剪贴板。
-        debugPrint('PTM-DEBUG onTapUrl: $url');
+        debugPrint(
+          'PTM-DEBUG onTapUrl: ${SensitiveDataRedactor.redact(url, maxLength: 200)}',
+        );
         try {
           Clipboard.setData(ClipboardData(text: url));
           debugPrint('PTM-DEBUG clipboard ok');
@@ -2723,7 +2734,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
                 onPressed: () async {
                   // [移植适配-OHOS] 鸿蒙无法唤起外部浏览器（launchBrowser 失败），
                   // 改为点击直接复制详情页链接到剪贴板。
-                  debugPrint('PTM-DEBUG copyBtn: $webviewUrl');
+                  debugPrint(
+                    'PTM-DEBUG copyBtn: ${SensitiveDataRedactor.redact(webviewUrl, maxLength: 200)}',
+                  );
                   final messenger = ScaffoldMessenger.of(context);
                   try {
                     await Clipboard.setData(ClipboardData(text: webviewUrl));
@@ -2913,7 +2926,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
                   onReceivedError: (controller, request, error) {
                     if (!mounted) return;
                     debugPrint(
-                      'WebView错误: ${error.description}, URL: ${request.url}, isForMainFrame: ${request.isForMainFrame}',
+                      'WebView错误: ${error.description}, '
+                      'URL: ${SensitiveDataRedactor.redact(request.url.toString(), maxLength: 200)}, '
+                      'isForMainFrame: ${request.isForMainFrame}',
                     );
                     // 只有主页面加载错误才显示错误信息，子资源错误忽略
                     if (request.isForMainFrame == true) {
@@ -2935,7 +2950,10 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
                       });
                     } else {
                       // 子资源加载失败，只打印日志，不影响页面显示
-                      debugPrint('子资源加载失败，忽略: ${request.url}');
+                      debugPrint(
+                        '子资源加载失败，忽略: '
+                        '${SensitiveDataRedactor.redact(request.url.toString(), maxLength: 200)}',
+                      );
                     }
                   },
                   shouldOverrideUrlLoading: (controller, navigationAction) async {

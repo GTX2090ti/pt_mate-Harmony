@@ -34,6 +34,7 @@ class SpeedSchedulerService {
 
   Timer? _timer;
   bool _running = false;
+  bool _ticking = false;
   SpeedScheduleEntry? _lastApplied;
   bool _lastAppliedLoaded = false;
 
@@ -162,6 +163,8 @@ class SpeedSchedulerService {
   }
 
   Future<void> _tick() async {
+    if (_ticking) return;
+    _ticking = true;
     try {
       final enabled = await isEnabled();
       if (!enabled) return;
@@ -215,6 +218,8 @@ class SpeedSchedulerService {
       if (kDebugMode) {
         debugPrint('⏱ 限速调度失败: $e');
       }
+    } finally {
+      _ticking = false;
     }
   }
 

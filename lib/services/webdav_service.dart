@@ -8,6 +8,7 @@ import 'package:webdav_client/webdav_client.dart' as webdav;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_models.dart';
+import '../utils/backup_crypto.dart';
 import 'network/network_timeout_settings.dart';
 import 'network/network_timeouts.dart';
 import 'storage/storage_service.dart';
@@ -295,9 +296,16 @@ class WebDAVService {
           expectedSecureStorageEpoch: epoch,
         );
 
-        // 上传备份文件
+        // 上传前用当前 WebDAV 密码派生密钥做客户端 AES-GCM 加密，
+        // 旧版本上传的明文备份下载时仍可直接读取。
         _storageService.requireSecureStorageOperationEpoch(epoch);
-        final bytes = utf8.encode(backupData);
+        final password = await _storageService.loadWebDAVPassword(config.id);
+        _storageService.requireSecureStorageOperationEpoch(epoch);
+        if (password == null || password.isEmpty) {
+          throw WebDAVException('WebDAV密码不能为空，请检查配置');
+        }
+        final encrypted = BackupCipher.encrypt(backupData, password);
+        final bytes = utf8.encode(encrypted);
         await client.write(remotePath, bytes);
         _storageService.requireSecureStorageOperationEpoch(epoch);
 
@@ -341,11 +349,15 @@ class WebDAVService {
         final bytes = await client.read(remotePath);
         _storageService.requireSecureStorageOperationEpoch(epoch);
 
+        final content = await _decodeBackupContent(
+          utf8.decode(bytes),
+          config,
+        );
         await _setLastSyncTime(
           DateTime.now(),
           expectedSecureStorageEpoch: epoch,
         );
-        return utf8.decode(bytes);
+        return content;
       } on SecureStorageUnavailableException {
         rethrow;
       } catch (e) {
@@ -400,13 +412,34 @@ class WebDAVService {
 
         final bytes = await client.read(remotePath);
         _storageService.requireSecureStorageOperationEpoch(epoch);
-        return utf8.decode(bytes);
+        final content = await _decodeBackupContent(
+          utf8.decode(bytes),
+          _currentConfig!,
+        );
+        return content;
       } on SecureStorageUnavailableException {
         rethrow;
       } catch (e) {
         throw _describeError(e);
       }
     });
+  }
+
+  /// 解密新版 WebDAV 备份；旧版明文 JSON 原样返回以保持兼容。
+  Future<String> _decodeBackupContent(
+    String content,
+    WebDAVConfig config,
+  ) async {
+    if (!BackupCipher.isEnvelope(content)) return content;
+    final password = await _storageService.loadWebDAVPassword(config.id);
+    if (password == null || password.isEmpty) {
+      throw WebDAVException('WebDAV密码不能为空，请检查配置');
+    }
+    try {
+      return BackupCipher.decryptEnvelope(content, password);
+    } on BackupCryptoException catch (e) {
+      throw WebDAVException('WebDAV 备份解密失败：${e.message}');
+    }
   }
 
   // 删除远程备份

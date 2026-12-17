@@ -1,3 +1,8 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+
 import 'downloader_client.dart';
 import 'downloader_config.dart';
 import 'downloader_models.dart';
@@ -15,8 +20,15 @@ class DownloaderFactory {
   /// 客户端缓存
   static final Map<String, DownloaderClient> _clientCache = {};
 
-  /// 密码缓存
-  static final Map<String, String> _passwordCache = {};
+  /// 密码指纹缓存（只保存散列，不保存明文密码）
+  static final Map<String, String> _passwordFingerprintCache = {};
+
+  static String _fingerprint(String password) =>
+      sha256.convert(utf8.encode(password)).toString();
+
+  @visibleForTesting
+  static String? cachedPasswordFingerprintForTest(String configId) =>
+      _passwordFingerprintCache[configId];
 
   /// 获取或创建下载器客户端（带缓存）
   ///
@@ -29,12 +41,14 @@ class DownloaderFactory {
     Function(DownloaderConfig)? onConfigUpdated,
   }) {
     final configId = config.id;
-    final cachedPassword = _passwordCache[configId];
+    final fingerprint = _fingerprint(password);
+    final cachedFingerprint = _passwordFingerprintCache[configId];
 
     // 检查是否需要重新创建客户端
     // 1. 缓存中没有客户端
     // 2. 密码发生变化
-    if (!_clientCache.containsKey(configId) || cachedPassword != password) {
+    if (!_clientCache.containsKey(configId) ||
+        cachedFingerprint != fingerprint) {
       // 清除旧的客户端（如果存在）
       _clientCache.remove(configId);
 
@@ -45,9 +59,9 @@ class DownloaderFactory {
         onConfigUpdated: onConfigUpdated,
       );
 
-      // 缓存客户端和密码
+      // 缓存客户端与密码指纹
       _clientCache[configId] = client;
-      _passwordCache[configId] = password;
+      _passwordFingerprintCache[configId] = fingerprint;
 
       return client;
     }
@@ -143,13 +157,13 @@ class DownloaderFactory {
   /// 清除所有缓存
   static void clearCache() {
     _clientCache.clear();
-    _passwordCache.clear();
+    _passwordFingerprintCache.clear();
   }
 
   /// 清除指定配置的缓存
   static void clearConfigCache(String configId) {
     _clientCache.remove(configId);
-    _passwordCache.remove(configId);
+    _passwordFingerprintCache.remove(configId);
   }
 
   /// 获取缓存的客户端数量

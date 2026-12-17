@@ -4,6 +4,7 @@ import 'package:logger/logger.dart';
 import '../../models/app_models.dart';
 import '../../models/anidb_info.dart';
 import '../../utils/format.dart';
+import '../../utils/sensitive_data_redactor.dart';
 import 'site_adapter.dart';
 import 'api_exceptions.dart';
 import '../site_config_service.dart';
@@ -13,6 +14,7 @@ import 'package:dio/dio.dart';
 import 'package:beautiful_soup_dart/beautiful_soup.dart';
 
 import 'dart:convert';
+import 'dart:io';
 import '../logging/log_file_service.dart';
 import 'nexusphp_helper.dart';
 import 'external_subtitle_detector.dart';
@@ -125,15 +127,56 @@ class NexusPHPWebAdapter extends SiteAdapter
       if (html.length > _maxHtmlDumpLength) {
         html = '${html.substring(0, _maxHtmlDumpLength)}\n... (truncated)';
       }
-      // todo简单脱敏
-      _logger.e('[$tag] rule=$ruleJson');
+      // 落盘与输出前统一脱敏，避免 passkey / Cookie / token 写入日志文件。
+      final safeRule = SensitiveDataRedactor.redact(ruleJson, maxLength: 4000);
+      final safeHtml = SensitiveDataRedactor.redact(html, maxLength: 0);
+      _logger.e('[$tag] rule=$safeRule');
       // 使用 debugPrint 输出 HTML，避免 Logger 的格式化（边框等）导致难以复制
-      debugPrint('HTML=$html');
-      LogFileService.instance.append('[$tag] rule=$ruleJson');
-      LogFileService.instance.append('HTML=$html');
+      debugPrint('HTML=$safeHtml');
+      LogFileService.instance.append('[$tag] rule=$safeRule');
+      LogFileService.instance.append('HTML=$safeHtml');
     } catch (_) {
       // 忽略日志失败
     }
+  }
+
+  /// 调试用 HTML 落盘：仅 debug 构建、按前缀保留最近 5 个文件并清理过期文件。
+  void _scheduleDebugHtmlDump(String prefix, String id, String html) {
+    if (!kDebugMode) return;
+    final safeId = id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final safeHtml = SensitiveDataRedactor.redact(html, maxLength: _maxHtmlDumpLength);
+    LogFileService.instance
+        .logsDirectoryPath()
+        .then((dir) {
+          try {
+            final file = File('$dir/$prefix-$safeId.html');
+            file.writeAsStringSync(safeHtml);
+            final now = DateTime.now();
+            final files =
+                Directory(dir)
+                    .listSync()
+                    .whereType<File>()
+                    .where(
+                      (f) => f.uri.pathSegments.last.startsWith('$prefix-'),
+                    )
+                    .toList()
+                  ..sort(
+                    (a, b) =>
+                        b.lastModifiedSync().compareTo(a.lastModifiedSync()),
+                  );
+            for (var i = 0; i < files.length; i++) {
+              final stale = files[i];
+              final expired = now.difference(stale.lastModifiedSync()) >
+                  const Duration(hours: 24);
+              if (i >= 5 || expired) {
+                try {
+                  stale.deleteSync();
+                } catch (_) {}
+              }
+            }
+          } catch (_) {}
+        })
+        .catchError((_) {});
   }
 
   @override
@@ -714,7 +757,10 @@ class NexusPHPWebAdapter extends SiteAdapter
       );
       for (final item in result.items.take(3)) {
         if (item.cover.isNotEmpty) {
-          debugPrint('🖼️ 封面URL样例[${_siteConfig.name}]: ${item.cover}');
+          debugPrint(
+            '🖼️ 封面URL样例[${_siteConfig.name}]: '
+            '${SensitiveDataRedactor.redact(item.cover, maxLength: 200)}',
+          );
           break;
         }
       }
@@ -752,7 +798,10 @@ class NexusPHPWebAdapter extends SiteAdapter
         }
       }
 
-      _logger.i('NexusPHPWebAdapter: Downloading torrent from $downloadUrl');
+      _logger.i(
+        'NexusPHPWebAdapter: Downloading torrent from '
+        '${SensitiveDataRedactor.redact(downloadUrl, maxLength: 200)}',
+      );
 
       final response = await _dio.get<List<int>>(
         downloadUrl,
@@ -767,8 +816,14 @@ class NexusPHPWebAdapter extends SiteAdapter
       _logger.i(
         'NexusPHPWebAdapter: Download finished. Status: ${response.statusCode}',
       );
-      _logger.d('NexusPHPWebAdapter: Response headers: ${response.headers}');
-      _logger.d('NexusPHPWebAdapter: Final URI: ${response.realUri}');
+      _logger.d(
+        'NexusPHPWebAdapter: Response header names: '
+        '${response.headers.map.keys.toList()}',
+      );
+      _logger.d(
+        'NexusPHPWebAdapter: Final URI: '
+        '${SensitiveDataRedactor.redact(response.realUri.toString(), maxLength: 200)}',
+      );
 
       if (response.realUri.toString().contains('login') ||
           response.realUri.toString().contains('verify')) {
@@ -970,6 +1025,9 @@ class NexusPHPWebAdapter extends SiteAdapter
         final soup = BeautifulSoup(response.data);
         final aniDbInfo = _parseAniDbInfo(soup);
         final infoRows = _parseInfoRows(soup);
+        if (_siteConfig.id.contains('u2share')) {
+          _scheduleDebugHtmlDump('dbg-info', id, response.data.toString());
+        }
 
         // 尝试通过配置获取详情选择器和内容类型
         String extractedContent = '';
@@ -1046,6 +1104,9 @@ class NexusPHPWebAdapter extends SiteAdapter
         if (kDebugMode) {
           _logger.w('NativeDetail: 未能提取到描述内容，回退到 WebView 模式');
         }
+        if (_siteConfig.id.contains('u2share')) {
+          _scheduleDebugHtmlDump('dbg-detail2', id, response.data.toString());
+        }
       } catch (e) {
         // 提取失败，fallback 到 WebView
         if (kDebugMode) {
@@ -1092,14 +1153,17 @@ class NexusPHPWebAdapter extends SiteAdapter
   Future<String?> fetchTorrentCover(String id, {String? anidbId}) async {
     final detailCover = await _resolveDetailCover(id);
     if (detailCover != null) {
-      LogFileService.instance.append('[封面] $id 详情原图: $detailCover');
+      LogFileService.instance.append(
+        '[封面] $id 详情原图: '
+        '${SensitiveDataRedactor.redact(detailCover, maxLength: 200)}',
+      );
       return detailCover;
     }
     // 详情简介里没有图片时，用列表行携带的 AniDB 动画 ID 兜底。
     final aniDbCover = await _resolveAniDbCover(anidbId);
     LogFileService.instance.append(
       '[封面] $id 详情无图, anidbId=${anidbId ?? "无"} '
-      '→ AniDB ${aniDbCover ?? "无"}',
+      '→ AniDB ${aniDbCover == null ? "无" : SensitiveDataRedactor.redact(aniDbCover, maxLength: 200)}',
     );
     return aniDbCover;
   }

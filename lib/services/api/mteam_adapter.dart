@@ -200,7 +200,7 @@ class MTeamAdapter extends SiteAdapter {
           final seederSize =
               (seedData['data'] as Map<String, dynamic>?)?['seederSize'];
           if (seederSize != null) {
-            seedingSizeBytes = FormatUtil.parseInt(seederSize.toString());
+            seedingSizeBytes = FormatUtil.parseSizeToBytes(seederSize);
           }
         }
       } catch (_) {
@@ -232,10 +232,11 @@ class MTeamAdapter extends SiteAdapter {
     final memberStatus = json['memberStatus'] as Map<String, dynamic>?;
     double parseDouble(dynamic v) =>
         v == null ? 0.0 : double.tryParse(v.toString()) ?? 0.0;
-    int parseInt(dynamic v) => FormatUtil.parseInt(v) ?? 0;
 
-    final uploadedBytes = parseInt(mc?['uploaded']);
-    final downloadedBytes = parseInt(mc?['downloaded']);
+    final uploadedBytes =
+        FormatUtil.parseSizeToBytes(mc?['uploaded']) ?? 0;
+    final downloadedBytes =
+        FormatUtil.parseSizeToBytes(mc?['downloaded']) ?? 0;
 
     return MemberProfile(
       username: (json['username'] ?? '').toString(),
@@ -464,7 +465,7 @@ class MTeamAdapter extends SiteAdapter {
       downloadUrl: null,
       seeders: parseInt(status['seeders']),
       leechers: parseInt(status['leechers']),
-      sizeBytes: parseInt(json['size']),
+      sizeBytes: FormatUtil.parseSizeToBytes(json['size']) ?? 0,
       imageList: imgs,
       cover: imgs.isNotEmpty ? imgs.first : '',
       downloadStatus: downloadStatus,

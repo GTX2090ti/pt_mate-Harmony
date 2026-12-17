@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:pt_mate/utils/notification_helper.dart';
+import 'package:pt_mate/utils/sensitive_data_redactor.dart';
 
 class UrlLauncherHelper {
   /// 统一的浏览器唤起方法，支持跨平台，且在 Linux 桌面平台下具备 xdg-open 的强力命令行兜底。
@@ -22,7 +23,8 @@ class UrlLauncherHelper {
         final platformName = defaultTargetPlatform == TargetPlatform.linux
             ? 'Linux'
             : 'Windows';
-        debugPrint('$platformName平台：尝试启动URL: $urlString');
+        final safeUrl = SensitiveDataRedactor.redact(urlString, maxLength: 200);
+        debugPrint('$platformName平台：尝试启动URL: $safeUrl');
 
         try {
           // 1. 尝试使用官方 url_launcher 启动
@@ -54,7 +56,9 @@ class UrlLauncherHelper {
         }
       }
     } catch (e) {
-      debugPrint('唤起浏览器失败：$e');
+      debugPrint(
+        '唤起浏览器失败：${SensitiveDataRedactor.redact(e.toString())}',
+      );
       // 唤起失败时退化为「复制链接」，用户仍能拿到地址手动访问。
       // 鸿蒙尤其需要：url_launcher 官方无 ohos 端口，唤起必然失败。
       final copied = await _copyLink(urlString);
@@ -74,7 +78,9 @@ class UrlLauncherHelper {
   static Future<bool> _copyLink(String urlString) async {
     try {
       await Clipboard.setData(ClipboardData(text: urlString));
-      debugPrint('链接已复制到剪贴板：$urlString');
+      debugPrint(
+        '链接已复制到剪贴板：${SensitiveDataRedactor.redact(urlString, maxLength: 200)}',
+      );
       return true;
     } catch (e) {
       debugPrint('复制链接失败：$e');

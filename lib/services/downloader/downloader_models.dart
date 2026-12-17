@@ -909,30 +909,30 @@ class TorrentPeer {
   }
 
   factory TorrentPeer.fromJson(Map<String, dynamic> json) {
-    int _num(dynamic v) =>
+    int numVal(dynamic v) =>
         v is int ? v : (FormatUtil.parseInt(v) ?? 0);
-    double _dbl(dynamic v) =>
+    double dblVal(dynamic v) =>
         v is double
             ? v
             : (v is int
                   ? v.toDouble()
                   : (double.tryParse('$v') ?? 0.0));
-    String _str(dynamic v) => v?.toString() ?? '';
+    String strVal(dynamic v) => v?.toString() ?? '';
     return TorrentPeer(
-      peerId: _str(json['peer_id']),
-      ip: _str(json['ip']),
-      port: _num(json['port']),
-      client: _str(json['client']),
-      connectionType: _num(json['connection_type']),
-      country: _str(json['country']),
-      dlSpeed: _num(json['dl_speed']),
-      upSpeed: _num(json['up_speed']),
-      downloaded: _num(json['downloaded']),
-      uploaded: _num(json['uploaded']),
-      flags: _str(json['flags']),
-      flagsDesc: _str(json['flags_desc']),
-      progress: _dbl(json['progress']),
-      relevance: _dbl(json['relevance']),
+      peerId: strVal(json['peer_id']),
+      ip: strVal(json['ip']),
+      port: numVal(json['port']),
+      client: strVal(json['client']),
+      connectionType: numVal(json['connection_type']),
+      country: strVal(json['country']),
+      dlSpeed: numVal(json['dl_speed']),
+      upSpeed: numVal(json['up_speed']),
+      downloaded: numVal(json['downloaded']),
+      uploaded: numVal(json['uploaded']),
+      flags: strVal(json['flags']),
+      flagsDesc: strVal(json['flags_desc']),
+      progress: dblVal(json['progress']),
+      relevance: dblVal(json['relevance']),
     );
   }
 }
@@ -982,19 +982,19 @@ class TorrentFile {
   bool get selected => priority != 0;
 
   factory TorrentFile.fromJson(Map<String, dynamic> json) {
-    int _num(dynamic v) => v is int ? v : (FormatUtil.parseInt(v) ?? 0);
-    double _dbl(dynamic v) =>
+    int numVal(dynamic v) => v is int ? v : (FormatUtil.parseInt(v) ?? 0);
+    double dblVal(dynamic v) =>
         v is double
             ? v
             : (v is int
                   ? v.toDouble()
                   : (double.tryParse('$v') ?? 0.0));
     return TorrentFile(
-      index: _num(json['index']),
+      index: numVal(json['index']),
       name: json['name']?.toString() ?? '',
-      size: _num(json['size']),
-      progress: _dbl(json['progress']),
-      priority: _num(json['priority']),
+      size: numVal(json['size']),
+      progress: dblVal(json['progress']),
+      priority: numVal(json['priority']),
       isSeed: json['is_seed'] == true,
     );
   }

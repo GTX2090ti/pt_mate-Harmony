@@ -143,7 +143,8 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> {
               return Future.value(true);
             };
           }
-          client.badCertificateCallback = (cert, host, port) => true;
+          // 连通性测试请求的是公网 HTTPS 地址，保持系统证书校验；
+          // 仅在下载器配置显式开启 allowSelfSignedCert 时才允许自签证书。
           return client;
         },
       );

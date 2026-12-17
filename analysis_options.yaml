@@ -12,6 +12,13 @@ analyzer:
     - build/**
     # 直接入库的第三方鸿蒙移植包（含示例与独立开发依赖），不参与本应用静态分析
     - packages/flutter_inappwebview_ohos/**
+    - packages/file_picker_ohos/**
+    - packages/flutter_secure_storage_ohos/**
+  errors:
+    # Flutter-OH 工具链的 flutter/material 成员统一标记为 material_ui 弃用提示，
+    # 但鸿蒙 fork 迁移到 material_ui 会因 TargetPlatform.ohos 穷尽 switch 编译失败，
+    # 因此保留官方 material，忽略该弃用提示。
+    deprecated_member_use: ignore
 include: package:flutter_lints/flutter.yaml
 
 linter:

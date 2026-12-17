@@ -398,6 +398,10 @@ void main() {
       cover: '',
     );
 
+    test('全局并发上限与文档一致为 2', () {
+      expect(TorrentCoverService.maxConcurrent, 2);
+    });
+
     test('10 分钟内算冷却，超过后允许重试', () {
       final now = DateTime(2026, 12, 5, 12);
       expect(
@@ -435,6 +439,104 @@ void main() {
       expect(await service.resolve(failedSite, torrent), isNull);
       expect(await service.resolve(failedSite, torrent), isNull);
       expect(calls, 1);
+    });
+
+    test('迁移旧版封面缓存并对持久化条目做数量与过期上限', () async {
+      final service = TorrentCoverService.instance;
+      service.resetForTest();
+      addTearDown(service.resetForTest);
+
+      final now = DateTime.now();
+      final expiredTs = now
+          .subtract(TorrentCoverService.cacheEntryTtl + const Duration(days: 1))
+          .millisecondsSinceEpoch;
+      final entries = <String, dynamic>{
+        'v4:site-x:keep': {
+          'url': 'https://img.example/keep.jpg',
+          'ts': now.millisecondsSinceEpoch,
+        },
+        'v4:site-x:expired': {
+          'url': 'https://img.example/expired.jpg',
+          'ts': expiredTs,
+        },
+      };
+      for (var i = 0; i < TorrentCoverService.maxCacheEntries + 20; i++) {
+        entries['v4:site-bulk:$i'] = {
+          'url': 'https://img.example/$i.jpg',
+          'ts': now.millisecondsSinceEpoch - i,
+        };
+      }
+      SharedPreferences.setMockInitialValues({
+        'app.torrentCoverCache': jsonEncode({
+          'v': 2,
+          'entries': entries,
+        }),
+      });
+
+      final lazySite = site(
+        type: SiteType.nexusphpweb,
+        lazyCover: true,
+        id: 'site-new',
+      );
+      service.debugFetchCover = (_, _) async => 'https://img.example/new.jpg';
+      expect(
+        await service.resolve(lazySite, item('new-item')),
+        'https://img.example/new.jpg',
+      );
+      await service.flushPersistForTest();
+
+      final prefs = await SharedPreferences.getInstance();
+      final persisted =
+          jsonDecode(prefs.getString('app.torrentCoverCache')!)
+              as Map<String, dynamic>;
+      final persistedEntries = persisted['entries'] as Map<String, dynamic>;
+      expect(persisted['v'], 2);
+      expect(
+        persistedEntries.length,
+        lessThanOrEqualTo(TorrentCoverService.maxCacheEntries),
+      );
+      expect(persistedEntries.containsKey('v4:site-x:expired'), isFalse);
+      expect(persistedEntries.containsKey('v4:site-x:keep'), isTrue);
+      expect(persistedEntries.containsKey('v4:site-new:new-item'), isTrue);
+    });
+
+    test('兼容读取旧版 Map<String,String> 封面缓存并升级格式', () async {
+      final service = TorrentCoverService.instance;
+      service.resetForTest();
+      addTearDown(service.resetForTest);
+
+      SharedPreferences.setMockInitialValues({
+        'app.torrentCoverCache': jsonEncode({
+          'v4:site-old:legacy': 'https://img.example/legacy.jpg',
+        }),
+      });
+
+      final lazySite = site(
+        type: SiteType.nexusphpweb,
+        lazyCover: true,
+        id: 'site-legacy',
+      );
+      service.debugFetchCover = (_, _) async => 'https://img.example/new.jpg';
+      expect(
+        await service.resolve(lazySite, item('item-1')),
+        'https://img.example/new.jpg',
+      );
+      await service.flushPersistForTest();
+
+      final prefs = await SharedPreferences.getInstance();
+      final persisted =
+          jsonDecode(prefs.getString('app.torrentCoverCache')!)
+              as Map<String, dynamic>;
+      final persistedEntries = persisted['entries'] as Map<String, dynamic>;
+      expect(persisted['v'], 2);
+      expect(
+        (persistedEntries['v4:site-old:legacy'] as Map)['url'],
+        'https://img.example/legacy.jpg',
+      );
+      expect(
+        (persistedEntries['v4:site-legacy:item-1'] as Map)['url'],
+        'https://img.example/new.jpg',
+      );
     });
   });
 }

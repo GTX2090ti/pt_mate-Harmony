@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/app_models.dart';
+import '../utils/backup_crypto.dart';
 import '../utils/backup_migrators.dart';
 import '../utils/file_picker_utils.dart';
 import 'downloader/downloader_config.dart';
@@ -87,15 +88,20 @@ class BackupService {
 
   BackupService(this._storageService) : _webdavService = WebDAVService.instance;
 
-  Future<_PreparedBackupFile>
-  _prepareBackupFile() => _storageService.runWithCurrentSecureStorageOperation((
+  Future<_PreparedBackupFile> _prepareBackupFile({
+    String? encryptionPassword,
+  }) => _storageService.runWithCurrentSecureStorageOperation((
     epoch,
   ) async {
     final backup = await _createBackupInCurrentEpoch();
     final timestamp = backup.timestamp.toIso8601String().replaceAll(':', '-');
     final fileName =
         '$_backupFilePrefix${backup.version}_$timestamp$_backupFileExtension';
-    final backupContent = jsonEncode(backup.toJson());
+    final plaintext = jsonEncode(backup.toJson());
+    final backupContent =
+        encryptionPassword != null && encryptionPassword.isNotEmpty
+        ? BackupCipher.encrypt(plaintext, encryptionPassword)
+        : plaintext;
 
     return _PreparedBackupFile(
       fileName: fileName,
@@ -288,10 +294,13 @@ class BackupService {
   // 导出备份到文件
   Future<String?> exportBackup({
     void Function(String message)? onProgress,
+    String? encryptionPassword,
   }) async {
     try {
       onProgress?.call('正在创建备份...');
-      final prepared = await _prepareBackupFile();
+      final prepared = await _prepareBackupFile(
+        encryptionPassword: encryptionPassword,
+      );
       _storageService.requireSecureStorageOperationEpoch(
         prepared.secureStorageEpoch,
       );
@@ -384,7 +393,9 @@ class BackupService {
   }
 
   // 从文件导入备份
-  Future<BackupData?> importBackup() async {
+  Future<BackupData?> importBackup({
+    Future<String?> Function()? requestPassword,
+  }) async {
     try {
       final result = await FilePicker.pickFile(
         type: FileType.custom,
@@ -397,20 +408,53 @@ class BackupService {
         // SAF 文档返回的是 content:// URI，没有可读的文件路径；鸿蒙侧
         // 实现的 OhosPlatformFile 则落到沙箱真实路径，两边都能读。
         final content = utf8.decode(await result.readAsBytes());
-        var json = jsonDecode(content) as Map<String, dynamic>;
+        final json = await parseBackupContent(
+          content,
+          requestPassword: requestPassword,
+        );
 
         // 检查是否需要数据迁移
         final backupVersion = json['version'] as String? ?? '1.0.0';
-        if (backupVersion != BackupVersion.current) {
-          json = BackupMigrationManager.migrate(json, BackupVersion.current);
-        }
+        final migrated = backupVersion != BackupVersion.current
+            ? BackupMigrationManager.migrate(json, BackupVersion.current)
+            : json;
 
-        return BackupData.fromJson(json);
+        return BackupData.fromJson(migrated);
       }
       return null;
+    } on BackupCryptoException catch (e) {
+      throw BackupException('导入备份失败: ${e.message}');
     } catch (e) {
       throw BackupException('导入备份失败: $e');
     }
+  }
+
+  /// 解析备份文本；兼容旧版明文备份与新版 AES-GCM 加密信封。
+  Future<Map<String, dynamic>> parseBackupContent(
+    String content, {
+    Future<String?> Function()? requestPassword,
+  }) async {
+    var text = content;
+    if (BackupCipher.isEnvelope(text)) {
+      final password = await requestPassword?.call();
+      if (password == null || password.isEmpty) {
+        throw const BackupCryptoException('备份已加密，需要输入密码才能导入');
+      }
+      text = BackupCipher.decryptEnvelope(text, password);
+    }
+    return jsonDecode(text) as Map<String, dynamic>;
+  }
+
+  Future<String> _decodeWebdavContent(String content) async {
+    if (!BackupCipher.isEnvelope(content)) return content;
+    final config = await _webdavService.loadConfig();
+    final password = config == null
+        ? null
+        : await _storageService.loadWebDAVPassword(config.id);
+    if (password == null || password.isEmpty) {
+      throw const BackupCryptoException('无法解密 WebDAV 备份：缺少 WebDAV 密码');
+    }
+    return BackupCipher.decryptEnvelope(content, password);
   }
 
   // 恢复备份
@@ -765,7 +809,8 @@ class BackupService {
         return null; // 没有找到备份文件
       }
 
-      var json = jsonDecode(backupContent) as Map<String, dynamic>;
+      final decodedContent = await _decodeWebdavContent(backupContent);
+      var json = jsonDecode(decodedContent) as Map<String, dynamic>;
 
       // 检查是否需要数据迁移
       final backupVersion = json['version'] as String? ?? '1.0.0';
@@ -774,6 +819,8 @@ class BackupService {
       }
 
       return BackupData.fromJson(json);
+    } on BackupCryptoException catch (e) {
+      throw BackupException('从WebDAV导入备份失败: ${e.message}');
     } on SecureStorageUnavailableException {
       rethrow;
     } catch (e) {
@@ -810,7 +857,8 @@ class BackupService {
         return null;
       }
 
-      var json = jsonDecode(backupContent) as Map<String, dynamic>;
+      final decodedContent = await _decodeWebdavContent(backupContent);
+      var json = jsonDecode(decodedContent) as Map<String, dynamic>;
 
       // 检查是否需要数据迁移
       final backupVersion = json['version'] as String? ?? '1.0.0';
@@ -819,6 +867,8 @@ class BackupService {
       }
 
       return BackupData.fromJson(json);
+    } on BackupCryptoException catch (e) {
+      throw BackupException('从WebDAV下载备份失败: ${e.message}');
     } on SecureStorageUnavailableException {
       rethrow;
     } catch (e) {

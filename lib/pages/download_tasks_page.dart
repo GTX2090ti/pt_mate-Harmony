@@ -154,6 +154,7 @@ List<DownloadTask> filterVisibleTasks({
 class _DownloadTasksPageState extends State<DownloadTasksPage> {
   Timer? _refreshTimer;
   StreamSubscription<String>? _configChangeSubscription;
+  Future<void>? _inFlightTaskLoad;
 
   // 状态变量
   bool _isLoading = true;
@@ -228,6 +229,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
 
   // 启动自动刷新（间隔从设置读取）
   void _startAutoRefresh() {
+    _refreshTimer?.cancel();
     StorageService.instance.loadDownloadTasksRefreshInterval().then((seconds) {
       if (!mounted) return;
       _refreshTimer = Timer.periodic(Duration(seconds: seconds), (timer) {
@@ -323,8 +325,23 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     }
   }
 
-  // 加载下载任务
-  Future<void> _loadTasks({bool silent = false}) async {
+  // 加载下载任务（同一时刻只允许一个请求在途，避免轮询与手动刷新并发）
+  Future<void> _loadTasks({bool silent = false}) {
+    final inFlight = _inFlightTaskLoad;
+    if (inFlight != null) return inFlight;
+
+    late final Future<void> tracked;
+    final future = _loadTasksInternal(silent: silent);
+    tracked = future.whenComplete(() {
+      if (identical(_inFlightTaskLoad, tracked)) {
+        _inFlightTaskLoad = null;
+      }
+    });
+    _inFlightTaskLoad = tracked;
+    return tracked;
+  }
+
+  Future<void> _loadTasksInternal({required bool silent}) async {
     if (_downloaderConfig == null || _password == null) return;
 
     if (!silent) {
@@ -348,6 +365,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       final tasks = futures[0] as List<DownloadTask>;
       final ready = SeedHealthMonitor.findReadyToDelete(tasks, seedConfig);
 
+      if (!mounted) return;
       setState(() {
         _tasks = tasks;
         _serverState = futures[1] as ServerState;
@@ -365,7 +383,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       });
     } catch (e) {
       // 静默模式下不更新错误状态，避免干扰用户
-      if (!silent) {
+      if (!silent && mounted) {
         setState(() {
           _isLoading = false;
           _errorMessage = _friendlyTaskError(e);
@@ -839,7 +857,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       if (!mounted) return;
       NotificationHelper.showInfo(
         context,
-        '已暂停 ' + _selectedHashes.length.toString() + ' 个任务',
+        '已暂停 ${_selectedHashes.length} 个任务',
       );
       setState(() {
         _selectionMode = false;
@@ -848,7 +866,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       await _loadTasks(silent: true);
     } catch (e) {
       if (!mounted) return;
-      NotificationHelper.showError(context, '批量暂停失败: ' + e.toString());
+      NotificationHelper.showError(context, '批量暂停失败: $e');
     }
   }
 
@@ -860,7 +878,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       if (!mounted) return;
       NotificationHelper.showInfo(
         context,
-        '已恢复 ' + _selectedHashes.length.toString() + ' 个任务',
+        '已恢复 ${_selectedHashes.length} 个任务',
       );
       setState(() {
         _selectionMode = false;
@@ -869,7 +887,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       await _loadTasks(silent: true);
     } catch (e) {
       if (!mounted) return;
-      NotificationHelper.showError(context, '批量恢复失败: ' + e.toString());
+      NotificationHelper.showError(context, '批量恢复失败: $e');
     }
   }
 
@@ -899,7 +917,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       if (!mounted) return;
       NotificationHelper.showInfo(
         context,
-        '已删除 ' + _selectedHashes.length.toString() + ' 个任务',
+        '已删除 ${_selectedHashes.length} 个任务',
       );
       setState(() {
         _selectionMode = false;
@@ -908,7 +926,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       await _loadTasks(silent: true);
     } catch (e) {
       if (!mounted) return;
-      NotificationHelper.showError(context, '批量删除失败: ' + e.toString());
+      NotificationHelper.showError(context, '批量删除失败: $e');
     }
   }
 
@@ -961,6 +979,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       allowCreate: true,
     );
     if (category == null) return;
+    if (!mounted) return;
     final count = _selectedHashes.length;
     final confirm = await showDialog<bool>(
       context: context,
@@ -1271,7 +1290,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       if (!mounted) return;
       NotificationHelper.showInfo(
         context,
-        '已发起 ' + _selectedHashes.length.toString() + ' 个任务校验',
+        '已发起 ${_selectedHashes.length} 个任务校验',
       );
       setState(() {
         _selectionMode = false;
@@ -1279,7 +1298,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       });
     } catch (e) {
       if (!mounted) return;
-      NotificationHelper.showError(context, '批量校验失败: ' + e.toString());
+      NotificationHelper.showError(context, '批量校验失败: $e');
     }
   }
 
@@ -1291,7 +1310,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       if (!mounted) return;
       NotificationHelper.showInfo(
         context,
-        '已重新宣告 ' + _selectedHashes.length.toString() + ' 个任务',
+        '已重新宣告 ${_selectedHashes.length} 个任务',
       );
       setState(() {
         _selectionMode = false;
@@ -1299,7 +1318,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       });
     } catch (e) {
       if (!mounted) return;
-      NotificationHelper.showError(context, '批量重新宣告失败: ' + e.toString());
+      NotificationHelper.showError(context, '批量重新宣告失败: $e');
     }
   }
 
@@ -1470,9 +1489,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '磁盘空间不足：剩余 ' +
-                      Formatters.dataFromBytes(_serverState!.freeSpaceOnDisk) +
-                      '，点击查看详情',
+                  '磁盘空间不足：剩余 ${Formatters.dataFromBytes(_serverState!.freeSpaceOnDisk)}，点击查看详情',
                   style: TextStyle(
                     fontSize: 12,
                     color: Theme.of(context).colorScheme.onErrorContainer,
@@ -1503,7 +1520,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  _readyToDelete.length.toString() + ' 个任务已达可删种标准，点击查看',
+                  '${_readyToDelete.length} 个任务已达可删种标准，点击查看',
                   style: TextStyle(fontSize: 12, color: Colors.green.shade800),
                 ),
               ),

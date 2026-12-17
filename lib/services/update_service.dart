@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
@@ -10,7 +11,8 @@ import 'device_id_service.dart';
 import 'network/network_timeout_settings.dart';
 
 class UpdateService {
-  static const String _baseUrl = 'https://ptmate.fly2sky.dpdns.org';
+  static const String defaultBaseUrl = 'https://ptmate.fly2sky.dpdns.org';
+  String _baseUrl = defaultBaseUrl;
   static const String _lastCheckKey = 'last_update_check';
   static const String _betaOptInKey = 'enable_beta_updates';
   static const String _suppressAutoDialogKey = 'suppress_auto_update_dialog';
@@ -130,9 +132,29 @@ class UpdateService {
     return null;
   }
 
+  /// 规范化并校验更新服务器地址；不合法时返回 null。
+  static String? normalizeServerUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.host.isEmpty) return null;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'https' && scheme != 'http') return null;
+    if (uri.userInfo.isNotEmpty) return null;
+    final withoutSlash = trimmed.endsWith('/')
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
+    return withoutSlash;
+  }
+
   /// 设置服务器地址（用于配置）
   void setServerUrl(String url) {
-    _dio.options.baseUrl = url;
+    final normalized = normalizeServerUrl(url);
+    if (normalized == null) {
+      throw ArgumentError.value(url, 'url', '无效的更新服务器地址');
+    }
+    _baseUrl = normalized;
+    _dio.options.baseUrl = normalized;
   }
 
   /// 测试服务器连接
@@ -188,10 +210,25 @@ class UpdateService {
 
 /// 更新检查结果
 class UpdateCheckResult {
+  /// 允许下发更新下载地址的主机白名单。
+  static const Set<String> allowedDownloadHosts = {
+    'github.com',
+    'www.github.com',
+    'api.github.com',
+    'objects.githubusercontent.com',
+    'github-releases.githubusercontent.com',
+    'release-assets.githubusercontent.com',
+    'raw.githubusercontent.com',
+    'ptmate.fly2sky.dpdns.org',
+  };
+
+  static final RegExp _sha256Hex = RegExp(r'^[a-fA-F0-9]{64}$');
+
   final bool hasUpdate;
   final String? latestVersion;
   final String? releaseNotes;
   final String? downloadUrl;
+  final String? sha256;
   final bool isPreRelease;
 
   UpdateCheckResult({
@@ -199,16 +236,49 @@ class UpdateCheckResult {
     this.latestVersion,
     this.releaseNotes,
     this.downloadUrl,
+    this.sha256,
     this.isPreRelease = false,
   });
+
+  /// 校验下载地址：仅允许 HTTPS 且主机在白名单内。
+  static String? sanitizeDownloadUrl(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
+    if (uri.scheme.toLowerCase() != 'https') return null;
+    if (uri.userInfo.isNotEmpty) return null;
+    if (!allowedDownloadHosts.contains(uri.host.toLowerCase())) return null;
+    return trimmed;
+  }
+
+  /// 兼容 `sha256` / `download_sha256` 字段，仅接受 64 位十六进制。
+  static String? normalizeSha256(dynamic raw) {
+    if (raw is! String) return null;
+    final value = raw.trim();
+    if (!_sha256Hex.hasMatch(value)) return null;
+    return value.toLowerCase();
+  }
+
+  static String _sha256HexOf(List<int> bytes) =>
+      crypto.sha256.convert(bytes).toString();
+
+  /// 若结果携带 sha256，则校验字节内容是否匹配；未携带时返回 true。
+  bool verifySha256(List<int> bytes) {
+    final expected = sha256;
+    if (expected == null || expected.isEmpty) return true;
+    return _sha256HexOf(bytes) == expected;
+  }
 
   factory UpdateCheckResult.fromJson(Map<String, dynamic> json) {
     final latest = json['latest_version'] as String?;
     return UpdateCheckResult(
-      hasUpdate: json['has_update'] ?? false,
+      hasUpdate: json['has_update'] == true,
       latestVersion: latest,
       releaseNotes: json['release_notes'],
-      downloadUrl: json['download_url'],
+      downloadUrl: sanitizeDownloadUrl(json['download_url'] as String?),
+      sha256: normalizeSha256(json['sha256'] ?? json['download_sha256']),
       isPreRelease: _isPreReleaseVersion(latest),
     );
   }
@@ -219,6 +289,7 @@ class UpdateCheckResult {
       'latest_version': latestVersion,
       'release_notes': releaseNotes,
       'download_url': downloadUrl,
+      if (sha256 != null) 'sha256': sha256,
       'is_pre_release': isPreRelease,
     };
   }

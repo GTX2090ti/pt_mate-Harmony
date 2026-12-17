@@ -13,6 +13,7 @@ import '../network/network_timeouts.dart';
 
 import '../../utils/format.dart';
 import '../../utils/download_url_utils.dart';
+import '../../utils/sensitive_data_redactor.dart';
 import 'downloader_client.dart';
 import 'downloader_config.dart';
 import 'downloader_models.dart';
@@ -125,10 +126,16 @@ class TransmissionClient
         if (result == 'success') {
           return responseData['arguments'] as Map<String, dynamic>? ?? {};
         } else {
-          throw Exception('RPC request failed: $result');
+          throw Exception(
+            'RPC request failed: '
+            '${SensitiveDataRedactor.redact(result, maxLength: 160)}',
+          );
         }
       } else {
-        throw HttpException('HTTP ${response.statusCode}: ${response.data}');
+        throw HttpException(
+          'HTTP ${response.statusCode}: '
+          '${SensitiveDataRedactor.redact(response.data?.toString(), maxLength: 160)}',
+        );
       }
     } on DioException catch (e) {
       if (isTimeoutError(e)) rethrow;
@@ -152,11 +159,14 @@ class TransmissionClient
 
       if (e.response?.statusCode != null && e.response!.statusCode! >= 400) {
         throw HttpException(
-          'HTTP ${e.response!.statusCode}: ${e.response!.data}',
+          'HTTP ${e.response!.statusCode}: '
+          '${SensitiveDataRedactor.redact(e.response!.data?.toString(), maxLength: 160)}',
         );
       }
 
-      throw Exception('Request failed: ${e.message}');
+      throw Exception(
+        'Request failed: ${SensitiveDataRedactor.redact(e.message, maxLength: 160)}',
+      );
     }
   }
 

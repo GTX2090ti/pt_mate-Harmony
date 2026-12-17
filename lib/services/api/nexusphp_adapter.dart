@@ -233,7 +233,8 @@ class NexusPHPAdapter with NexusPHPHelper implements SiteAdapter {
 
       if (kDebugMode) {
         _logger.d(
-          'NexusPHPAdapter.searchTorrents raw response: ${response.data}',
+          'NexusPHPAdapter.searchTorrents raw response: status=${response.statusCode} '
+          'type=${response.data.runtimeType}',
         );
       }
 

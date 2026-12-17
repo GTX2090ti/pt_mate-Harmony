@@ -130,11 +130,11 @@ mixin BaseWebAdapterMixin {
   static final RegExp _nthChildWithParenRegExp = RegExp(
     r'^([^:]*):nth-child\((\d+)\)',
   );
-  static final RegExp _nthChildRegExp = RegExp(r'^([^:]+):nth-child$');
+  static final RegExp _nthChildRegExp = RegExp(r'^([^:]*):nth-child$');
   static final RegExp _nthNodeWithParenRegExp = RegExp(
     r'^([^:]*):nth-node\((\d+)\)',
   );
-  static final RegExp _nthNodeRegExp = RegExp(r'^([^:]+):nth-node$');
+  static final RegExp _nthNodeRegExp = RegExp(r'^([^:]*):nth-node$');
   static final RegExp _filterGroupRegExp = RegExp(r'\$(\d+)');
   static final RegExp _singleQuoteRegExp = RegExp(r"^'(.*)'$");
   static final RegExp _doubleQuoteRegExp = RegExp(r'^"(.*)"$');
@@ -279,7 +279,8 @@ mixin BaseWebAdapterMixin {
         if (nthChildMatch != null) {
           return _SelectorPlan(
             selector: selector,
-            nthChildTag: _emptyToNull(nthChildMatch.group(1)?.trim()),
+            // 无参数写法（如 tbody:nth-child / :nth-child）按通配处理。
+            nthChildTag: _emptyToNull(nthChildMatch.group(1)?.trim()) ?? '*',
           );
         }
       }
@@ -304,7 +305,7 @@ mixin BaseWebAdapterMixin {
         if (nthNodeMatch != null) {
           return _SelectorPlan(
             selector: selector,
-            nthNodeTag: _emptyToNull(nthNodeMatch.group(1)?.trim()),
+            nthNodeTag: _emptyToNull(nthNodeMatch.group(1)?.trim()) ?? '*',
           );
         }
       }
@@ -374,14 +375,14 @@ mixin BaseWebAdapterMixin {
         List<dynamic> next = [];
         for (final element in current) {
           if (part == 'next') {
-            // 处理 next 关键字，获取下一个兄弟元素
-            final nextSibling = element.nextSibling;
+            // 处理 next 关键字，获取下一个兄弟元素（跳过空白文本节点）
+            final nextSibling = _elementSibling(element, forward: true);
             if (nextSibling != null) {
               next.add(nextSibling);
             }
           } else if (part == 'prev') {
-            // 处理 prev 关键字，获取上一个兄弟元素
-            final previousSibling = element.previousSibling;
+            // 处理 prev 关键字，获取上一个兄弟元素（跳过空白文本节点）
+            final previousSibling = _elementSibling(element, forward: false);
             if (previousSibling != null) {
               next.add(previousSibling);
             }
@@ -398,34 +399,16 @@ mixin BaseWebAdapterMixin {
               next.add(prevParsed);
             }
           } else if (part == 'nextNode') {
-            // 处理 nextNode 关键字，通过 parent.nodes 精准获取下一个兄弟节点
-            final parent = element.parent;
-            if (parent != null) {
-              final nodes = parent.nodes;
-              final currentHtml = element.outerHtml;
-              for (int i = 0; i < nodes.length; i++) {
-                if (nodes[i].outerHtml == currentHtml) {
-                  if (i + 1 < nodes.length) {
-                    next.add(nodes[i + 1]);
-                  }
-                  break;
-                }
-              }
+            // 处理 nextNode 关键字：与 next 一致，只返回下一个兄弟元素节点。
+            final nextParsed = _elementSibling(element, forward: true);
+            if (nextParsed != null) {
+              next.add(nextParsed);
             }
           } else if (part == 'previousNode') {
-            // 处理 previousNode 关键字，通过 parent.nodes 精准获取上一个兄弟节点
-            final parent = element.parent;
-            if (parent != null) {
-              final nodes = parent.nodes;
-              final currentHtml = element.outerHtml;
-              for (int i = 0; i < nodes.length; i++) {
-                if (nodes[i].outerHtml == currentHtml) {
-                  if (i - 1 >= 0) {
-                    next.add(nodes[i - 1]);
-                  }
-                  break;
-                }
-              }
+            // 处理 previousNode 关键字：只返回上一个兄弟元素节点。
+            final prevParsed = _elementSibling(element, forward: false);
+            if (prevParsed != null) {
+              next.add(prevParsed);
             }
           } else if (part == 'parent') {
             // 处理 parent 关键字，获取父元素
@@ -588,8 +571,13 @@ mixin BaseWebAdapterMixin {
     } else if (plan.nthChildTag != null) {
       final tag = plan.nthChildTag!;
       final children = soup.children;
+      if (tag == '*') return children;
       return children
-          .where((child) => child.name.toLowerCase() == tag.toLowerCase())
+          .where(
+            (child) =>
+                (child.name ?? '').toString().toLowerCase() ==
+                tag.toLowerCase(),
+          )
           .toList();
     } else if (plan.firstChild) {
       // 第一个子元素
@@ -625,8 +613,15 @@ mixin BaseWebAdapterMixin {
     } else if (plan.nthNodeTag != null) {
       final tag = plan.nthNodeTag!;
       final nodes = soup.nodes;
+      if (tag == '*') {
+        return nodes.where(_isElementNode).toList();
+      }
       return nodes
-          .where((node) => node.name.toLowerCase() == tag.toLowerCase())
+          .where(
+            (node) =>
+                _isElementNode(node) &&
+                (node.name ?? '').toString().toLowerCase() == tag.toLowerCase(),
+          )
           .toList();
     } else if (plan.firstNode) {
       // 第一个子元素
@@ -665,6 +660,27 @@ mixin BaseWebAdapterMixin {
     }
 
     return [];
+  }
+
+  /// 实际元素节点（排除空白文本等非元素节点）。
+  bool _isElementNode(dynamic node) {
+    if (node == null) return false;
+    try {
+      final name = node.name;
+      return name != null && name.toString().isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 取前/后一个兄弟元素节点，跳过可能穿插的文本节点。
+  dynamic _elementSibling(dynamic element, {required bool forward}) {
+    dynamic sibling = forward ? element.nextSibling : element.previousSibling;
+    for (var i = 0; i < 8 && sibling != null; i++) {
+      if (_isElementNode(sibling)) return sibling;
+      sibling = forward ? sibling.nextSibling : sibling.previousSibling;
+    }
+    return sibling;
   }
 
   bool _matchesAttribute(

@@ -21,13 +21,25 @@ class TorrentCoverService {
 
   static final TorrentCoverService instance = TorrentCoverService._();
 
-  static const int _maxConcurrent = 4;
+  static const int _maxConcurrent = 2;
+
+  /// 与 nexusphp_web_adapter 注释中的全局并发槽数量保持一致。
+  @visibleForTesting
+  static int get maxConcurrent => _maxConcurrent;
   static const int _maxCacheEntries = 4000;
+
+  /// 持久化封面缓存的最长保留时间，过期条目在读写时清理。
+  static const Duration cacheEntryTtl = Duration(days: 30);
+  static const int _persistedFormatVersion = 2;
+
+  @visibleForTesting
+  static int get maxCacheEntries => _maxCacheEntries;
 
   /// 解析失败（网络错误、被限流）后的冷却时间，到期后允许重试。
   static const Duration failureRetryDelay = Duration(minutes: 10);
 
   final Map<String, String> _cache = <String, String>{};
+  final Map<String, DateTime> _cacheTimestamps = <String, DateTime>{};
   final Set<String> _missing = <String>{};
   final Map<String, DateTime> _failedAt = <String, DateTime>{};
   final Map<String, Future<String?>> _inFlight = <String, Future<String?>>{};
@@ -129,13 +141,9 @@ class TorrentCoverService {
         return null;
       }
       _cache[key] = url;
+      _cacheTimestamps[key] = DateTime.now();
       _failedAt.remove(key);
-      if (_cache.length > _maxCacheEntries) {
-        final overflow = _cache.length - _maxCacheEntries;
-        for (final staleKey in _cache.keys.take(overflow).toList()) {
-          _cache.remove(staleKey);
-        }
-      }
+      _trimCache();
       _dirty = true;
       _schedulePersist();
       return url;
@@ -168,18 +176,95 @@ class TorrentCoverService {
     }
   }
 
+  /// 清理过期条目并保证内存缓存不超过上限（保留最近写入的条目）。
+  void _trimCache({DateTime? now}) {
+    final cutoff = (now ?? DateTime.now()).subtract(cacheEntryTtl);
+    _cacheTimestamps.removeWhere((key, ts) {
+      final expired = ts.isBefore(cutoff) || !_cache.containsKey(key);
+      if (expired) _cache.remove(key);
+      return expired;
+    });
+    if (_cache.length <= _maxCacheEntries) return;
+
+    final ordered = _cache.keys.toList()
+      ..sort((a, b) {
+        final ta = _cacheTimestamps[a] ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final tb = _cacheTimestamps[b] ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return ta.compareTo(tb);
+      });
+    final overflow = _cache.length - _maxCacheEntries;
+    for (final staleKey in ordered.take(overflow)) {
+      _cache.remove(staleKey);
+      _cacheTimestamps.remove(staleKey);
+    }
+  }
+
+  String _serializePersistedCache() {
+    final now = DateTime.now();
+    _trimCache(now: now);
+    return jsonEncode({
+      'v': _persistedFormatVersion,
+      'entries': {
+        for (final entry in _cache.entries)
+          entry.key: {
+            'url': entry.value,
+            'ts': (_cacheTimestamps[entry.key] ?? now).millisecondsSinceEpoch,
+          },
+      },
+    });
+  }
+
   Future<void> _ensureLoaded() {
     return _loadFuture ??= () async {
       try {
         final encoded = await StorageService.instance.loadTorrentCoverCache();
         if (encoded == null) return;
         final decoded = jsonDecode(encoded);
-        if (decoded is Map) {
-          decoded.forEach((key, value) {
-            if (value is String && value.isNotEmpty) {
-              _cache[key.toString()] = value;
+        if (decoded is! Map) return;
+
+        final now = DateTime.now();
+        var migrated = false;
+        final rawEntries =
+            decoded['v'] == _persistedFormatVersion &&
+                decoded['entries'] is Map
+            ? decoded['entries'] as Map
+            : decoded;
+        final loaded = <String, (String, DateTime)>{};
+        rawEntries.forEach((key, value) {
+          if (value is String && value.isNotEmpty) {
+            // 旧版明文 Map<String,String> 格式：兼容读取并迁移到带时间戳的新格式。
+            loaded[key.toString()] = (value, now);
+            migrated = true;
+            return;
+          }
+          if (value is Map && value['url'] is String) {
+            final url = value['url'] as String;
+            if (url.isEmpty) return;
+            final rawTs = value['ts'];
+            final ts = rawTs is num
+                ? DateTime.fromMillisecondsSinceEpoch(rawTs.toInt())
+                : now;
+            if (now.difference(ts) > cacheEntryTtl) {
+              migrated = true;
+              return;
             }
-          });
+            loaded[key.toString()] = (url, ts);
+          }
+        });
+
+        var entries = loaded.entries.toList();
+        if (entries.length > _maxCacheEntries) {
+          entries.sort((a, b) => b.value.$2.compareTo(a.value.$2));
+          entries = entries.take(_maxCacheEntries).toList();
+          migrated = true;
+        }
+        for (final entry in entries) {
+          _cache[entry.key] = entry.value.$1;
+          _cacheTimestamps[entry.key] = entry.value.$2;
+        }
+        if (migrated) {
+          _dirty = true;
+          _schedulePersist();
         }
       } catch (_) {
         // 缓存损坏时忽略，重新解析即可。
@@ -193,11 +278,27 @@ class TorrentCoverService {
       _dirty = false;
       try {
         await StorageService.instance.saveTorrentCoverCache(
-          jsonEncode(_cache),
+          _serializePersistedCache(),
         );
       } catch (_) {
         _dirty = true;
       }
     });
+  }
+
+  @visibleForTesting
+  Future<void> flushPersistForTest() => _persistChain;
+
+  @visibleForTesting
+  void resetForTest() {
+    _cache.clear();
+    _cacheTimestamps.clear();
+    _missing.clear();
+    _failedAt.clear();
+    _inFlight.clear();
+    _loadFuture = null;
+    _persistChain = Future<void>.value();
+    _dirty = false;
+    debugFetchCover = null;
   }
 }

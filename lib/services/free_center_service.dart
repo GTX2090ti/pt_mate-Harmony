@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:logger/logger.dart';
 
 import '../models/app_models.dart';
+import '../utils/format.dart';
 import 'aggregate_search_service.dart';
 import 'api/api_service.dart';
 import 'storage/storage_service.dart';
@@ -278,7 +279,7 @@ class FreeCenterService {
         description: asStr(j['desc']),
         seeders: asInt(j['seed']),
         leechers: asInt(j['leech']),
-        sizeBytes: asInt(j['size']),
+        sizeBytes: FormatUtil.parseSizeToBytes(j['size']) ?? 0,
         createdDate: createdMs == null
             ? DateTime.now()
             : DateTime.fromMillisecondsSinceEpoch(asInt(createdMs)),

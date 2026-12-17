@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 
 import '../network/proxy_service.dart';
+import '../../utils/sensitive_data_redactor.dart';
 
 /// 站点异常基类
 /// 所有站点相关的异常都继承自此类
@@ -90,12 +91,19 @@ class SiteApiException extends SiteException {
   final dynamic responseData;
 
   SiteApiException({required String message, this.responseData})
-    : super(message, responseData?.toString());
+    : super(
+        message,
+        SensitiveDataRedactor.redact(
+          responseData?.toString(),
+          maxLength: ApiExceptionAdapter._maxDetailLength,
+        ),
+      );
 
   @override
   String toString() {
-    if (responseData != null) {
-      return '$message\n$responseData';
+    // responseData 可能包含整页 HTML 或凭据字段，只输出脱敏截断后的 detail。
+    if (detail != null && detail!.isNotEmpty) {
+      return '$message\n$detail';
     }
     return message;
   }
@@ -290,10 +298,9 @@ class ApiExceptionAdapter {
     }
   }
 
-  /// 截断详情内容
+  /// 截断并脱敏详情内容
   static String? _truncateDetail(String? content) {
     if (content == null || content.isEmpty) return null;
-    if (content.length <= _maxDetailLength) return content;
-    return '${content.substring(0, _maxDetailLength)}...';
+    return SensitiveDataRedactor.redact(content, maxLength: _maxDetailLength);
   }
 }

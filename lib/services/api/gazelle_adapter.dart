@@ -131,15 +131,16 @@ class GazelleAdapter extends SiteAdapter {
   MemberProfile _parseMemberProfile(Map<String, dynamic> json) {
     final userstats = json['userstats'] as Map<String, dynamic>? ?? {};
 
-    int parseInt(dynamic v) => FormatUtil.parseInt(v) ?? 0;
     double parseDouble(dynamic v) {
       if (v is num) return v.toDouble();
       if (v is String) return double.tryParse(v) ?? 0.0;
       return 0.0;
     }
 
-    final uploadedBytes = parseInt(userstats['uploaded']);
-    final downloadedBytes = parseInt(userstats['downloaded']);
+    final uploadedBytes =
+        FormatUtil.parseSizeToBytes(userstats['uploaded']) ?? 0;
+    final downloadedBytes =
+        FormatUtil.parseSizeToBytes(userstats['downloaded']) ?? 0;
 
     return MemberProfile(
       username: (json['username'] ?? '').toString(),
@@ -157,7 +158,7 @@ class GazelleAdapter extends SiteAdapter {
         fieldName: 'lastAccess',
       ),
       bonusPerHour: parseDouble(userstats['seedingBonusPointsPerHour']),
-      seedingSizeBytes: parseInt(userstats['seedingSize']),
+      seedingSizeBytes: FormatUtil.parseSizeToBytes(userstats['seedingSize']) ?? 0,
     );
   }
 
@@ -267,7 +268,7 @@ class GazelleAdapter extends SiteAdapter {
             downloadUrl: _buildDownloadUrl(id),
             seeders: FormatUtil.parseInt(torrent['seeders']) ?? 0,
             leechers: FormatUtil.parseInt(torrent['leechers']) ?? 0,
-            sizeBytes: FormatUtil.parseInt(torrent['size']) ?? 0,
+            sizeBytes: FormatUtil.parseSizeToBytes(torrent['size']) ?? 0,
             createdDate: Formatters.parseDateTimeCustom(
               torrent['time']?.toString(),
               fieldName: 'createdDate',
@@ -348,7 +349,7 @@ class GazelleAdapter extends SiteAdapter {
             downloadUrl: _buildDownloadUrl(id),
             seeders: FormatUtil.parseInt(torrent['seeders']) ?? 0,
             leechers: FormatUtil.parseInt(torrent['leechers']) ?? 0,
-            sizeBytes: FormatUtil.parseInt(torrent['size']) ?? 0,
+            sizeBytes: FormatUtil.parseSizeToBytes(torrent['size']) ?? 0,
             createdDate: Formatters.parseDateTimeCustom(
               torrent['time']?.toString(),
               fieldName: 'createdDate',

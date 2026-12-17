@@ -162,4 +162,43 @@ void main() {
       expect(wrapped, same(auth));
     });
   });
+
+  group('error detail redaction', () {
+    test('SiteApiException does not expose raw responseData or credentials', () {
+      final exception = SiteApiException(
+        message: '搜索失败: 无权限',
+        responseData: {
+          'msg': '无权限',
+          'cookie': 'uid=1; pass=secret-cookie',
+          'passkey': 'alpha-passkey-value',
+          'html': 'x' * 500,
+        },
+      );
+
+      expect(exception.toString(), contains('搜索失败: 无权限'));
+      expect(exception.toString(), isNot(contains('secret-cookie')));
+      expect(exception.toString(), isNot(contains('alpha-passkey-value')));
+      expect(exception.detail, isNotNull);
+      expect(exception.detail!.length, lessThanOrEqualTo(201));
+    });
+
+    test('wrapped HTTP response details mask credentials and truncate', () {
+      final wrapped = ApiExceptionAdapter.wrapError(
+        DioException(
+          requestOptions: options,
+          type: DioExceptionType.badResponse,
+          response: Response(
+            requestOptions: options,
+            statusCode: 500,
+            data: 'Cookie: uid=1; pass=secret-cookie\n${'a' * 500}',
+          ),
+        ),
+        '获取详情',
+      ) as SiteServiceException;
+
+      expect(wrapped.detail, isNot(contains('secret-cookie')));
+      expect(wrapped.detail!.length, lessThanOrEqualTo(201));
+      expect(wrapped.toString(), isNot(contains('secret-cookie')));
+    });
+  });
 }
