@@ -7,6 +7,7 @@ class DisplaySettingsManager extends ChangeNotifier {
   final StorageService _storageService;
 
   bool _showCoverImages = true;
+  bool _maskSiteUserId = false;
   TorrentSwipeMode _torrentSwipeMode = TorrentSwipeMode.revealButtons;
   Set<String> _visibleTags = Set.unmodifiable(
     TagType.values.map((tag) => tag.name),
@@ -18,6 +19,7 @@ class DisplaySettingsManager extends ChangeNotifier {
   }
 
   bool get showCoverImages => _showCoverImages;
+  bool get maskSiteUserId => _maskSiteUserId;
   TorrentSwipeMode get torrentSwipeMode => _torrentSwipeMode;
   Set<String> get visibleTags => _visibleTags;
   bool get isLoading => _isLoading;
@@ -27,6 +29,14 @@ class DisplaySettingsManager extends ChangeNotifier {
 
     await _storageService.saveShowCoverImages(value);
     _showCoverImages = value;
+    notifyListeners();
+  }
+
+  Future<void> setMaskSiteUserId(bool value) async {
+    if (_maskSiteUserId == value) return;
+
+    await _storageService.saveMaskSiteUserId(value);
+    _maskSiteUserId = value;
     notifyListeners();
   }
 
@@ -52,6 +62,11 @@ class DisplaySettingsManager extends ChangeNotifier {
       _showCoverImages = await _storageService.loadShowCoverImages();
     } catch (_) {
       _showCoverImages = true;
+    }
+    try {
+      _maskSiteUserId = await _storageService.loadMaskSiteUserId();
+    } catch (_) {
+      _maskSiteUserId = false;
     }
     try {
       _torrentSwipeMode = await _storageService.loadTorrentSwipeMode();

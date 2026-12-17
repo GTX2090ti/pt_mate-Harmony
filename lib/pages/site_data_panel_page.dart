@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../models/app_models.dart';
+import '../services/settings/display_settings_manager.dart';
 import '../services/site_data_history_service.dart';
 import '../services/site_health_refresh_service.dart';
 import '../services/storage/storage_service.dart';
@@ -190,11 +192,22 @@ class _SiteDataPanelPageState extends State<SiteDataPanelPage> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final maskUserId = context.select<DisplaySettingsManager, bool>(
+      (settings) => settings.maskSiteUserId,
+    );
     final visibleEntries = _visibleEntries;
     return Scaffold(
       appBar: AppBar(
         title: const Text('站点数据'),
         actions: [
+          IconButton(
+            icon: Icon(
+              maskUserId ? Icons.visibility_off : Icons.visibility,
+            ),
+            tooltip: maskUserId ? '显示用户名/ID' : '用户名/ID 打码',
+            onPressed: () => context.read<DisplaySettingsManager>()
+                .setMaskSiteUserId(!maskUserId),
+          ),
           if (_refreshing)
             const Padding(
               padding: EdgeInsets.all(16),
@@ -289,7 +302,9 @@ class _SiteDataPanelPageState extends State<SiteDataPanelPage> {
                       ),
                     )
                   else
-                    ...visibleEntries.map((e) => _buildSiteCard(e)),
+                    ...visibleEntries.map(
+                      (e) => _buildSiteCard(e, maskUserId: maskUserId),
+                    ),
                   if (_entries.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -570,7 +585,7 @@ class _SiteDataPanelPageState extends State<SiteDataPanelPage> {
     );
   }
 
-  Widget _buildSiteCard(_SiteEntry entry) {
+  Widget _buildSiteCard(_SiteEntry entry, {required bool maskUserId}) {
     final colorScheme = Theme.of(context).colorScheme;
     final accent = entry.siteColor ?? colorScheme.primary;
     final trendValues = _trendByBonus ? entry.bonusTrend : entry.uploadTrend;
@@ -586,7 +601,7 @@ class _SiteDataPanelPageState extends State<SiteDataPanelPage> {
       margin: const EdgeInsets.only(bottom: 8),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => _showSiteDetail(entry),
+        onTap: () => _showSiteDetail(entry, maskUserId: maskUserId),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
           child: Column(
@@ -636,7 +651,7 @@ class _SiteDataPanelPageState extends State<SiteDataPanelPage> {
                 Padding(
                   padding: const EdgeInsets.only(left: 18),
                   child: Text(
-                    entry.username!,
+                    _displayUsername(entry, maskUserId),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -756,7 +771,14 @@ class _SiteDataPanelPageState extends State<SiteDataPanelPage> {
     );
   }
 
-  void _showSiteDetail(_SiteEntry entry) {
+  /// 按打码开关返回展示用的用户名/ID。
+  String _displayUsername(_SiteEntry entry, bool maskUserId) {
+    final username = entry.username;
+    if (username == null) return '';
+    return maskUserId ? Formatters.maskId(username) : username;
+  }
+
+  void _showSiteDetail(_SiteEntry entry, {required bool maskUserId}) {
     final colorScheme = Theme.of(context).colorScheme;
     final accent = entry.siteColor ?? colorScheme.primary;
     showModalBottomSheet<void>(
@@ -836,7 +858,7 @@ class _SiteDataPanelPageState extends State<SiteDataPanelPage> {
                   Padding(
                     padding: const EdgeInsets.only(left: 18, top: 2),
                     child: Text(
-                      entry.username!,
+                      _displayUsername(entry, maskUserId),
                       style: textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),

@@ -109,6 +109,8 @@ class StorageKeys {
   // 标签显示设置
   static const String visibleTags = 'ui.visibleTags'; // List<String>
   static const String torrentSwipeMode = 'ui.torrentSwipeMode'; // String
+  // 站点数据设置
+  static const String maskSiteUserId = 'ui.maskSiteUserId'; // bool
 
   // 聚合搜索设置
   static const String aggregateSearchSettings = 'aggregateSearch.settings';
@@ -4456,6 +4458,17 @@ class StorageService {
   Future<bool> loadShowCoverImages() async {
     final prefs = await _prefs;
     return prefs.getBool(StorageKeys.showCoverImages) ?? true; // 默认自动显示
+  }
+
+  // 站点数据用户名打码设置（默认不打码）
+  Future<void> saveMaskSiteUserId(bool mask) async {
+    final prefs = await _prefs;
+    await prefs.setBool(StorageKeys.maskSiteUserId, mask);
+  }
+
+  Future<bool> loadMaskSiteUserId() async {
+    final prefs = await _prefs;
+    return prefs.getBool(StorageKeys.maskSiteUserId) ?? false;
   }
 
   Future<void> saveTorrentSwipeMode(TorrentSwipeMode mode) async {

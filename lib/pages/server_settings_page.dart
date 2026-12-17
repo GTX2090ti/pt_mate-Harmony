@@ -10,6 +10,7 @@ import '../utils/screen_utils.dart';
 import '../services/site_config_service.dart';
 import '../services/site_health_refresh_service.dart';
 import '../services/network/cookie_cloud_service.dart';
+import '../services/settings/display_settings_manager.dart';
 import '../widgets/qb_speed_indicator.dart';
 import '../widgets/web_login_widget.dart';
 import '../widgets/responsive_layout.dart';
@@ -737,7 +738,7 @@ class _ServerSettingsPageState extends State<ServerSettingsPage> {
     );
   }
 
-  Widget _buildSiteList() {
+  Widget _buildSiteList({required bool maskUserId}) {
     return Expanded(
       child: _reorderMode
           ? CustomScrollView(
@@ -780,7 +781,12 @@ class _ServerSettingsPageState extends State<ServerSettingsPage> {
                       final isActive = site.id == _activeSiteId;
                       return KeyedSubtree(
                         key: _siteItemKeyFor(site.id),
-                        child: _buildSiteCard(site, isActive, index),
+                        child: _buildSiteCard(
+                          site,
+                          isActive,
+                          index,
+                          maskUserId: maskUserId,
+                        ),
                       );
                     },
                   ),
@@ -1214,7 +1220,18 @@ class _ServerSettingsPageState extends State<ServerSettingsPage> {
     );
   }
 
-  Widget _buildSiteCard(SiteConfig site, bool isActive, int index) {
+  /// 按打码开关返回展示用的用户名/ID。
+  String _displayUsername(String? username, {required bool maskUserId}) {
+    if (username == null) return '未登录';
+    return maskUserId ? Formatters.maskId(username) : username;
+  }
+
+  Widget _buildSiteCard(
+    SiteConfig site,
+    bool isActive,
+    int index, {
+    required bool maskUserId,
+  }) {
     final Color? siteColor = site.siteColor != null
         ? Color(site.siteColor!)
         : null;
@@ -1328,7 +1345,10 @@ class _ServerSettingsPageState extends State<ServerSettingsPage> {
                             ),
                             const SizedBox(height: 1),
                             Text(
-                              hs?.username ?? '未登录',
+                              _displayUsername(
+                                hs?.username,
+                                maskUserId: maskUserId,
+                              ),
                               style: TextStyle(
                                 color: Theme.of(
                                   context,
@@ -1823,18 +1843,33 @@ class _ServerSettingsPageState extends State<ServerSettingsPage> {
     );
   }
 
-  PreferredSizeWidget _buildAppBar(BuildContext context) {
+  PreferredSizeWidget _buildAppBar(
+    BuildContext context, {
+    required bool maskUserId,
+  }) {
     return AppBar(
       title: const Text('站点配置'),
-      actions: const [QbSpeedIndicator()],
+      actions: [
+        IconButton(
+          icon: Icon(maskUserId ? Icons.visibility_off : Icons.visibility),
+          tooltip: maskUserId ? '显示用户名/ID' : '用户名/ID 打码',
+          onPressed: () => context
+              .read<DisplaySettingsManager>()
+              .setMaskSiteUserId(!maskUserId),
+        ),
+        const QbSpeedIndicator(),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final maskUserId = context.select<DisplaySettingsManager, bool>(
+      (settings) => settings.maskSiteUserId,
+    );
     return ResponsiveLayout(
       currentRoute: '/server_settings',
-      appBar: _buildAppBar(context),
+      appBar: _buildAppBar(context, maskUserId: maskUserId),
       floatingActionButton: _buildFloatingActionButtons(),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       body: _loading
@@ -1850,7 +1885,10 @@ class _ServerSettingsPageState extends State<ServerSettingsPage> {
               child: Column(
                 children: [
                   _buildTopBar(),
-                  if (_sites.isEmpty) _buildEmptyState() else _buildSiteList(),
+                  if (_sites.isEmpty)
+                    _buildEmptyState()
+                  else
+                    _buildSiteList(maskUserId: maskUserId),
                 ],
               ),
             ),
@@ -3732,6 +3770,11 @@ class _ProfileView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final maskUserId = context.select<DisplaySettingsManager, bool>(
+      (settings) => settings.maskSiteUserId,
+    );
+    String maskOrRaw(String value) =>
+        maskUserId ? Formatters.maskId(value) : value;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -3758,7 +3801,7 @@ class _ProfileView extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Text('用户名: ${profile.username}'),
+          Text('用户名: ${maskOrRaw(profile.username)}'),
           Text(
             '魔力值: ${Formatters.bonus(profile.bonus)}'
             '${profile.bonusPerHour != null ? '(${ScreenUtils.isLargeScreen(context) ? profile.bonusPerHour! : profile.bonusPerHour!.toInt()})' : ''}',
@@ -3770,7 +3813,7 @@ class _ProfileView extends StatelessWidget {
               '做种体积: ${Formatters.dataFromBytes(profile.seedingSizeBytes!)}',
             ),
           Text('分享率: ${Formatters.shareRate(profile.shareRate)}'),
-          Text('passKey: ${profile.passKey}'),
+          Text('passKey: ${maskOrRaw(profile.passKey ?? '')}'),
         ],
       ),
     );

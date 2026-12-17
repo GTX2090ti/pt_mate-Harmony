@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:pt_mate/models/app_models.dart';
 import 'package:pt_mate/pages/server_settings_page.dart';
+import 'package:pt_mate/services/settings/display_settings_manager.dart';
 import 'package:pt_mate/services/storage/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -68,13 +70,24 @@ void main() {
     storage.resetForTest();
   });
 
+  Future<void> pumpPage(WidgetTester tester) {
+    return tester.pumpWidget(
+      MaterialApp(
+        home: ChangeNotifierProvider(
+          create: (_) => DisplaySettingsManager(storage),
+          child: const ServerSettingsPage(),
+        ),
+      ),
+    );
+  }
+
   testWidgets('手机列表末项可滚动到固定操作栏上方', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: ServerSettingsPage()));
+    await pumpPage(tester);
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 300)),
     );
@@ -110,7 +123,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: ServerSettingsPage()));
+    await pumpPage(tester);
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 300)),
     );

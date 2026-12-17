@@ -194,6 +194,16 @@ class Formatters {
   }
 
   static String shareRate(num rate) => _num2.format(rate);
+
+  /// 给站点用户名/ID 打码，避免分享截图时泄露身份。
+  /// 保留前 1~2 个字符，其余用固定数量的星号替换（不泄露真实长度）。
+  static String maskId(String value) {
+    if (value.isEmpty) return '';
+    if (value.length <= 2) return '***';
+    final keep = value.length <= 4 ? 1 : 2;
+    return '${value.substring(0, keep)}****';
+  }
+
   static String bonus(num bonus) {
     final int v = bonus.toInt();
     final int absV = v.abs();
