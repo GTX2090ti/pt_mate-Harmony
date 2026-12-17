@@ -154,6 +154,7 @@ List<DownloadTask> filterVisibleTasks({
 class _DownloadTasksPageState extends State<DownloadTasksPage> {
   Timer? _refreshTimer;
   StreamSubscription<String>? _configChangeSubscription;
+  Future<void>? _inFlightTaskLoad;
 
   // 状态变量
   bool _isLoading = true;
@@ -228,6 +229,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
 
   // 启动自动刷新（间隔从设置读取）
   void _startAutoRefresh() {
+    _refreshTimer?.cancel();
     StorageService.instance.loadDownloadTasksRefreshInterval().then((seconds) {
       if (!mounted) return;
       _refreshTimer = Timer.periodic(Duration(seconds: seconds), (timer) {
@@ -323,8 +325,23 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     }
   }
 
-  // 加载下载任务
-  Future<void> _loadTasks({bool silent = false}) async {
+  // 加载下载任务（同一时刻只允许一个请求在途，避免轮询与手动刷新并发）
+  Future<void> _loadTasks({bool silent = false}) {
+    final inFlight = _inFlightTaskLoad;
+    if (inFlight != null) return inFlight;
+
+    late final Future<void> tracked;
+    final future = _loadTasksInternal(silent: silent);
+    tracked = future.whenComplete(() {
+      if (identical(_inFlightTaskLoad, tracked)) {
+        _inFlightTaskLoad = null;
+      }
+    });
+    _inFlightTaskLoad = tracked;
+    return tracked;
+  }
+
+  Future<void> _loadTasksInternal({required bool silent}) async {
     if (_downloaderConfig == null || _password == null) return;
 
     if (!silent) {
@@ -348,6 +365,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       final tasks = futures[0] as List<DownloadTask>;
       final ready = SeedHealthMonitor.findReadyToDelete(tasks, seedConfig);
 
+      if (!mounted) return;
       setState(() {
         _tasks = tasks;
         _serverState = futures[1] as ServerState;
@@ -365,7 +383,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       });
     } catch (e) {
       // 静默模式下不更新错误状态，避免干扰用户
-      if (!silent) {
+      if (!silent && mounted) {
         setState(() {
           _isLoading = false;
           _errorMessage = _friendlyTaskError(e);

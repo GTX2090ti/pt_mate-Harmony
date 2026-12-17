@@ -22,6 +22,10 @@ class SeedHealthMonitor {
   static const String _configKey = 'downloader.seedHealthConfig.v1';
 
   Timer? _timer;
+  bool _checking = false;
+
+  @visibleForTesting
+  bool get isCheckingForTest => _checking;
 
   /// 启动监控（应用启动时调用）
   void start() {
@@ -92,6 +96,8 @@ class SeedHealthMonitor {
   }
 
   Future<void> _checkOnce() async {
+    if (_checking) return;
+    _checking = true;
     try {
       final config = await loadConfig();
       if (!config.enabled) return;
@@ -132,6 +138,8 @@ class SeedHealthMonitor {
       if (kDebugMode) {
         debugPrint('🌱 健康度检查失败: $e');
       }
+    } finally {
+      _checking = false;
     }
   }
 }
