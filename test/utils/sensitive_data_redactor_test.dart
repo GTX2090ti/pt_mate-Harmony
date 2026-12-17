@@ -57,9 +57,11 @@ void main() {
 
     test('masks labeled passkey text from HTML and logs', () {
       final text = SensitiveDataRedactor.redact(
-        'Passkey: abcdef123456 密钥：abcdef123456 密匙: abcdef123456',
+        'Passkey: alphaNumeric12 密钥：betaNumeric34 密匙: gammaNumeric56',
       );
-      expect(text, isNot(contains('abcdef123456')));
+      expect(text, isNot(contains('alphaNumeric12')));
+      expect(text, isNot(contains('betaNumeric34')));
+      expect(text, isNot(contains('gammaNumeric56')));
       expect(text, contains('Passkey: ***'));
     });
   });

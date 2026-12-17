@@ -170,14 +170,14 @@ void main() {
         responseData: {
           'msg': '无权限',
           'cookie': 'uid=1; pass=secret-cookie',
-          'passkey': 'pk-test-value',
+          'passkey': 'alpha-passkey-value',
           'html': 'x' * 500,
         },
       );
 
       expect(exception.toString(), contains('搜索失败: 无权限'));
       expect(exception.toString(), isNot(contains('secret-cookie')));
-      expect(exception.toString(), isNot(contains('pk-test-value')));
+      expect(exception.toString(), isNot(contains('alpha-passkey-value')));
       expect(exception.detail, isNotNull);
       expect(exception.detail!.length, lessThanOrEqualTo(201));
     });
