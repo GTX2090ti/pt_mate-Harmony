@@ -31,6 +31,7 @@ import 'package:pt_mate/utils/notification_helper.dart';
 import '../utils/screen_utils.dart';
 import '../utils/detail_page_route.dart';
 import '../utils/motion.dart';
+import '../utils/sensitive_data_redactor.dart';
 import '../services/logging/app_log.dart';
 
 // 自定义Quote标签处理器
@@ -578,7 +579,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = SensitiveDataRedactor.redactError(e, maxLength: 500);
           _loading = false;
         });
       }
@@ -857,7 +858,10 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
               ),
             );
           } else {
-            NotificationHelper.showError(context, '下载失败：$e');
+            NotificationHelper.showError(
+              context,
+              '下载失败：${SensitiveDataRedactor.redactError(e)}',
+            );
           }
         }
       }
@@ -895,7 +899,10 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
         // 添加短暂延迟，确保UI稳定后再显示SnackBar
         await Future.delayed(const Duration(milliseconds: 50));
         if (mounted) {
-          NotificationHelper.showError(context, '收藏操作失败：$e');
+          NotificationHelper.showError(
+        context,
+        '收藏操作失败：${SensitiveDataRedactor.redactError(e)}',
+      );
         }
       }
     }
