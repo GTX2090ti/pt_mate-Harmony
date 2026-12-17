@@ -54,5 +54,13 @@ void main() {
     test('keeps harmless text unchanged', () {
       expect(SensitiveDataRedactor.redact('连接超时，请检查网络'), '连接超时，请检查网络');
     });
+
+    test('masks labeled passkey text from HTML and logs', () {
+      final text = SensitiveDataRedactor.redact(
+        'Passkey: abcdef123456 密钥：abcdef123456 密匙: abcdef123456',
+      );
+      expect(text, isNot(contains('abcdef123456')));
+      expect(text, contains('Passkey: ***'));
+    });
   });
 }

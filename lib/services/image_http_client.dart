@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http_parser/http_parser.dart';
 
 import 'image_disk_cache.dart';
+import '../utils/sensitive_data_redactor.dart';
 import 'network/network_timeout_settings.dart';
 import 'network/network_timeouts.dart';
 
@@ -143,15 +144,19 @@ class ImageHttpClient {
       // [移植适配-OHOS] 图片加载失败在 UI 上只表现为一个占位块，没有任何日志，
       // 无法判断是 URL 拼接错误、防盗链 403 还是网络问题。这里把关键信息落日志。
       debugPrint(
-        '🖼️ 图片加载失败: url=$url site=$siteBaseUrl '
-        '带Cookie=${siteCookie != null && siteCookie.trim().isNotEmpty} 错误=$error',
+        '🖼️ 图片加载失败: url=${SensitiveDataRedactor.redact(url)} '
+        'site=${SensitiveDataRedactor.redact(siteBaseUrl)} '
+        '带Cookie=${siteCookie != null && siteCookie.trim().isNotEmpty} '
+        '错误=${SensitiveDataRedactor.redact(error.toString())}',
       );
       rethrow;
     }
     if (response.statusCode != 200) {
       debugPrint(
         '🖼️ 图片响应异常: status=${response.statusCode} '
-        'url=$url site=$siteBaseUrl 带Cookie=${siteCookie != null && siteCookie.trim().isNotEmpty}',
+        'url=${SensitiveDataRedactor.redact(url)} '
+        'site=${SensitiveDataRedactor.redact(siteBaseUrl)} '
+        '带Cookie=${siteCookie != null && siteCookie.trim().isNotEmpty}',
       );
       return response;
     }

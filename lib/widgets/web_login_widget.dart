@@ -270,7 +270,7 @@ class _WebLoginWidgetState extends State<WebLoginWidget> {
         final cookieString = cookieStrings.join('; ');
 
         if (kDebugMode) {
-          _logger.d('导出 Cookie (去重后共 ${cookieMap.length} 个): $cookieString');
+          _logger.d('导出 Cookie (去重后共 ${cookieMap.length} 个, 长度=${cookieString.length})');
         }
 
         // 创建包含所有cookie信息的JSON
@@ -283,7 +283,10 @@ class _WebLoginWidgetState extends State<WebLoginWidget> {
 
         final cookieJson = cookieData.toString();
         if (kDebugMode) {
-          _logger.d('Cookie数据: $cookieJson');
+          _logger.d(
+            'Cookie数据: count=${updatedCookies.length}, '
+            'length=${cookieJson.length}, domain=${widget.baseUrl}',
+          );
         }
 
         widget.onCookieReceived(cookieString);
