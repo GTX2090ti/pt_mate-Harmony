@@ -15,6 +15,7 @@ import '../../utils/format.dart';
 import '../../utils/download_url_utils.dart';
 
 import 'downloader_capabilities.dart';
+import '../../utils/sensitive_data_redactor.dart';
 import 'downloader_client.dart';
 import 'downloader_config.dart';
 import 'downloader_models.dart';
@@ -233,11 +234,14 @@ class QbittorrentClient
 
       if (e.response?.statusCode != null && e.response!.statusCode! >= 400) {
         throw HttpException(
-          'HTTP ${e.response!.statusCode}: ${e.response!.data}',
+          'HTTP ${e.response!.statusCode}: '
+          '${SensitiveDataRedactor.redact(e.response!.data?.toString(), maxLength: 160)}',
         );
       }
 
-      throw Exception('Request failed: ${e.message}');
+      throw Exception(
+        'Request failed: ${SensitiveDataRedactor.redact(e.message, maxLength: 160)}',
+      );
     }
   }
 
@@ -254,7 +258,10 @@ class QbittorrentClient
       );
 
       if (!_isSuccessfulStatus(response.statusCode)) {
-        throw Exception('Login failed: ${response.data}');
+        throw Exception(
+          'Login failed: '
+          '${SensitiveDataRedactor.redact(response.data?.toString(), maxLength: 160)}',
+        );
       }
 
       final cookieHeader = _extractCookieHeader(response.headers['set-cookie']);
@@ -268,7 +275,9 @@ class QbittorrentClient
     } on DioException catch (e) {
       if (isTimeoutError(e)) rethrow;
 
-      throw Exception('Login failed: ${e.message}');
+      throw Exception(
+        'Login failed: ${SensitiveDataRedactor.redact(e.message, maxLength: 160)}',
+      );
     }
   }
 

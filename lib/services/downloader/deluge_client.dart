@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import '../../models/app_models.dart';
 import '../../utils/format.dart';
 import '../../utils/download_url_utils.dart';
+import '../../utils/sensitive_data_redactor.dart';
 import '../network/proxy_service.dart';
 import '../network/timeout_retry.dart';
 import '../network/network_timeouts.dart';
@@ -279,9 +280,14 @@ class DelugeClient
       return Exception('Deluge 的 $_jsonPath 只接受 POST，地址可能被代理改写');
     }
     if (status != null && status >= 400) {
-      return HttpException('HTTP $status: ${e.response?.data}');
+      return HttpException(
+        'HTTP $status: '
+        '${SensitiveDataRedactor.redact(e.response?.data?.toString(), maxLength: 160)}',
+      );
     }
-    return Exception('请求 Deluge 失败: ${e.message}');
+    return Exception(
+      '请求 Deluge 失败: ${SensitiveDataRedactor.redact(e.message, maxLength: 160)}',
+    );
   }
 
   /// 登录：Deluge WebUI 只校验密码，成功后取 `_session_id` Cookie
@@ -301,7 +307,10 @@ class DelugeClient
     }
     final error = data['error'];
     if (error is Map) {
-      throw Exception('Deluge 登录失败: ${error['message']}');
+      throw Exception(
+        'Deluge 登录失败: '
+        '${SensitiveDataRedactor.redact(error['message']?.toString(), maxLength: 160)}',
+      );
     }
     if (data['result'] != true) {
       throw Exception('Deluge 登录失败：密码不正确');

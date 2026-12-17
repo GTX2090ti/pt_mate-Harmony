@@ -12,6 +12,7 @@ import 'package:pt_mate/services/network/timeout_retry.dart';
 import 'package:pt_mate/services/network/network_timeouts.dart';
 import 'package:pt_mate/utils/format.dart';
 import 'package:pt_mate/utils/download_url_utils.dart';
+import 'package:pt_mate/utils/sensitive_data_redactor.dart';
 import 'package:xml/xml.dart';
 
 import 'downloader_client.dart';
@@ -177,11 +178,14 @@ class RuTorrentClient
 
       if (e.response?.statusCode != null && e.response!.statusCode! >= 400) {
         throw HttpException(
-          'HTTP ${e.response!.statusCode}: ${e.response!.data}',
+          'HTTP ${e.response!.statusCode}: '
+          '${SensitiveDataRedactor.redact(e.response!.data?.toString(), maxLength: 160)}',
         );
       }
 
-      throw Exception('Request failed: ${e.message}');
+      throw Exception(
+        'Request failed: ${SensitiveDataRedactor.redact(e.message, maxLength: 160)}',
+      );
     }
   }
 
