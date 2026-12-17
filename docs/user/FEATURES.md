@@ -48,12 +48,6 @@
 - 种子列表滑动方式可切换：左滑收藏、右滑下载，或在设置中关闭
 - 批量修改分类、批量添加分类与标签，全选只作用于筛选后的可见任务
 
-<p align="center">
-  <img src="../screenshots/2.png" width="800" alt="Torrent browsing in the desktop layout">
-</p>
-<p align="center">
-  <img src="../screenshots/3.png" width="300" alt="Torrent browsing in the mobile layout">
-</p>
 
 ## qBittorrent 集成
 
