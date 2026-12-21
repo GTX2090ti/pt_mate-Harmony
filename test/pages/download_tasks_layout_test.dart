@@ -1,18 +1,141 @@
-import 'package:flutter_test/flutter_test.dart';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:pt_mate/pages/download_tasks_page.dart';
+import 'package:pt_mate/services/downloader/downloader_models.dart';
+import 'package:pt_mate/services/storage/storage_service.dart';
 import 'package:pt_mate/widgets/pigeon.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-void main() {
-  for (final width in [320.0, 393.0, 769.0, 1280.0]) {
-    testWidgets('下载器信息留在页头，搜索与刷新并排，排序移入筛选栏 $width', (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = Size(width, 852);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(const MaterialApp(home: DownloadTasksPage()));
+DownloadTask _task({
+  required String hash,
+  required String name,
+  String state = DownloadTaskState.uploading,
+  String category = '',
+  List<String> tags = const [],
+  double progress = 1.0,
+}) {
+  return DownloadTask(
+    hash: hash,
+    name: name,
+    state: state,
+    size: 1024,
+    progress: progress,
+    dlspeed: 0,
+    upspeed: 0,
+    eta: 0,
+    category: category,
+    tags: tags,
+    completionOn: 0,
+    contentPath: '/downloads/$name',
+    addedOn: 0,
+    amountLeft: 0,
+    ratio: 1.0,
+    timeActive: 0,
+    uploaded: 0,
+  );
+}
+
+final _sampleTasks = [
+  _task(hash: 'a', name: 'BLM-001 合集', category: '本子', tags: ['COSH']),
+  _task(
+    hash: 'b',
+    name: '风景壁纸',
+    category: 'photos',
+    tags: ['摄影'],
+    state: DownloadTaskState.pausedUP,
+  ),
+  _task(hash: 'c', name: 'ASMR 音频', category: '', tags: ['COSH']),
+  _task(hash: 'd', name: 'BLM-002 合集', category: '本子'),
+];
+
+const _qbConfigsJson = [
+  {
+    'id': 'q1',
+    'name': 'qb',
+    'type': 'qbittorrent',
+    'config': {
+      'host': '127.0.0.1',
+      'port': 8080,
+      'username': 'admin',
+      'password': 'pass',
+    },
+  },
+];
+
+/// 以已配置 qBittorrent（支持标签，4 个筛选控件齐全）的状态打开下载管理页。
+Future<void> _pumpPage(
+  WidgetTester tester, {
+  required double width,
+  List<DownloadTask>? tasks,
+}) async {
+  SharedPreferences.setMockInitialValues({
+    'downloader.configs': jsonEncode(_qbConfigsJson),
+    'downloader.defaultId': 'q1',
+  });
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = Size(width, 852);
+  addTearDown(tester.view.reset);
+  // 用空密码让页面停留在本页配置（不触发真实下载器请求），
+  // 同时保留 _supportsTags 为 true 的 qBittorrent 配置。
+  await StorageService.instance.runWithLegacySecureValues(
+    {'downloader.password.q1': ''},
+    () async {
+      await tester.pumpWidget(
+        MaterialApp(home: DownloadTasksPage(initialTasks: tasks)),
+      );
       await tester.pumpAndSettle();
+    },
+  );
+}
+
+const _filterKeys = [
+  'download-category-filter',
+  'download-tag-filter',
+  'download-status-filter',
+  'download-sort-filter',
+];
+
+void _expectPillTextNotTruncated(
+  WidgetTester tester,
+  Finder pill,
+  String label,
+) {
+  final textFinder = find.descendant(of: pill, matching: find.text(label));
+  expect(textFinder, findsOneWidget);
+  final paragraph = tester.renderObject<RenderParagraph>(textFinder);
+  expect(paragraph.didExceedMaxLines, isFalse, reason: '$label 被截断了');
+  final rect = tester.getRect(textFinder);
+  final pillRect = tester.getRect(pill);
+  expect(rect.left, greaterThanOrEqualTo(pillRect.left));
+  expect(rect.right, lessThanOrEqualTo(pillRect.right));
+}
+
+void _expectAllFourVisibleInRow(WidgetTester tester, double width) {
+  final finders = [for (final key in _filterKeys) find.byKey(ValueKey(key))];
+  final rects = <Rect>[];
+  for (final finder in finders) {
+    expect(finder, findsOneWidget);
+    expect(finder.hitTestable(), findsOneWidget);
+    final rect = tester.getRect(finder);
+    rects.add(rect);
+    expect(rect.left, greaterThanOrEqualTo(0));
+    expect(rect.right, lessThanOrEqualTo(width));
+    expect(rect.height, 40);
+  }
+  // 四个控件同处一行、顺序固定、互不重叠
+  for (var i = 1; i < rects.length; i++) {
+    expect(rects[i].center.dy, closeTo(rects[0].center.dy, 1));
+    expect(rects[i - 1].right, lessThanOrEqualTo(rects[i].left));
+  }
+}
+
+void main() {
+  for (final width in [320.0, 360.0, 393.0, 769.0, 1280.0]) {
+    testWidgets('下载器信息留在页头，搜索与刷新并排，排序移入筛选栏 $width', (tester) async {
+      await _pumpPage(tester, width: width);
       final header = find.byType(PigeonHeader);
       final refresh = find.widgetWithText(FilledButton, '刷新');
       final sort = find.byKey(const ValueKey('download-sort-filter'));
@@ -50,67 +173,137 @@ void main() {
     });
   }
 
-  for (final width in [320.0, 393.0, 769.0, 1280.0]) {
-    testWidgets('分类、状态筛选与排序同处一行且尺寸一致，窄屏不溢出 $width', (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = Size(width, 852);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(const MaterialApp(home: DownloadTasksPage()));
-      await tester.pumpAndSettle();
+  for (final width in [320.0, 360.0, 393.0, 769.0, 1280.0]) {
+    testWidgets('分类、标签、状态筛选与排序同排全部可见可点，不溢出不截断 $width', (tester) async {
+      await _pumpPage(tester, width: width, tasks: _sampleTasks);
 
+      // 无需横向滚动：四个控件直接在同一行内可见可点
+      _expectAllFourVisibleInRow(tester, width);
       final category = find.byKey(const ValueKey('download-category-filter'));
+      final tag = find.byKey(const ValueKey('download-tag-filter'));
       final status = find.byKey(const ValueKey('download-status-filter'));
       final sort = find.byKey(const ValueKey('download-sort-filter'));
+      _expectPillTextNotTruncated(tester, category, '分类');
+      _expectPillTextNotTruncated(tester, tag, '标签');
+      _expectPillTextNotTruncated(tester, sort, '排序');
       final statusLabel = find.descendant(
         of: status,
         matching: find.text('全部'),
       );
-      expect(category.hitTestable(), findsOneWidget);
-      expect(status.hitTestable(), findsOneWidget);
       expect(statusLabel, findsOneWidget);
-      expect(sort, findsOneWidget);
+      _expectPillTextNotTruncated(tester, status, '全部');
       // 状态筛选合并为单个下拉控件，不再是一排独立的 ChoiceChip
       expect(find.byType(ChoiceChip), findsNothing);
       // 仅显示活跃开关已移入设置页，下载管理页不再出现
       expect(find.text('仅显示活跃'), findsNothing);
       expect(tester.takeException(), isNull);
-      // 分类、状态、排序统一为 40 dp 胶囊：同高、同宽、同中线
-      expect(tester.getSize(category), tester.getSize(status));
-      expect(tester.getSize(sort), tester.getSize(category));
-      expect(tester.getSize(category).height, 40);
-      expect(
-        tester.getCenter(category).dy,
-        closeTo(tester.getCenter(status).dy, 1),
-      );
-      expect(
-        tester.getCenter(sort).dy,
-        closeTo(tester.getCenter(status).dy, 1),
-      );
-      expect(
-        tester.getTopLeft(category).dx,
-        lessThan(tester.getTopLeft(status).dx),
-      );
-      expect(
-        tester.getTopLeft(status).dx,
-        lessThan(tester.getTopLeft(sort).dx),
-      );
-      // 窄屏时排序可能滚出可视区，横向滚动后仍可点击
-      await tester.ensureVisible(sort);
+
+      // 分类：可点并打开筛选面板，展示全部分类（含「未分类」）
+      await tester.tap(category);
       await tester.pumpAndSettle();
-      expect(sort.hitTestable(), findsOneWidget);
+      expect(find.text('本子 (2)'), findsOneWidget);
+      expect(find.text('photos (1)'), findsOneWidget);
+      expect(find.text('未分类 (1)'), findsOneWidget);
+      // 选中最长的「未分类」后应用，仍不截断、四控件依然同排
+      await tester.tap(find.text('未分类 (1)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('应用'));
+      await tester.pumpAndSettle();
+      _expectAllFourVisibleInRow(tester, width);
+      _expectPillTextNotTruncated(tester, category, '未分类');
+      expect(find.text('ASMR 音频'), findsOneWidget);
+      expect(find.text('BLM-001 合集'), findsNothing);
+
+      // 标签：可点并打开标签面板
+      await tester.tap(tag);
+      await tester.pumpAndSettle();
+      expect(find.text('COSH (2)'), findsOneWidget);
+      expect(find.text('摄影 (1)'), findsOneWidget);
+      await tester.tap(find.text('清除筛选'));
+      await tester.pumpAndSettle();
+
+      // 状态：可点并切换到 3 字标签「做种中」，三字标签不被截断
+      await tester.tap(status);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('download-status-option-uploading')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('download-status-option-uploading')),
+      );
+      await tester.pumpAndSettle();
+      _expectAllFourVisibleInRow(tester, width);
+      _expectPillTextNotTruncated(tester, status, '做种中');
+      expect(
+        find.descendant(of: status, matching: find.text('做种中')),
+        findsOneWidget,
+      );
+
+      // 排序：可点并切换排序字段
+      await tester.tap(sort);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('download-sort-field-dlSpeed')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('download-sort-field-dlSpeed')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('download-sort-field-dlSpeed')),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
 
-  testWidgets('状态筛选通过单个下拉控件切换，过滤选项与选中态一致', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(393, 852);
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const MaterialApp(home: DownloadTasksPage()));
+  testWidgets('分类筛选面板展示全部分类与未分类，并可筛出未分类任务', (tester) async {
+    await _pumpPage(tester, width: 393, tasks: _sampleTasks);
+    expect(find.text('BLM-001 合集'), findsOneWidget);
+    expect(find.text('ASMR 音频'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('download-category-filter')));
     await tester.pumpAndSettle();
+    // 全部 + 任务里出现的每个分类 + 未分类
+    expect(find.text('全部'), findsWidgets);
+    expect(find.text('本子 (2)'), findsOneWidget);
+    expect(find.text('photos (1)'), findsOneWidget);
+    expect(find.text('未分类 (1)'), findsOneWidget);
+
+    await tester.tap(find.text('未分类 (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+
+    // 分类过滤逻辑保持不变：只保留未分类任务
+    expect(find.text('ASMR 音频'), findsOneWidget);
+    expect(find.text('BLM-001 合集'), findsNothing);
+    expect(find.text('风景壁纸'), findsNothing);
+    final category = find.byKey(const ValueKey('download-category-filter'));
+    _expectPillTextNotTruncated(tester, category, '未分类');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('分类筛选面板在全部任务都有分类时也保留未分类入口', (tester) async {
+    await _pumpPage(
+      tester,
+      width: 393,
+      tasks: [_task(hash: 'x', name: '仅分类任务', category: '本子')],
+    );
+    await tester.tap(find.byKey(const ValueKey('download-category-filter')));
+    await tester.pumpAndSettle();
+    expect(find.text('本子 (1)'), findsOneWidget);
+    expect(find.text('未分类 (0)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('状态筛选通过单个下拉控件切换，过滤选项与选中态一致', (tester) async {
+    await _pumpPage(tester, width: 393, tasks: _sampleTasks);
 
     final status = find.byKey(const ValueKey('download-status-filter'));
     final trigger = find.descendant(of: status, matching: find.text('全部'));
@@ -170,16 +363,9 @@ void main() {
   });
 
   testWidgets('排序下拉保留原字段与升降序选项，选中态跟随切换', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(393, 852);
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const MaterialApp(home: DownloadTasksPage()));
-    await tester.pumpAndSettle();
+    await _pumpPage(tester, width: 393, tasks: _sampleTasks);
 
     final sort = find.byKey(const ValueKey('download-sort-filter'));
-    await tester.ensureVisible(sort);
-    await tester.pumpAndSettle();
     await tester.tap(sort);
     await tester.pumpAndSettle();
 

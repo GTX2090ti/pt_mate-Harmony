@@ -60,7 +60,11 @@ extension SortFieldLabel on SortField {
 }
 
 class DownloadTasksPage extends StatefulWidget {
-  const DownloadTasksPage({super.key});
+  const DownloadTasksPage({super.key, this.initialTasks});
+
+  /// 仅供测试注入初始任务列表，正式运行始终由下载器加载。
+  @visibleForTesting
+  final List<DownloadTask>? initialTasks;
 
   @override
   State<DownloadTasksPage> createState() => _DownloadTasksPageState();
@@ -204,6 +208,10 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialTasks != null) {
+      _tasks = List.of(widget.initialTasks!);
+      _isLoading = false;
+    }
     StorageService.instance.loadDownloadTasksShowAll().then((value) {
       if (mounted) {
         setState(() {
@@ -754,11 +762,13 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
 
   /// 过滤条件签名：任一项变化都会让缓存失效。
   String _viewSignature() {
+    String encode(Iterable<String> values) =>
+        values.map((v) => '${v.length}:$v').join('|');
     final categories = _categoryFilter.toList()..sort();
     final tags = _tagFilter.toList()..sort();
     return '${identityHashCode(_tasks)}|$_statusFilter|$_showAllTasks|'
         '$_sortField|$_sortAscending|$_searchQuery|'
-        '${categories.join(",")}|${tags.join(",")}';
+        '${encode(categories)}|${encode(tags)}';
   }
 
   /// 当前可见的任务，已按 [_sortField] 排序。
@@ -1342,46 +1352,46 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
             ],
           ),
           const SizedBox(height: 8),
-          // 分类、标签、状态筛选和排序同处一条可横滚的筛选栏；窄屏放不下时
-          // 横向滚动，不挤压也不换行。
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
+          // 分类、标签、状态筛选和排序同处一行。窄屏按可用宽度等分并收紧
+          // 内边距（极窄时让出前置图标），四个控件都直接可见可点、不溢出不截断，
+          // 不再依赖横向滚动。
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final metrics = _FilterPillMetrics.forWidth(constraints.maxWidth);
+              final pills = <Widget>[
                 _buildFilterPill(
                   key: const ValueKey('download-category-filter'),
                   icon: Icons.folder_outlined,
                   label: _filterChipLabel(_categoryFilter, '分类'),
                   active: _categoryFilter.isNotEmpty,
                   onTap: _showCategorySheet,
+                  metrics: metrics,
                 ),
-                if (_supportsTags) ...[
-                  const SizedBox(width: 8),
+                if (_supportsTags)
                   _buildFilterPill(
                     key: const ValueKey('download-tag-filter'),
                     icon: Icons.label_outlined,
                     label: _filterChipLabel(_tagFilter, '标签'),
                     active: _tagFilter.isNotEmpty,
                     onTap: _showTagSheet,
+                    metrics: metrics,
                   ),
-                ],
-                const SizedBox(width: 8),
-                Center(
-                  child: SizedBox(
-                    width: 1,
-                    height: 20,
-                    child: ColoredBox(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                _buildStatusFilter(),
-                const SizedBox(width: 8),
-                _buildSortFilter(),
-              ],
-            ),
+                _buildStatusFilter(metrics),
+                _buildSortFilter(metrics),
+              ];
+              final children = <Widget>[];
+              for (var i = 0; i < pills.length; i++) {
+                if (i > 0) {
+                  children.add(SizedBox(width: metrics.betweenGap));
+                }
+                children.add(
+                  metrics.fillWidth
+                      ? Expanded(child: pills[i])
+                      : Flexible(child: pills[i]),
+                );
+              }
+              return Row(children: children);
+            },
           ),
         ],
       ),
@@ -1530,20 +1540,20 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     );
   }
 
-  int _compareCategoryKey(String a, String b) {
-    if (a.isEmpty) return 1;
-    if (b.isEmpty) return -1;
-    return a.toLowerCase().compareTo(b.toLowerCase());
-  }
-
-  // 当前任务列表里出现过的分类及其任务数（未分类 key 为空串）
+  // 当前任务列表里出现过的分类及其任务数（未分类 key 为空串）。
+  // 「未分类」始终保留，即使当前没有未分类任务。
   Map<String, int> _categoryCounts() {
-    final counts = <String, int>{};
+    final counts = <String, int>{'': 0};
     for (final task in _tasks) {
       final key = task.category.trim();
       counts[key] = (counts[key] ?? 0) + 1;
     }
-    final keys = counts.keys.toList()..sort(_compareCategoryKey);
+    final keys = counts.keys.toList()
+      ..sort((a, b) {
+        if (a.isEmpty) return 1;
+        if (b.isEmpty) return -1;
+        return a.toLowerCase().compareTo(b.toLowerCase());
+      });
     return {for (final key in keys) key: counts[key]!};
   }
 
@@ -1556,7 +1566,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     return '${picked.length} 个$noun';
   }
 
-  /// 筛选栏里的胶囊型控件：分类、标签和状态共用同一套尺寸，
+  /// 筛选栏里的胶囊型控件：分类、标签、状态和排序共用同一套尺寸，
   /// 高度、字号、内边距、圆角保持一致。
   Widget _buildFilterPill({
     Key? key,
@@ -1565,7 +1575,9 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     required VoidCallback onTap,
     bool active = false,
     String? tooltip,
+    required _FilterPillMetrics metrics,
   }) {
+    final m = metrics;
     final scheme = Theme.of(context).colorScheme;
     final foreground = active ? PigeonPalette.ink : scheme.onSurface;
     final pill = SizedBox(
@@ -1584,27 +1596,32 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: EdgeInsets.symmetric(horizontal: m.horizontalPadding),
             child: Row(
               mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 15, color: foreground),
-                const SizedBox(width: 6),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 140),
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: foreground,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                if (m.showLeadingIcon) ...[
+                  Icon(icon, size: m.iconSize, color: foreground),
+                  SizedBox(width: m.contentGap),
+                ],
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 140),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: foreground,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 2),
-                Icon(Icons.expand_more, size: 16, color: foreground),
+                Icon(Icons.expand_more, size: m.arrowSize, color: foreground),
               ],
             ),
           ),
@@ -1636,6 +1653,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     required bool active,
     required String tooltip,
     required List<Widget> menuChildren,
+    required _FilterPillMetrics metrics,
   }) {
     return MenuAnchor(
       alignmentOffset: const Offset(0, 6),
@@ -1648,19 +1666,21 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
         label: label,
         active: active,
         tooltip: tooltip,
+        metrics: metrics,
         onTap: () => controller.isOpen ? controller.close() : controller.open(),
       ),
     );
   }
 
   /// 状态筛选合并为一个下拉切换控件：全部 / 下载中 / 做种中 / 已暂停 / 已完成
-  Widget _buildStatusFilter() {
+  Widget _buildStatusFilter(_FilterPillMetrics metrics) {
     return _buildFilterMenuPill(
       key: const ValueKey('download-status-filter'),
       icon: Icons.flag_outlined,
       label: _statusFilter.label,
       active: _statusFilter != TaskFilter.all,
       tooltip: '状态筛选',
+      metrics: metrics,
       menuChildren: [
         for (final filter in TaskFilter.values)
           MenuItemButton(
@@ -1680,7 +1700,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
   }
 
   /// 排序下拉控件：字段与升降序选项与旧按钮完全一致。
-  Widget _buildSortFilter() {
+  Widget _buildSortFilter(_FilterPillMetrics metrics) {
     const fields = [
       SortField.addedOn,
       SortField.completionOn,
@@ -1698,6 +1718,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       // 偏离默认的「添加时间」「降序」时高亮，和状态筛选一致。
       active: _sortField != SortField.addedOn || _sortAscending,
       tooltip: '排序',
+      metrics: metrics,
       menuChildren: [
         for (final field in fields)
           MenuItemButton(
@@ -2171,6 +2192,51 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 筛选栏胶囊在不同宽度下的密度参数：宽屏保持内容自适应，
+/// 窄屏按可用宽度等分并收紧内边距；320dp 一档隐藏前置图标。
+class _FilterPillMetrics {
+  const _FilterPillMetrics({
+    required this.fillWidth,
+    required this.showLeadingIcon,
+    required this.horizontalPadding,
+    required this.iconSize,
+    required this.contentGap,
+    required this.arrowSize,
+    required this.betweenGap,
+  });
+
+  final bool fillWidth;
+  final bool showLeadingIcon;
+  final double horizontalPadding;
+  final double iconSize;
+  final double contentGap;
+  final double arrowSize;
+  final double betweenGap;
+
+  static _FilterPillMetrics forWidth(double width) {
+    if (width >= 440) {
+      return const _FilterPillMetrics(
+        fillWidth: false,
+        showLeadingIcon: true,
+        horizontalPadding: 12,
+        iconSize: 15,
+        contentGap: 6,
+        arrowSize: 16,
+        betweenGap: 8,
+      );
+    }
+    return _FilterPillMetrics(
+      fillWidth: true,
+      showLeadingIcon: width >= 330,
+      horizontalPadding: 4,
+      iconSize: 14,
+      contentGap: 2,
+      arrowSize: 14,
+      betweenGap: 4,
     );
   }
 }
