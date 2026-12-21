@@ -1393,6 +1393,8 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
               return Row(children: children);
             },
           ),
+          // 筛选栏与下方任务列表之间留出清晰间距，避免列表卡片紧贴胶囊。
+          const SizedBox(height: 12),
         ],
       ),
     );
@@ -1582,7 +1584,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     final foreground = active ? PigeonPalette.ink : scheme.onSurface;
     final pill = SizedBox(
       key: key,
-      height: 40,
+      height: 32,
       child: Material(
         color: active ? PigeonPalette.gold : scheme.surfaceContainerHighest,
         shape: StadiumBorder(
@@ -1613,7 +1615,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 11,
                         color: foreground,
                         fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                       ),
@@ -2222,20 +2224,20 @@ class _FilterPillMetrics {
       return const _FilterPillMetrics(
         fillWidth: false,
         showLeadingIcon: true,
-        horizontalPadding: 12,
-        iconSize: 15,
-        contentGap: 6,
-        arrowSize: 16,
+        horizontalPadding: 10,
+        iconSize: 13,
+        contentGap: 4,
+        arrowSize: 14,
         betweenGap: 8,
       );
     }
     return _FilterPillMetrics(
       fillWidth: true,
       showLeadingIcon: width >= 330,
-      horizontalPadding: 4,
-      iconSize: 14,
+      horizontalPadding: 3,
+      iconSize: 12,
       contentGap: 2,
-      arrowSize: 14,
+      arrowSize: 12,
       betweenGap: 4,
     );
   }

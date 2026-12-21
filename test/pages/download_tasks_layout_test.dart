@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -123,8 +124,10 @@ void _expectAllFourVisibleInRow(WidgetTester tester, double width) {
     rects.add(rect);
     expect(rect.left, greaterThanOrEqualTo(0));
     expect(rect.right, lessThanOrEqualTo(width));
-    expect(rect.height, 40);
+    expect(rect.height, 32);
   }
+  // 四个胶囊（分类/标签/状态/排序）高度一致，都收在同一尺寸档
+  expect(rects.map((r) => r.height).toSet(), {32});
   // 四个控件同处一行、顺序固定、互不重叠
   for (var i = 1; i < rects.length; i++) {
     expect(rects[i].center.dy, closeTo(rects[0].center.dy, 1));
@@ -168,6 +171,27 @@ void main() {
       await tester.enterText(searchField, '测试任务');
       await tester.pumpAndSettle();
       expect(find.byTooltip('清除搜索').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  for (final width in [320.0, 360.0, 393.0, 769.0, 1280.0]) {
+    testWidgets('筛选栏与下方任务列表之间留有明显间距 $width', (tester) async {
+      await _pumpPage(tester, width: width, tasks: _sampleTasks);
+      // 测试环境用空密码停留在配置提示，先把提示关掉，让筛选栏直接衔接列表。
+      final noticeClose = find.byTooltip('关闭');
+      if (noticeClose.evaluate().isNotEmpty) {
+        await tester.tap(noticeClose.first);
+        await tester.pumpAndSettle();
+      }
+      final pillsBottom = _filterKeys
+          .map((key) => tester.getRect(find.byKey(ValueKey(key))).bottom)
+          .reduce(math.max);
+      final listTop = tester.getRect(find.byType(DownloadTaskList)).top;
+      final gap = listTop - pillsBottom;
+      expect(gap, greaterThanOrEqualTo(8), reason: '筛选栏与列表间距过小');
+      expect(gap, lessThanOrEqualTo(16), reason: '筛选栏与列表间距过大');
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
