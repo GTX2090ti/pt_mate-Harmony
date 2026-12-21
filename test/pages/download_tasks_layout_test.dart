@@ -41,7 +41,7 @@ void main() {
   }
 
   for (final width in [320.0, 393.0, 769.0, 1280.0]) {
-    testWidgets('分类排在状态筛选前且同一行，窄屏不溢出 $width', (tester) async {
+    testWidgets('分类排在状态筛选前且尺寸一致同处一行，窄屏不溢出 $width', (tester) async {
       SharedPreferences.setMockInitialValues({});
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = Size(width, 852);
@@ -49,28 +49,97 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: DownloadTasksPage()));
       await tester.pumpAndSettle();
 
-      final category = find.text('分类');
-      final all = find.widgetWithText(ChoiceChip, '全部');
-      expect(category, findsOneWidget);
-      expect(all, findsOneWidget);
+      final category = find.byKey(const ValueKey('download-category-filter'));
+      final status = find.byKey(const ValueKey('download-status-filter'));
+      final statusLabel = find.descendant(
+        of: status,
+        matching: find.text('全部'),
+      );
+      expect(category.hitTestable(), findsOneWidget);
+      expect(status.hitTestable(), findsOneWidget);
+      expect(statusLabel, findsOneWidget);
+      // 状态筛选合并为单个下拉控件，不再是一排独立的 ChoiceChip
+      expect(find.byType(ChoiceChip), findsNothing);
       // 仅显示活跃开关已移入设置页，下载管理页不再出现
       expect(find.text('仅显示活跃'), findsNothing);
       expect(tester.takeException(), isNull);
+      // 分类与状态控件同高、同中线，统一为 40 dp 胶囊
+      expect(tester.getSize(category), tester.getSize(status));
+      expect(tester.getSize(category).height, 40);
       expect(
         tester.getCenter(category).dy,
-        closeTo(tester.getCenter(all).dy, 1),
+        closeTo(tester.getCenter(status).dy, 1),
       );
       expect(
         tester.getTopLeft(category).dx,
-        lessThan(tester.getTopLeft(all).dx),
-      );
-      // 状态筛选在分类之后依次排开
-      final seeding = find.widgetWithText(ChoiceChip, '做种中');
-      expect(
-        tester.getTopLeft(seeding).dx,
-        greaterThan(tester.getTopLeft(all).dx),
+        lessThan(tester.getTopLeft(status).dx),
       );
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  testWidgets('状态筛选通过单个下拉控件切换，过滤选项与选中态一致', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(393, 852);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: DownloadTasksPage()));
+    await tester.pumpAndSettle();
+
+    final status = find.byKey(const ValueKey('download-status-filter'));
+    final trigger = find.descendant(of: status, matching: find.text('全部'));
+    expect(trigger, findsOneWidget);
+
+    await tester.tap(status);
+    await tester.pumpAndSettle();
+    for (final filter in TaskFilter.values) {
+      expect(
+        find.byKey(ValueKey('download-status-option-${filter.name}')),
+        findsOneWidget,
+      );
+    }
+    // 当前选中项带勾，其余不带
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('download-status-option-all')),
+        matching: find.byType(PigeonCheck),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('download-status-option-uploading')),
+        matching: find.byType(PigeonCheck),
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('download-status-option-uploading')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: status, matching: find.text('做种中')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    // 再次打开，选中态跟随到「做种中」，并可切回「全部」
+    await tester.tap(status);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('download-status-option-uploading')),
+        matching: find.byType(PigeonCheck),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('download-status-option-all')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: status, matching: find.text('全部')),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

@@ -1387,14 +1387,15 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
             ],
           ),
           const SizedBox(height: 8),
-          // 分类、标签在前，状态筛选在后，同处一条可横滚的筛选栏；
-          // 窄屏放不下时横向滚动，不挤压也不换行。
+          // 分类、标签在前，状态筛选收进同一个下拉切换控件，同处一条可横滚的
+          // 筛选栏；窄屏放不下时横向滚动，不挤压也不换行。
           SizedBox(
             height: 40,
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
-                _buildQuickChip(
+                _buildFilterPill(
+                  key: const ValueKey('download-category-filter'),
                   icon: Icons.folder_outlined,
                   label: _filterChipLabel(_categoryFilter, '分类'),
                   active: _categoryFilter.isNotEmpty,
@@ -1402,7 +1403,8 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
                 ),
                 if (_supportsTags) ...[
                   const SizedBox(width: 8),
-                  _buildQuickChip(
+                  _buildFilterPill(
+                    key: const ValueKey('download-tag-filter'),
                     icon: Icons.label_outlined,
                     label: _filterChipLabel(_tagFilter, '标签'),
                     active: _tagFilter.isNotEmpty,
@@ -1420,10 +1422,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                for (final f in TaskFilter.values) ...[
-                  _buildStatusChip(f),
-                  if (f != TaskFilter.values.last) const SizedBox(width: 8),
-                ],
+                _buildStatusFilter(),
               ],
             ),
           ),
@@ -1600,87 +1599,105 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     return '${picked.length} 个$noun';
   }
 
-  Widget _buildQuickChip({
+  /// 筛选栏里的胶囊型控件：分类、标签和状态共用同一套尺寸，
+  /// 高度、字号、内边距、圆角保持一致。
+  Widget _buildFilterPill({
+    Key? key,
     required IconData icon,
     required String label,
     required VoidCallback onTap,
     bool active = false,
+    String? tooltip,
   }) {
     final scheme = Theme.of(context).colorScheme;
     final foreground = active ? PigeonPalette.ink : scheme.onSurface;
-    return Material(
-      color: active ? PigeonPalette.gold : scheme.surfaceContainerHighest,
-      shape: StadiumBorder(
-        side: BorderSide(
-          color: active
-              ? PigeonPalette.ink.withValues(alpha: 0.28)
-              : scheme.outlineVariant,
+    final pill = SizedBox(
+      key: key,
+      height: 40,
+      child: Material(
+        color: active ? PigeonPalette.gold : scheme.surfaceContainerHighest,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: active
+                ? PigeonPalette.ink.withValues(alpha: 0.28)
+                : scheme.outlineVariant,
+          ),
         ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 8, 0),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: foreground),
-              const SizedBox(width: 5),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 140),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: foreground,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 15, color: foreground),
+                const SizedBox(width: 6),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 140),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: foreground,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 2),
-              Icon(Icons.expand_more, size: 16, color: foreground),
-            ],
+                const SizedBox(width: 2),
+                Icon(Icons.expand_more, size: 16, color: foreground),
+              ],
+            ),
           ),
         ),
       ),
     );
+    return tooltip == null ? pill : Tooltip(message: tooltip, child: pill);
   }
 
-  Widget _buildStatusChip(TaskFilter filter) {
-    final selected = _statusFilter == filter;
+  /// 状态筛选合并为一个下拉切换控件：全部 / 下载中 / 做种中 / 已暂停 / 已完成
+  Widget _buildStatusFilter() {
     final scheme = Theme.of(context).colorScheme;
-    return ChoiceChip(
-      label: Text(filter.label),
-      selected: selected,
-      showCheckmark: true,
-      checkmarkColor: PigeonPalette.ink,
-      onSelected: (_) {
-        setState(() {
-          _statusFilter = filter;
-        });
-        _pruneSelectionToVisible();
-      },
-      labelStyle: TextStyle(
-        fontSize: 12,
-        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-        color: selected ? PigeonPalette.ink : scheme.onSurface,
+    return MenuAnchor(
+      alignmentOffset: const Offset(0, 6),
+      consumeOutsideTap: true,
+      style: MenuStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(132, 0)),
+        maximumSize: const WidgetStatePropertyAll(Size(160, 257)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+        backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerLow),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: scheme.outlineVariant),
+          ),
+        ),
       ),
-      selectedColor: PigeonPalette.gold,
-      backgroundColor: scheme.surfaceContainerHighest,
-      surfaceTintColor: Colors.transparent,
-      side: BorderSide(
-        color: selected
-            ? PigeonPalette.ink.withValues(alpha: 0.28)
-            : scheme.outlineVariant,
+      menuChildren: [
+        for (final filter in TaskFilter.values)
+          MenuItemButton(
+            key: ValueKey('download-status-option-${filter.name}'),
+            onPressed: () {
+              setState(() {
+                _statusFilter = filter;
+              });
+              _pruneSelectionToVisible();
+            },
+            style: pigeonMenuStyle(context, _statusFilter == filter),
+            trailingIcon: _statusFilter == filter ? const PigeonCheck() : null,
+            child: Text(filter.label),
+          ),
+      ],
+      builder: (context, controller, _) => _buildFilterPill(
+        key: const ValueKey('download-status-filter'),
+        icon: Icons.flag_outlined,
+        label: _statusFilter.label,
+        active: _statusFilter != TaskFilter.all,
+        tooltip: '状态筛选',
+        onTap: () => controller.isOpen ? controller.close() : controller.open(),
       ),
-      shape: const StadiumBorder(),
-      visualDensity: VisualDensity.compact,
-      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
   }
 
