@@ -222,29 +222,33 @@ void main() {
       expect(find.text('仅显示活跃'), findsNothing);
       expect(tester.takeException(), isNull);
 
-      // 分类：可点并打开筛选面板，展示全部分类（含「未分类」）
+      // 分类：下拉菜单展示全部分类（含「全部」与「未分类」）
       await tester.tap(category);
       await tester.pumpAndSettle();
       expect(find.text('本子 (2)'), findsOneWidget);
       expect(find.text('photos (1)'), findsOneWidget);
       expect(find.text('未分类 (1)'), findsOneWidget);
-      // 选中最长的「未分类」后应用，仍不截断、四控件依然同排
-      await tester.tap(find.text('未分类 (1)'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('应用'));
+      // 选中最长的「未分类」后菜单收起，仍不截断、四控件依然同排
+      await tester.tap(
+        find.byKey(const ValueKey('download-category-option-uncategorized')),
+      );
       await tester.pumpAndSettle();
       _expectAllFourVisibleInRow(tester, width);
       _expectPillTextNotTruncated(tester, category, '未分类');
       expect(find.text('ASMR 音频'), findsOneWidget);
       expect(find.text('BLM-001 合集'), findsNothing);
 
-      // 标签：可点并打开标签面板
+      // 标签：下拉菜单展示全部标签，可选中并清空
       await tester.tap(tag);
       await tester.pumpAndSettle();
       expect(find.text('COSH (2)'), findsOneWidget);
       expect(find.text('摄影 (1)'), findsOneWidget);
-      await tester.tap(find.text('清除筛选'));
+      await tester.tap(find.byKey(const ValueKey('download-tag-option-COSH')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('download-tag-option-all')));
+      await tester.pumpAndSettle();
+      _expectAllFourVisibleInRow(tester, width);
+      _expectPillTextNotTruncated(tester, tag, '标签');
 
       // 状态：可点并切换到 3 字标签「做种中」，三字标签不被截断
       await tester.tap(status);
@@ -284,7 +288,7 @@ void main() {
     });
   }
 
-  testWidgets('分类筛选面板展示全部分类与未分类，并可筛出未分类任务', (tester) async {
+  testWidgets('分类下拉展示全部分类与未分类，并可筛出未分类任务', (tester) async {
     await _pumpPage(tester, width: 393, tasks: _sampleTasks);
     expect(find.text('BLM-001 合集'), findsOneWidget);
     expect(find.text('ASMR 音频'), findsOneWidget);
@@ -292,15 +296,23 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('download-category-filter')));
     await tester.pumpAndSettle();
     // 全部 + 任务里出现的每个分类 + 未分类
-    expect(find.text('全部'), findsWidgets);
+    expect(
+      find.byKey(const ValueKey('download-category-option-all')),
+      findsOneWidget,
+    );
     expect(find.text('本子 (2)'), findsOneWidget);
     expect(find.text('photos (1)'), findsOneWidget);
     expect(find.text('未分类 (1)'), findsOneWidget);
 
-    await tester.tap(find.text('未分类 (1)'));
+    await tester.tap(
+      find.byKey(const ValueKey('download-category-option-uncategorized')),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('应用'));
-    await tester.pumpAndSettle();
+    // 菜单选中后自动收起，无需再点「应用」
+    expect(
+      find.byKey(const ValueKey('download-category-option-uncategorized')),
+      findsNothing,
+    );
 
     // 分类过滤逻辑保持不变：只保留未分类任务
     expect(find.text('ASMR 音频'), findsOneWidget);
@@ -312,7 +324,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('分类筛选面板在全部任务都有分类时也保留未分类入口', (tester) async {
+  testWidgets('分类下拉在全部任务都有分类时也保留未分类入口', (tester) async {
     await _pumpPage(
       tester,
       width: 393,
@@ -447,6 +459,178 @@ void main() {
     await tester.pumpAndSettle();
     expect(check('download-sort-order-asc'), findsOneWidget);
     expect(check('download-sort-order-desc'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('分类、标签下拉与排序下拉共用同款菜单样式和选中态', (tester) async {
+    await _pumpPage(tester, width: 393, tasks: _sampleTasks);
+    final category = find.byKey(const ValueKey('download-category-filter'));
+    final tag = find.byKey(const ValueKey('download-tag-filter'));
+    final sort = find.byKey(const ValueKey('download-sort-filter'));
+
+    // 分类、标签、排序都是 MenuAnchor 下拉菜单，不再弹底部面板。
+    for (final trigger in [category, tag, sort]) {
+      expect(
+        find.ancestor(of: trigger, matching: find.byType(MenuAnchor)),
+        findsOneWidget,
+      );
+    }
+    expect(find.byType(BottomSheet), findsNothing);
+
+    MenuStyle menuStyleOf(Finder trigger) => tester
+        .widget<MenuAnchor>(
+          find.ancestor(of: trigger, matching: find.byType(MenuAnchor)),
+        )
+        .style!;
+    final sortMenuStyle = menuStyleOf(sort);
+    for (final trigger in [category, tag]) {
+      final style = menuStyleOf(trigger);
+      expect(style.padding?.resolve({}), sortMenuStyle.padding?.resolve({}));
+      expect(
+        style.backgroundColor?.resolve({}),
+        sortMenuStyle.backgroundColor?.resolve({}),
+      );
+      expect(style.shape?.resolve({}), sortMenuStyle.shape?.resolve({}));
+      expect(
+        style.minimumSize?.resolve({}),
+        sortMenuStyle.minimumSize?.resolve({}),
+      );
+      expect(
+        style.maximumSize?.resolve({}),
+        sortMenuStyle.maximumSize?.resolve({}),
+      );
+    }
+
+    Map<String, Object?> optionStyle(String key) {
+      final style = tester
+          .widget<MenuItemButton>(find.byKey(ValueKey(key)))
+          .style!;
+      return {
+        'foreground': style.foregroundColor?.resolve({}),
+        'background': style.backgroundColor?.resolve({}),
+        'padding': style.padding?.resolve({}),
+        'minimumSize': style.minimumSize?.resolve({}),
+        'shape': style.shape?.resolve({}),
+      };
+    }
+
+    Finder checkIn(String key) => find.descendant(
+      of: find.byKey(ValueKey(key)),
+      matching: find.byType(PigeonCheck),
+    );
+
+    // 排序下拉作为基准：默认选中「添加时间」，记下选中/未选中两项样式。
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
+    final sortSelectedStyle = optionStyle('download-sort-field-addedOn');
+    final sortUnselectedStyle = optionStyle('download-sort-field-dlSpeed');
+    expect(checkIn('download-sort-field-addedOn'), findsOneWidget);
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
+
+    // 分类：默认选中「全部」，选中项带金色底与勾，样式与排序一致。
+    await tester.tap(category);
+    await tester.pumpAndSettle();
+    expect(optionStyle('download-category-option-all'), sortSelectedStyle);
+    expect(optionStyle('download-category-option-本子'), sortUnselectedStyle);
+    expect(checkIn('download-category-option-all'), findsOneWidget);
+    expect(checkIn('download-category-option-本子'), findsNothing);
+
+    // 分类保持单选：点选「本子」后仅保留本子任务，勾选跟随切换。
+    await tester.tap(find.byKey(const ValueKey('download-category-option-本子')));
+    await tester.pumpAndSettle();
+    expect(find.text('BLM-001 合集'), findsOneWidget);
+    expect(find.text('BLM-002 合集'), findsOneWidget);
+    expect(find.text('ASMR 音频'), findsNothing);
+    await tester.tap(category);
+    await tester.pumpAndSettle();
+    expect(checkIn('download-category-option-本子'), findsOneWidget);
+    expect(checkIn('download-category-option-all'), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('download-category-option-all')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('ASMR 音频'), findsOneWidget);
+
+    // 标签：默认选中「全部」；点选后勾选跟随，多选面板保持展开。
+    await tester.tap(tag);
+    await tester.pumpAndSettle();
+    expect(optionStyle('download-tag-option-all'), sortSelectedStyle);
+    expect(optionStyle('download-tag-option-COSH'), sortUnselectedStyle);
+    expect(checkIn('download-tag-option-all'), findsOneWidget);
+    expect(checkIn('download-tag-option-COSH'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('download-tag-option-COSH')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('download-tag-option-COSH')),
+      findsOneWidget,
+    );
+    expect(checkIn('download-tag-option-COSH'), findsOneWidget);
+    expect(checkIn('download-tag-option-all'), findsNothing);
+    expect(find.text('BLM-001 合集'), findsOneWidget);
+    expect(find.text('ASMR 音频'), findsOneWidget);
+    expect(find.text('风景壁纸'), findsNothing);
+    expect(find.text('BLM-002 合集'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('download-tag-option-all')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('download-tag-option-all')), findsNothing);
+    expect(find.text('BLM-002 合集'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('标签多选支持连续勾选、显示数量并在全选时折叠为全部', (tester) async {
+    await _pumpPage(
+      tester,
+      width: 393,
+      tasks: [
+        _task(hash: '1', name: '甲任务', tags: ['A']),
+        _task(hash: '2', name: '乙任务', tags: ['B']),
+        _task(hash: '3', name: '丙任务', tags: ['C']),
+        _task(hash: '4', name: '丁任务'),
+      ],
+    );
+    final tag = find.byKey(const ValueKey('download-tag-filter'));
+    Finder check(String key) => find.descendant(
+      of: find.byKey(ValueKey(key)),
+      matching: find.byType(PigeonCheck),
+    );
+
+    await tester.tap(tag);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('download-tag-option-A')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('download-tag-option-B')));
+    await tester.pumpAndSettle();
+
+    // 连续勾选后菜单仍展开，命中任一标签即保留。
+    expect(check('download-tag-option-A'), findsOneWidget);
+    expect(check('download-tag-option-B'), findsOneWidget);
+    expect(check('download-tag-option-C'), findsNothing);
+    expect(find.text('甲任务'), findsOneWidget);
+    expect(find.text('乙任务'), findsOneWidget);
+    expect(find.text('丙任务'), findsNothing);
+    expect(find.text('丁任务'), findsNothing);
+    expect(
+      find.descendant(of: tag, matching: find.text('2 个标签')),
+      findsOneWidget,
+    );
+
+    // 全部标签都被选中等价于不限标签：折叠为空集，无标签任务也恢复显示。
+    await tester.tap(find.byKey(const ValueKey('download-tag-option-C')));
+    await tester.pumpAndSettle();
+    expect(check('download-tag-option-all'), findsOneWidget);
+    expect(check('download-tag-option-A'), findsNothing);
+    expect(find.text('丙任务'), findsOneWidget);
+    expect(find.text('丁任务'), findsOneWidget);
+    expect(find.descendant(of: tag, matching: find.text('标签')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('download-tag-option-all')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('download-tag-option-all')), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

@@ -1359,23 +1359,8 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
             builder: (context, constraints) {
               final metrics = _FilterPillMetrics.forWidth(constraints.maxWidth);
               final pills = <Widget>[
-                _buildFilterPill(
-                  key: const ValueKey('download-category-filter'),
-                  icon: Icons.folder_outlined,
-                  label: _filterChipLabel(_categoryFilter, '分类'),
-                  active: _categoryFilter.isNotEmpty,
-                  onTap: _showCategorySheet,
-                  metrics: metrics,
-                ),
-                if (_supportsTags)
-                  _buildFilterPill(
-                    key: const ValueKey('download-tag-filter'),
-                    icon: Icons.label_outlined,
-                    label: _filterChipLabel(_tagFilter, '标签'),
-                    active: _tagFilter.isNotEmpty,
-                    onTap: _showTagSheet,
-                    metrics: metrics,
-                  ),
+                _buildCategoryFilter(metrics),
+                if (_supportsTags) _buildTagFilter(metrics),
                 _buildStatusFilter(metrics),
                 _buildSortFilter(metrics),
               ];
@@ -1674,6 +1659,45 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     );
   }
 
+  /// 分类下拉控件：与排序、状态筛选共用同一套触发器与菜单样式。
+  /// 单选，选项为「全部」+ 当前任务里出现过的分类 +「未分类」；
+  /// 过滤语义保持不变：空集为全部，选中某一项时仅保留该分类。
+  Widget _buildCategoryFilter(_FilterPillMetrics metrics) {
+    final counts = _categoryCounts();
+    return _buildFilterMenuPill(
+      key: const ValueKey('download-category-filter'),
+      icon: Icons.folder_outlined,
+      label: _filterChipLabel(_categoryFilter, '分类'),
+      active: _categoryFilter.isNotEmpty,
+      tooltip: '分类筛选',
+      metrics: metrics,
+      menuChildren: [
+        MenuItemButton(
+          key: const ValueKey('download-category-option-all'),
+          onPressed: () => _applyCategoryFilter(const []),
+          style: pigeonMenuStyle(context, _categoryFilter.isEmpty),
+          trailingIcon: _categoryFilter.isEmpty ? const PigeonCheck() : null,
+          child: const Text('全部'),
+        ),
+        for (final entry in counts.entries)
+          MenuItemButton(
+            key: ValueKey(
+              'download-category-option-${entry.key.isEmpty ? 'uncategorized' : entry.key}',
+            ),
+            onPressed: () => _applyCategoryFilter([entry.key]),
+            style: pigeonMenuStyle(
+              context,
+              _categoryFilter.contains(entry.key),
+            ),
+            trailingIcon: _categoryFilter.contains(entry.key)
+                ? const PigeonCheck()
+                : null,
+            child: Text('${_optionLabel(entry.key)} (${entry.value})'),
+          ),
+      ],
+    );
+  }
+
   /// 状态筛选合并为一个下拉切换控件：全部 / 下载中 / 做种中 / 已暂停 / 已完成
   Widget _buildStatusFilter(_FilterPillMetrics metrics) {
     return _buildFilterMenuPill(
@@ -1745,6 +1769,43 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     );
   }
 
+  /// 标签下拉控件：与排序、分类共用同一套触发器与菜单样式。
+  /// 多选（命中任一标签即保留），选中「全部」清空筛选；
+  /// 全部标签都被选中时折叠为空集，和旧面板「应用」的语义一致。
+  Widget _buildTagFilter(_FilterPillMetrics metrics) {
+    final counts = _tagCounts();
+    final available = counts.keys.toSet();
+    return _buildFilterMenuPill(
+      key: const ValueKey('download-tag-filter'),
+      icon: Icons.label_outlined,
+      label: _filterChipLabel(_tagFilter, '标签'),
+      active: _tagFilter.isNotEmpty,
+      tooltip: '标签筛选',
+      metrics: metrics,
+      menuChildren: [
+        MenuItemButton(
+          key: const ValueKey('download-tag-option-all'),
+          onPressed: () => _applyTagFilter(const []),
+          style: pigeonMenuStyle(context, _tagFilter.isEmpty),
+          trailingIcon: _tagFilter.isEmpty ? const PigeonCheck() : null,
+          child: const Text('全部'),
+        ),
+        for (final entry in counts.entries)
+          MenuItemButton(
+            key: ValueKey('download-tag-option-${entry.key}'),
+            // 标签是多选，点选项后保持面板展开，方便连续勾选。
+            closeOnActivate: false,
+            onPressed: () => _toggleTagFilter(entry.key, available),
+            style: pigeonMenuStyle(context, _tagFilter.contains(entry.key)),
+            trailingIcon: _tagFilter.contains(entry.key)
+                ? const PigeonCheck()
+                : null,
+            child: Text('${entry.key} (${entry.value})'),
+          ),
+      ],
+    );
+  }
+
   Map<String, int> _tagCounts() {
     final counts = <String, int>{};
     for (final task in _tasks) {
@@ -1781,298 +1842,14 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     _pruneSelectionToVisible();
   }
 
-  void _showCategorySheet() => _showPickSheet(
-    title: '分类',
-    icon: Icons.folder_outlined,
-    searchHint: '搜索分类',
-    options: _categoryCounts(),
-    initial: _categoryFilter,
-    single: true,
-    onApply: _applyCategoryFilter,
-  );
-
-  void _showTagSheet() => _showPickSheet(
-    title: '标签',
-    icon: Icons.label_outline,
-    searchHint: '搜索标签',
-    options: _tagCounts(),
-    initial: _tagFilter,
-    onApply: _applyTagFilter,
-  );
-
-  /// 搜索 + 选择 + 清除/应用 的草稿态面板，分类（单选）和标签（多选）共用一套。
-  Future<void> _showPickSheet({
-    required String title,
-    required IconData icon,
-    required String searchHint,
-    required Map<String, int> options,
-    required Set<String> initial,
-    required void Function(Iterable<String> keys) onApply,
-    bool single = false,
-  }) async {
-    final allKeys = options.keys.toSet();
-    final remembered = initial.where(allKeys.contains).toSet();
-    // 单选面板里空集就是「全部」，所以「全部」项是否选中直接看 draft 是否为空
-    final draft = single
-        ? (remembered.isEmpty ? <String>{} : {remembered.first})
-        : (remembered.isEmpty ? allKeys.toSet() : remembered);
-    final searchController = TextEditingController();
-    var query = '';
-
-    final picked = await showModalBottomSheet<Set<String>>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (sheetContext, setSheetState) {
-            final scheme = Theme.of(sheetContext).colorScheme;
-            final shown = query.isEmpty
-                ? options.entries.toList()
-                : options.entries
-                      .where(
-                        (e) =>
-                            _optionLabel(e.key).toLowerCase().contains(query),
-                      )
-                      .toList();
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Material(
-                color: scheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(24),
-                clipBehavior: Clip.antiAlias,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.of(sheetContext).size.height * 0.82,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: scheme.primary.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Icon(icon, color: scheme.primary),
-                            ),
-                            const SizedBox(width: 12),
-                            Text(
-                              title,
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                        child: SizedBox(
-                          height: 48,
-                          child: TextField(
-                            controller: searchController,
-                            style: const TextStyle(fontSize: 15),
-                            onChanged: (value) {
-                              query = value.trim().toLowerCase();
-                              setSheetState(() {});
-                            },
-                            decoration: InputDecoration(
-                              hintText: searchHint,
-                              hintStyle: TextStyle(color: scheme.outline),
-                              prefixIcon: Icon(
-                                Icons.search,
-                                size: 20,
-                                color: scheme.outline,
-                              ),
-                              filled: true,
-                              fillColor: scheme.surfaceContainerHighest,
-                              isDense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(14),
-                                borderSide: BorderSide.none,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Flexible(
-                        child: shown.isEmpty
-                            ? Padding(
-                                padding: const EdgeInsets.only(bottom: 28),
-                                child: Center(
-                                  child: Text(
-                                    options.isEmpty ? '暂无$title' : '没有匹配的结果',
-                                    style: TextStyle(color: scheme.outline),
-                                  ),
-                                ),
-                              )
-                            : ListView.builder(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                itemCount: shown.length + (single ? 1 : 0),
-                                itemBuilder: (context, index) {
-                                  final isAll = single && index == 0;
-                                  final entry = isAll
-                                      ? null
-                                      : shown[index - (single ? 1 : 0)];
-                                  final selected = isAll
-                                      ? draft.isEmpty
-                                      : draft.contains(entry!.key);
-                                  return Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      12,
-                                      0,
-                                      12,
-                                      6,
-                                    ),
-                                    child: Material(
-                                      color: selected
-                                          ? scheme.primary.withValues(
-                                              alpha: 0.12,
-                                            )
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(14),
-                                      clipBehavior: Clip.antiAlias,
-                                      child: InkWell(
-                                        onTap: () {
-                                          setSheetState(() {
-                                            if (single) {
-                                              draft.clear();
-                                              if (entry != null) {
-                                                draft.add(entry.key);
-                                              }
-                                              return;
-                                            }
-                                            if (!draft.remove(entry!.key)) {
-                                              draft.add(entry.key);
-                                            }
-                                          });
-                                        },
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 18,
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  isAll
-                                                      ? '全部'
-                                                      : '${_optionLabel(entry!.key)} (${entry.value})',
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: 17,
-                                                    color: selected
-                                                        ? scheme.primary
-                                                        : scheme.onSurface,
-                                                  ),
-                                                ),
-                                              ),
-                                              Icon(
-                                                selected
-                                                    ? Icons.check_circle
-                                                    : Icons
-                                                          .radio_button_unchecked,
-                                                size: 26,
-                                                color: selected
-                                                    ? scheme.primary
-                                                    : scheme.outline,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: SizedBox(
-                                height: 52,
-                                child: FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor:
-                                        scheme.surfaceContainerHighest,
-                                    foregroundColor: scheme.onSurface,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                  ),
-                                  onPressed: () =>
-                                      Navigator.pop(sheetContext, <String>{}),
-                                  child: const Text(
-                                    '清除筛选',
-                                    style: TextStyle(fontSize: 16),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              flex: 2,
-                              child: SizedBox(
-                                height: 52,
-                                child: FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                  ),
-                                  onPressed: () {
-                                    if (single) {
-                                      Navigator.pop(
-                                        sheetContext,
-                                        draft.toSet(),
-                                      );
-                                      return;
-                                    }
-                                    final coversAll =
-                                        allKeys.isEmpty ||
-                                        allKeys.every(draft.contains);
-                                    Navigator.pop(
-                                      sheetContext,
-                                      coversAll ? <String>{} : draft.toSet(),
-                                    );
-                                  },
-                                  child: const Text(
-                                    '应用',
-                                    style: TextStyle(fontSize: 16),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-
-    searchController.dispose();
-    if (picked != null) onApply(picked);
+  void _toggleTagFilter(String tag, Set<String> available) {
+    // 只保留当前任务里仍存在的标签，和旧面板打开时丢弃失效标签的行为一致。
+    final next = _tagFilter.where(available.contains).toSet();
+    if (!next.remove(tag)) next.add(tag);
+    if (available.isNotEmpty && available.every(next.contains)) {
+      next.clear();
+    }
+    _applyTagFilter(next);
   }
 
   void _showDownloaderPicker() async {
