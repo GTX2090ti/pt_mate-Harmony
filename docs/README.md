@@ -61,6 +61,7 @@ docs/
 - [ohos-v1.2.0](./changelog/release-notes/ohos-v1.2.0.md)：种子详情四标签、文件管理、qBittorrent 与筛选改进。
 - [ohos-v1.2.1](./changelog/release-notes/ohos-v1.2.1.md)：备份导出修复的发布摘要。
 - [ohos-v1.2.21](./changelog/release-notes/ohos-v1.2.21.md)：下载链路修复摘要（2.29.10+273）。
+- [ohos-v2.0](./changelog/release-notes/ohos-v2.0.md)：同步上游 v3.0.0 信鸽视觉并完成鸿蒙适配（3.0.0+275）。
 
 根 README 的[「已修复的问题」](../README.md#已修复的问题)指向上述[已修复的问题清单](./changelog/FIXED_ISSUES.md)；早期发布说明保留在以上目录，不再逐版搬运到首页。
 
