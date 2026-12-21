@@ -147,6 +147,8 @@ class _SettingsBody extends StatelessWidget {
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 const _AutoAddSiteTagTile(),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                const _ActiveOnlyDownloadTile(),
               ],
             ),
           ),
@@ -670,6 +672,77 @@ class _AutoAddSiteTagTileState extends State<_AutoAddSiteTagTile> {
       secondary: const Icon(Icons.sell_outlined),
       title: const Text('自动添加站点标签'),
       value: _enabled,
+      onChanged: _loading || _saving ? null : _saveSetting,
+    );
+  }
+}
+
+/// 下载管理任务列表是否只展示活跃任务（下载中、做种中、暂停中）。
+/// 与旧下载页筛选栏的「仅显示活跃」开关共用同一项持久化设置，
+/// 存储里保存的是相反语义的 showAll（默认 false，即仅显示活跃）。
+class _ActiveOnlyDownloadTile extends StatefulWidget {
+  const _ActiveOnlyDownloadTile();
+
+  @override
+  State<_ActiveOnlyDownloadTile> createState() =>
+      _ActiveOnlyDownloadTileState();
+}
+
+class _ActiveOnlyDownloadTileState extends State<_ActiveOnlyDownloadTile> {
+  bool _activeOnly = true;
+  bool _loading = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSetting();
+  }
+
+  Future<void> _loadSetting() async {
+    try {
+      final storage = Provider.of<StorageService>(context, listen: false);
+      final showAll = await storage.loadDownloadTasksShowAll();
+      if (mounted) {
+        setState(() {
+          _activeOnly = !showAll;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      // 读取失败时保持默认开启，不打断设置页其它项的加载
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _saveSetting(bool activeOnly) async {
+    setState(() => _saving = true);
+    try {
+      final storage = Provider.of<StorageService>(context, listen: false);
+      await storage.saveDownloadTasksShowAll(!activeOnly);
+      if (mounted) {
+        setState(() => _activeOnly = activeOnly);
+      }
+    } catch (e) {
+      if (mounted) {
+        NotificationHelper.showError(context, '保存仅显示活跃设置失败：$e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SwitchListTile(
+      secondary: const Icon(Icons.filter_alt_outlined),
+      title: const Text('仅显示活跃'),
+      subtitle: const Text('下载管理只展示下载中、做种中和暂停中的任务'),
+      value: _activeOnly,
       onChanged: _loading || _saving ? null : _saveSetting,
     );
   }

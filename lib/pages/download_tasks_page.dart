@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import 'dart:async';
+
 import 'package:dio/dio.dart';
+
 import '../services/storage/storage_service.dart';
 import '../services/downloader/downloader_capabilities.dart';
 import '../services/downloader/downloader_config.dart';
@@ -19,7 +22,9 @@ import '../widgets/pigeon_search_field.dart';
 import '../utils/downloader_utils.dart';
 import '../services/theme/app_tokens.dart';
 import 'downloader_settings_page.dart';
+
 import 'package:pt_mate/utils/notification_helper.dart';
+
 import 'tracker_manager_page.dart';
 import 'download_health_page.dart';
 import 'qb_settings_page.dart';
@@ -306,9 +311,8 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
   /// 自动种子管理只有 qB 与 Deluge 实现得了，其余下载器没有这个开关
   bool get _supportsAutoManagement =>
       _downloaderConfig != null &&
-      DownloaderCapabilities.forType(
-        _downloaderConfig!.type,
-      ).has(DownloaderFeature.autoManagement);
+      DownloaderCapabilities.forType(_downloaderConfig!.type)
+          .has(DownloaderFeature.autoManagement);
 
   // 获取或创建 client 实例
   dynamic _getClient() {
@@ -348,6 +352,15 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
   }
 
   Future<void> _loadTasksInternal({required bool silent}) async {
+    // 「仅显示活跃」开关已移到主设置页，每次刷新时同步一次，
+    // 避免从设置页改完返回后页面仍按旧值筛选。
+    final showAll = await StorageService.instance.loadDownloadTasksShowAll();
+    if (mounted && showAll != _showAllTasks) {
+      setState(() {
+        _showAllTasks = showAll;
+      });
+      _pruneSelectionToVisible();
+    }
     if (_downloaderConfig == null || _password == null) return;
 
     if (!silent) {
@@ -486,7 +499,9 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
                 _buildCompactAction(
                   icon: Icons.pause,
                   tooltip: '批量暂停',
-                  onPressed: _selectedHashes.isEmpty ? null : () => _bulkPause(),
+                  onPressed: _selectedHashes.isEmpty
+                      ? null
+                      : () => _bulkPause(),
                 ),
                 _buildCompactAction(
                   icon: Icons.play_arrow,
@@ -812,10 +827,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       if (client == null) return;
       await client.pauseTasks(_selectedHashes.toList());
       if (!mounted) return;
-      NotificationHelper.showInfo(
-        context,
-        '已暂停 ${_selectedHashes.length} 个任务',
-      );
+      NotificationHelper.showInfo(context, '已暂停 ${_selectedHashes.length} 个任务');
       setState(() {
         _selectionMode = false;
         _selectedHashes.clear();
@@ -833,10 +845,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       if (client == null) return;
       await client.resumeTasks(_selectedHashes.toList());
       if (!mounted) return;
-      NotificationHelper.showInfo(
-        context,
-        '已恢复 ${_selectedHashes.length} 个任务',
-      );
+      NotificationHelper.showInfo(context, '已恢复 ${_selectedHashes.length} 个任务');
       setState(() {
         _selectionMode = false;
         _selectedHashes.clear();
@@ -872,10 +881,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       if (client == null) return;
       await client.deleteTasks(_selectedHashes.toList(), deleteFiles: confirm);
       if (!mounted) return;
-      NotificationHelper.showInfo(
-        context,
-        '已删除 ${_selectedHashes.length} 个任务',
-      );
+      NotificationHelper.showInfo(context, '已删除 ${_selectedHashes.length} 个任务');
       setState(() {
         _selectionMode = false;
         _selectedHashes.clear();
@@ -1287,25 +1293,6 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
             padding: const EdgeInsets.symmetric(horizontal: 8),
           )
         : null;
-    final active = Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      mainAxisSize: wide ? MainAxisSize.min : MainAxisSize.max,
-      children: [
-        const Text('仅显示活跃'),
-        const SizedBox(width: 8),
-        Switch(
-          value: !_showAllTasks,
-          onChanged: (v) async {
-            final value = !v;
-            setState(() {
-              _showAllTasks = value;
-            });
-            _pruneSelectionToVisible();
-            await StorageService.instance.saveDownloadTasksShowAll(value);
-          },
-        ),
-      ],
-    );
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: wide ? 24 : 12),
       child: Column(
@@ -1397,60 +1384,48 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
                 icon: const Icon(Icons.refresh_rounded),
                 label: const Text('刷新'),
               ),
-              if (wide) ...[const SizedBox(width: 20), active],
             ],
           ),
-          if (!wide) active,
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
+          // 分类、标签在前，状态筛选在后，同处一条可横滚的筛选栏；
+          // 窄屏放不下时横向滚动，不挤压也不换行。
           SizedBox(
-            height: 36,
+            height: 40,
             child: ListView(
               scrollDirection: Axis.horizontal,
-              children: TaskFilter.values.map((f) {
-                final selected = _statusFilter == f;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(f.label),
-                    selected: selected,
-                    showCheckmark: false,
-                    onSelected: (_) {
-                      setState(() {
-                        _statusFilter = f;
-                      });
-                      _pruneSelectionToVisible();
-                    },
-                    labelStyle: TextStyle(
-                      fontSize: 12,
-                      fontWeight: selected
-                          ? FontWeight.w600
-                          : FontWeight.normal,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              _buildQuickChip(
-                icon: Icons.folder_outlined,
-                label: _filterChipLabel(_categoryFilter, '分类'),
-                active: _categoryFilter.isNotEmpty,
-                onTap: _showCategorySheet,
-              ),
-              if (_supportsTags) ...[
-                const SizedBox(width: 6),
+              children: [
                 _buildQuickChip(
-                  icon: Icons.label_outlined,
-                  label: _filterChipLabel(_tagFilter, '标签'),
-                  active: _tagFilter.isNotEmpty,
-                  onTap: _showTagSheet,
+                  icon: Icons.folder_outlined,
+                  label: _filterChipLabel(_categoryFilter, '分类'),
+                  active: _categoryFilter.isNotEmpty,
+                  onTap: _showCategorySheet,
                 ),
+                if (_supportsTags) ...[
+                  const SizedBox(width: 8),
+                  _buildQuickChip(
+                    icon: Icons.label_outlined,
+                    label: _filterChipLabel(_tagFilter, '标签'),
+                    active: _tagFilter.isNotEmpty,
+                    onTap: _showTagSheet,
+                  ),
+                ],
+                const SizedBox(width: 8),
+                Center(
+                  child: SizedBox(
+                    width: 1,
+                    height: 20,
+                    child: ColoredBox(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                for (final f in TaskFilter.values) ...[
+                  _buildStatusChip(f),
+                  if (f != TaskFilter.values.last) const SizedBox(width: 8),
+                ],
               ],
-            ],
+            ),
           ),
         ],
       ),
@@ -1632,45 +1607,80 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     bool active = false,
   }) {
     final scheme = Theme.of(context).colorScheme;
-    final foreground = active ? scheme.primary : scheme.onSurface;
-    return Expanded(
-      child: SizedBox(
-        height: 32,
-        child: Material(
+    final foreground = active ? PigeonPalette.ink : scheme.onSurface;
+    return Material(
+      color: active ? PigeonPalette.gold : scheme.surfaceContainerHighest,
+      shape: StadiumBorder(
+        side: BorderSide(
           color: active
-              ? scheme.primary.withValues(alpha: 0.12)
-              : scheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(9),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: 14, color: foreground),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: foreground,
-                        fontWeight: active
-                            ? FontWeight.w600
-                            : FontWeight.normal,
-                      ),
-                    ),
+              ? PigeonPalette.ink.withValues(alpha: 0.28)
+              : scheme.outlineVariant,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 8, 0),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: foreground),
+              const SizedBox(width: 5),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 140),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: foreground,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                   ),
-                ],
+                ),
               ),
-            ),
+              const SizedBox(width: 2),
+              Icon(Icons.expand_more, size: 16, color: foreground),
+            ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildStatusChip(TaskFilter filter) {
+    final selected = _statusFilter == filter;
+    final scheme = Theme.of(context).colorScheme;
+    return ChoiceChip(
+      label: Text(filter.label),
+      selected: selected,
+      showCheckmark: true,
+      checkmarkColor: PigeonPalette.ink,
+      onSelected: (_) {
+        setState(() {
+          _statusFilter = filter;
+        });
+        _pruneSelectionToVisible();
+      },
+      labelStyle: TextStyle(
+        fontSize: 12,
+        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+        color: selected ? PigeonPalette.ink : scheme.onSurface,
+      ),
+      selectedColor: PigeonPalette.gold,
+      backgroundColor: scheme.surfaceContainerHighest,
+      surfaceTintColor: Colors.transparent,
+      side: BorderSide(
+        color: selected
+            ? PigeonPalette.ink.withValues(alpha: 0.28)
+            : scheme.outlineVariant,
+      ),
+      shape: const StadiumBorder(),
+      visualDensity: VisualDensity.compact,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
   }
 
@@ -2421,9 +2431,8 @@ class DownloadTaskList extends StatelessWidget {
       task.name,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: Theme.of(
-        context,
-      ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+      style: Theme.of(context).textTheme.titleMedium
+          ?.copyWith(fontWeight: FontWeight.bold),
     ),
   );
 

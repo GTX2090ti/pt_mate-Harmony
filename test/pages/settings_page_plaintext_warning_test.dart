@@ -129,6 +129,44 @@ void main() {
 
   Finder siteTagSwitch() => find.widgetWithText(SwitchListTile, '自动添加站点标签');
 
+  testWidgets('仅显示活跃开关在主设置页持久化，默认开启', (tester) async {
+    await pumpSettings(tester);
+    final tile = find.widgetWithText(SwitchListTile, '仅显示活跃');
+    await tester.scrollUntilVisible(
+      tile,
+      120,
+      scrollable: find.descendant(
+        of: find.byType(ListView).last,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+    expect(await storage.loadDownloadTasksShowAll(), isFalse);
+
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(await storage.loadDownloadTasksShowAll(), isTrue);
+    expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+
+    // 重建后仍保持关闭
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpSettings(tester);
+    final rebuilt = find.widgetWithText(SwitchListTile, '仅显示活跃');
+    await tester.scrollUntilVisible(
+      rebuilt,
+      120,
+      scrollable: find.descendant(
+        of: find.byType(ListView).last,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(rebuilt).value, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   Future<void> selectSwipeMode(WidgetTester tester, String label) async {
     final tile = find.widgetWithText(ListTile, '种子滑动操作');
     await tester.scrollUntilVisible(
