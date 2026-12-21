@@ -1865,15 +1865,14 @@ class NexusPHPWebAdapter extends SiteAdapter
       // 从站点模板配置中获取收藏请求配置
       Map<String, dynamic>? actionConfig;
       if (!make) {
-        // 取消收藏必须用专门的 unCollect 配置：站点模板里没有它时回退到 collect，
-        // 会把「取消收藏」悄悄变成「再次收藏」，UI 状态看起来没变，
-        // 请求却已经真的执行了。
+        // 取消收藏优先使用站点模板单独声明的 unCollect 配置。
+        // 未声明时回退到 collect：NexusPHP 常见接口（如 bookmarks.php /
+        // bookmark.php?torrentid=）是「切换」语义，已收藏时再次请求即取消，
+        // 历史上取消收藏一直走 collect 配置。此前这里在缺少 unCollect 时
+        // 直接抛错，导致所有未声明 unCollect 的 NexusPHPWeb 站点无法取消收藏。
         actionConfig = await _getRequestConfig('unCollect');
-        if (actionConfig == null) {
-          throw SiteServiceException(message: '该站点未配置取消收藏请求，暂不支持取消收藏');
-        }
       }
-      // 添加收藏使用 collect 配置
+      // 添加收藏使用 collect 配置；取消收藏缺少 unCollect 时回退到它。
       actionConfig ??= await _getRequestConfig('collect');
 
       if (actionConfig != null) {
