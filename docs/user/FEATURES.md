@@ -84,3 +84,13 @@
 - 合并上游 2.29.10：PigGo 适配新版 Lab API（无关键词浏览、分类标签、目录标签 `catalogLabels` 显示、付费下载前确认且超时不重试），详见 [PigGo Lab API 说明](../sites/piggo-lab-api.md)
 - 首页搜索入口显示已提交的关键词；下载确认流程统一到 `single_download_flow.dart`
 - 自用版适配：PigGo 沿用本地搜索 FAB 展示关键词；PigGoAdapter 补齐外挂字幕探测 / 封面补抓的默认实现；PigGo 已保存的能力开关不被站点模板覆盖
+
+## 上游同步（v3.0.0 信鸽视觉，待发版）
+
+- 合并上游 3.0.0：全新「信鸽」视觉与晴空 / 蓝天 / 月夜三套主题（可跟随系统深色），首页、种子详情、站点管理、下载管理、设置、关于页全部重做；新增 `assets/pigeon/`、`design/` 资源
+- 新交互：首页站点切换与搜索栏并入页头、搜索/筛选弹窗按入口决定是否自动聚焦、种子下载弹框改为分类路径预览 + 标签搜索 + 保存路径下拉、统一消息条幅（`PigeonNotice`）
+- 详情页：摘要卡（封面 / 优惠与 4K 徽章 / 做种下载评论统计）+ 操作按钮，宽屏右侧栏；自用版的四标签、AniDB 卡片、骨架屏与淡入切换、复制详情链接、简介折叠、外挂字幕探测全部保留
+- 下载管理：页头显示下载器名与累计速率/剩余空间，搜索框与排序/刷新并排，任务列表支持批量选择与分类修改；qBittorrent 设置入口移入「切换下载器」弹层
+- 站点配置：新信鸽卡片与表头，打码开关移到页头，站点卡片与「测试连接」弹窗统一打码用户名 / passKey
+- 依赖调整：去掉 `dynamic_color` 与 `flutter_native_splash`；`flutter_widget_from_html_core` 因 0.18.0 依赖 material_ui（对 `TargetPlatform.ohos` 穷尽 switch 编译失败）暂时锁在 0.17.4；`file_picker` 升到 13.6.3
+- 鸿蒙适配：所有 material_ui 引用改回官方 `package:flutter/material.dart`；本地插件与 `dependency_overrides`、ohos 工程与脚本、CI 固定 Flutter 3.50.1 全部保持
