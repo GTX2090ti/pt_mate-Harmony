@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 // [移植适配-OHOS] 上游改用了 material_ui，但该包所有版本都用穷尽式 switch 匹配
 // TargetPlatform，鸿蒙 fork 多一个 TargetPlatform.ohos 会直接编译不过。
 // material_ui 本身只是 Flutter material 的副本，这里换回官方 material，视觉等价。
+import 'package:flutter/foundation.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:provider/provider.dart';
 
-import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -26,15 +26,15 @@ import 'pages/legacy_secure_storage_migration_page.dart';
 import 'pages/secure_storage_recovery_page.dart';
 import 'services/api/api_service.dart';
 import 'services/api/external_subtitle_probe.dart';
+import 'services/logging/log_file_service.dart';
 import 'services/image_http_client.dart';
 import 'services/settings/display_settings_manager.dart';
 import 'services/storage/storage_service.dart';
-import 'services/logging/log_file_service.dart';
 import 'services/theme/theme_manager.dart';
 import 'services/backup_service.dart';
 import 'services/webdav_service.dart';
 import 'providers/aggregate_search_provider.dart';
-import 'services/site_config_service.dart';
+import 'services/theme/app_tokens.dart';
 import 'services/site_health_refresh_service.dart';
 import 'services/network/cookie_cloud_auto_sync_service.dart';
 import 'services/downloader/speed_scheduler_service.dart';
@@ -48,11 +48,14 @@ import 'services/local_download_service.dart';
 import 'services/downloader/single_download_flow.dart';
 
 import 'pages/server_settings_page.dart';
+import 'widgets/pigeon.dart';
 import 'widgets/qb_speed_indicator.dart';
 import 'widgets/batch_progress_card.dart';
 import 'widgets/home_search_dialog.dart';
 import 'widgets/responsive_layout.dart';
+import 'widgets/site_selection_dialog.dart';
 import 'widgets/torrent_download_dialog.dart';
+import 'widgets/pigeon_dropdown.dart';
 import 'widgets/torrent_list_item.dart';
 import 'widgets/torrent_list_skeleton.dart';
 import 'widgets/torrent_cover_gallery_viewer.dart';
@@ -66,6 +69,7 @@ import 'package:pt_mate/utils/notification_helper.dart';
 
 import 'utils/screen_utils.dart';
 import 'utils/detail_page_route.dart';
+import 'widgets/pigeon_notice.dart';
 import 'utils/url_launcher_helper.dart';
 
 // 全局日志实例，供本文件内多个类使用
@@ -202,7 +206,7 @@ class AppState extends ChangeNotifier {
       // remain non-blocking for the first frame, but share one ordered queue so
       // a late restore cannot overwrite a newer Cookie Cloud result.
       unawaited(_enqueueAutomaticSync(includeWebDavRestore: true));
-      // 应用启动后静默刷新站点健康状态缓存
+      // 应用启动后静默刷新站点状态缓存
       unawaited(
         Future.microtask(() => _refreshSiteHealthStatusesInBackground()),
       );
@@ -422,811 +426,11 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    // 后台服务（限速调度 / 做种健康度监控）随应用状态一起停止：测试里
+    // 销毁组件树后仍挂着周期定时器会直接判定失败。
+    SpeedSchedulerService.instance.stop();
+    SeedHealthMonitor.instance.stop();
     super.dispose();
-  }
-}
-
-class _SiteSelectionDialog extends StatefulWidget {
-  final List<SiteConfig> sites;
-  final String activeSiteId;
-
-  const _SiteSelectionDialog({required this.sites, required this.activeSiteId});
-
-  @override
-  State<_SiteSelectionDialog> createState() => _SiteSelectionDialogState();
-}
-
-class _SiteSelectionDialogState extends State<_SiteSelectionDialog> {
-  late String _selectedSiteId;
-  late TextEditingController _searchController;
-  late List<SiteConfig> _filteredSites;
-  bool _isGridView = true;
-  Map<String, HealthStatus> _healthStatuses = {};
-  late ScrollController _scrollController;
-  final Map<String, GlobalKey> _siteItemKeys = {};
-
-  final Map<String, String> _logoPathCache = {};
-  final Map<String, Future<String>> _logoPathFutureCache = {};
-
-  Future<String> _resolveLogoPath(SiteConfig site) async {
-    final cached = _logoPathCache[site.id];
-    if (cached != null && cached.isNotEmpty) return cached;
-
-    String path = 'assets/sites_icon/_default_nexusphp.png';
-    try {
-      final template = await SiteConfigService.getTemplateById(
-        site.templateId,
-        site.siteType,
-      );
-      final logo = template?.logo;
-      if (logo != null && logo.isNotEmpty) {
-        final lower = logo.toLowerCase();
-        path = lower.endsWith('.png')
-            ? logo
-            : (logo.contains('.')
-                  ? '${logo.substring(0, logo.lastIndexOf('.'))}.png'
-                  : logo);
-      }
-    } catch (_) {}
-
-    _logoPathCache[site.id] = path;
-    return path;
-  }
-
-  Future<String> _getLogoPathFuture(SiteConfig site) {
-    final cached = _logoPathCache[site.id];
-    if (cached != null && cached.isNotEmpty) {
-      return SynchronousFuture<String>(cached);
-    }
-
-    return _logoPathFutureCache.putIfAbsent(
-      site.id,
-      () => _resolveLogoPath(site),
-    );
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _selectedSiteId = widget.activeSiteId;
-    _searchController = TextEditingController();
-    _filteredSites = widget.sites;
-    _scrollController = ScrollController();
-    _loadHealthStatuses();
-    // 恢复上次选择的视图模式（图标 / 列表）
-    _loadViewMode();
-
-    // 在首帧渲染后滚动到当前选中的站点
-    _scheduleScrollToActiveSite();
-  }
-
-  void _scheduleScrollToActiveSite() {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToActiveSite());
-  }
-
-  GlobalKey _itemKeyForSite(String siteId) {
-    return _siteItemKeys.putIfAbsent(
-      siteId,
-      () => GlobalKey(debugLabel: 'site-item-$siteId'),
-    );
-  }
-
-  double _alignmentForItem(BuildContext itemContext) {
-    final itemBox = itemContext.findRenderObject() as RenderBox?;
-    final itemHeight = itemBox?.size.height ?? 0.0;
-    final viewportHeight = _scrollController.hasClients
-        ? _scrollController.position.viewportDimension
-        : 0.0;
-
-    if (viewportHeight <= 0 ||
-        itemHeight <= 0 ||
-        itemHeight >= viewportHeight) {
-      return _isGridView ? 0.12 : 0.06;
-    }
-
-    final desiredTopInset = _isGridView
-        ? viewportHeight * 0.16
-        : viewportHeight * 0.08;
-    final travelRange = viewportHeight - itemHeight;
-    return (desiredTopInset / travelRange).clamp(0.0, 1.0);
-  }
-
-  void _ensureActiveSiteVisible(BuildContext itemContext) {
-    Scrollable.ensureVisible(
-      itemContext,
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeInOut,
-      alignment: _alignmentForItem(itemContext),
-      alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
-    );
-  }
-
-  // ---- 站点网格的尺寸常量 ----------------------------------------------
-  // 这些值同时被「磁贴渲染」与「网格高度计算」使用，必须保持一致，
-  // 否则会出现磁贴内容溢出（见 _gridMetricsFor 的注释）。
-  static const double _gridLogoSize = 30;
-  static const double _gridSpacing = 12;
-  static const double _gridNameFontSize = 13;
-  static const double _gridStatusFontSize = 11;
-  static const double _gridLineHeight = 1.2;
-  static const double _gridGap = 4; // Logo / 名称 / 状态行之间的间距
-  static const double _gridTilePadding = 3; // 磁贴内容左右内缩，避免贴边
-
-  /// 每个文本行在 `fontSize * height` 之外额外预留的高度。
-  ///
-  /// 实测（360dp 屏 + 鸿蒙默认中文字体）：磁贴内容真实高度 73.4dp，
-  /// 而 `Logo + 间距 + fontSize*height*2` 只算出 66.8dp —— 字体实际行框
-  /// 比「fontSize * height」高约 6.6dp（两行合计）。不补这个余量的话，
-  /// 即使按内容撑高也会差几个像素继续溢出。
-  static const double _gridLineAllowance = 4;
-
-  /// 上一次布局实测到的网格单元格尺寸（供 _scrollToActiveSite 粗定位用）。
-  ({double itemWidth, double itemHeight, int crossAxisCount})
-  _gridMetricsCache = (itemWidth: 88, itemHeight: 88, crossAxisCount: 3);
-
-  /// 按「网格真实可用宽度」计算单元格尺寸。
-  ///
-  /// 两个坑：
-  ///
-  /// 1. 宽度必须用 LayoutBuilder 实测，不能拿 `MediaQuery.size.width * 0.92`
-  ///    反推：Dialog 默认 `insetPadding` 左右各 40，会把它夹窄（360dp 屏上
-  ///    实际只有 280dp），反推出来的宽度偏大，连带把磁贴高度也算错。
-  ///
-  /// 2. 不能再用 `childAspectRatio: 1.0` 把磁贴固定成正方形：磁贴内容高度
-  ///    （Logo + 名称 + 状态行）取决于字体行框高度，鸿蒙默认中文字体的行高
-  ///    明显大于 Android/iOS 同名字体，正方形高度不够就会触发
-  ///    `RenderFlex overflowed by N pixels` —— Flutter 用条纹覆盖溢出区域，
-  ///    恰好把磁贴底部的状态行（正常/离线）盖住，表现为「在线状态显示不正常」
-  ///    （实测溢出 4.8px，条纹正好压住状态行）。
-  ///
-  /// 这里按内容反算所需高度，与正方形边长取较大值；磁贴内容外面还包了
-  /// `FittedBox(scaleDown)` 兜底（见 _buildGridItem），系统字体放大时
-  /// 只会等比缩小，不会再溢出。
-  ({double itemWidth, double itemHeight, int crossAxisCount}) _gridMetricsFor(
-    double availableWidth,
-  ) {
-    final int crossAxisCount = availableWidth >= 560
-        ? 5
-        : (availableWidth >= 420 ? 4 : 3);
-    final double itemWidth =
-        (availableWidth - (crossAxisCount - 1) * _gridSpacing) / crossAxisCount;
-
-    final double nameLine =
-        _gridNameFontSize * _gridLineHeight + _gridLineAllowance;
-    final double statusLine =
-        _gridStatusFontSize * _gridLineHeight + _gridLineAllowance;
-    final double contentHeight =
-        _gridLogoSize + _gridGap + nameLine + _gridGap + statusLine;
-
-    return (
-      itemWidth: itemWidth,
-      // 正方形够高就保持正方形，不够则按内容撑高，保证永不溢出。
-      itemHeight: math.max(itemWidth, contentHeight),
-      crossAxisCount: crossAxisCount,
-    );
-  }
-
-  void _scrollToActiveSite() {
-    if (!mounted || _selectedSiteId.isEmpty || !_scrollController.hasClients) {
-      return;
-    }
-
-    final index = _filteredSites.indexWhere((s) => s.id == _selectedSiteId);
-    if (index == -1) return;
-
-    // 先粗定位，再在下一帧用 ensureVisible 做精准定位。
-    double roughOffset = 0;
-    if (_isGridView) {
-      final metrics = _gridMetricsCache;
-      final row = index ~/ metrics.crossAxisCount;
-      roughOffset = (row * (metrics.itemHeight + _gridSpacing)).clamp(
-        0.0,
-        double.infinity,
-      );
-    } else {
-      const itemHeight = 74.0;
-      roughOffset = (index * itemHeight).clamp(0.0, double.infinity);
-    }
-
-    final directContext = _siteItemKeys[_selectedSiteId]?.currentContext;
-    if (directContext != null) {
-      _ensureActiveSiteVisible(directContext);
-      return;
-    }
-
-    final position = _scrollController.position;
-    final clampedOffset = roughOffset.clamp(0.0, position.maxScrollExtent);
-    _scrollController.jumpTo(clampedOffset);
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final itemContext = _siteItemKeys[_selectedSiteId]?.currentContext;
-      if (itemContext == null) return;
-      _ensureActiveSiteVisible(itemContext);
-    });
-  }
-
-  void _refreshVisibleKeys() {
-    final visibleSiteIds = _filteredSites.map((s) => s.id).toSet();
-    _siteItemKeys.removeWhere((siteId, _) => !visibleSiteIds.contains(siteId));
-  }
-
-  void _handleViewModeChanged(bool nextGridView) {
-    if (_isGridView == nextGridView) return;
-    setState(() => _isGridView = nextGridView);
-    _persistViewMode(nextGridView);
-    _scheduleScrollToActiveSite();
-  }
-
-  // ---- 视图模式持久化 ----------------------------------------------------
-  // 切换站点弹窗的「图标 / 列表」模式是会话级状态，默认每次打开都回到
-  // 图标模式。这里用 SharedPreferences 记住用户最后的选择，下次打开时恢复。
-  static const String _prefKeySiteViewGrid = 'ptmate.site_switch.grid_view';
-
-  Future<void> _loadViewMode() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!mounted) return;
-      final saved = prefs.getBool(_prefKeySiteViewGrid);
-      if (saved != null && saved != _isGridView) {
-        setState(() => _isGridView = saved);
-        _scheduleScrollToActiveSite();
-      }
-    } catch (e) {
-      // 读取失败不影响默认值（图标模式）
-      debugPrint('load site view mode failed: $e');
-    }
-  }
-
-  Future<void> _persistViewMode(bool grid) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_prefKeySiteViewGrid, grid);
-    } catch (e) {
-      debugPrint('persist site view mode failed: $e');
-    }
-  }
-
-  Future<void> _loadHealthStatuses() async {
-    final map = await StorageService.instance.loadHealthStatuses();
-    if (mounted) {
-      setState(() {
-        _healthStatuses = map.map(
-          (siteId, json) => MapEntry(siteId, HealthStatus.fromJson(json)),
-        );
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  void _filterSites(String keyword) {
-    setState(() {
-      if (keyword.isEmpty) {
-        _filteredSites = widget.sites;
-      } else {
-        final lowerKeyword = keyword.toLowerCase();
-        _filteredSites = widget.sites.where((s) {
-          return s.name.toLowerCase().contains(lowerKeyword) ||
-              s.baseUrl.toLowerCase().contains(lowerKeyword);
-        }).toList();
-      }
-      _refreshVisibleKeys();
-    });
-  }
-
-  @override
-  void didUpdateWidget(covariant _SiteSelectionDialog oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!listEquals(oldWidget.sites, widget.sites)) {
-      _refreshVisibleKeys();
-    }
-  }
-
-  Color _getStatusColor(HealthStatus? hs) {
-    if (hs == null) return Colors.grey;
-    if (!hs.ok) {
-      if (hs.message != null && hs.message!.contains('超时')) return Colors.grey;
-      return Colors.red;
-    }
-    if (hs.notApplicable) return Colors.green;
-    if (hs.profile?.lastAccess != null &&
-        HealthStatus.isLastAccessOverMonth(hs.profile!.lastAccess)) {
-      return Colors.orange;
-    }
-    return Colors.green;
-  }
-
-  String _getStatusText(HealthStatus? hs) {
-    if (hs == null) return '未知';
-    if (!hs.ok) {
-      if (hs.message != null && hs.message!.contains('超时')) return '离线';
-      return '异常';
-    }
-    if (hs.notApplicable) return '正常';
-    if (hs.profile?.lastAccess != null &&
-        HealthStatus.isLastAccessOverMonth(hs.profile!.lastAccess)) {
-      return '警告';
-    }
-    return '正常';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isLargeScreen = ScreenUtils.isLargeScreen(context);
-    final size = MediaQuery.of(context).size;
-    final dialogWidth = isLargeScreen ? 680.0 : size.width * 0.92;
-    final dialogHeight = isLargeScreen ? 600.0 : size.height * 0.5;
-
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      clipBehavior: Clip.antiAlias,
-      child: Container(
-        width: dialogWidth,
-        height: dialogHeight,
-        color: theme.colorScheme.surface,
-        child: Column(
-          children: [
-            // Header
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 16, 0),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primaryContainer.withValues(
-                        alpha: 0.2,
-                      ),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.swap_horiz,
-                      color: theme.colorScheme.primary,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    '切换站点',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
-                    style: IconButton.styleFrom(
-                      backgroundColor: theme.colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.4),
-                      padding: const EdgeInsets.all(8),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Search and Toggle
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 2),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      onTapOutside: (event) => FocusScope.of(context).unfocus(),
-                      decoration: InputDecoration(
-                        hintText: '搜索站点名称或网址',
-                        prefixIcon: const Icon(Icons.search, size: 20),
-                        filled: true,
-                        fillColor: theme.colorScheme.surfaceContainerHighest
-                            .withValues(alpha: 0.3),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          vertical: 12,
-                        ),
-                      ),
-                      onChanged: _filterSites,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildToggleButton(
-                          Icons.grid_view_rounded,
-                          _isGridView,
-                          () => _handleViewModeChanged(true),
-                        ),
-                        _buildToggleButton(
-                          Icons.format_list_bulleted_rounded,
-                          !_isGridView,
-                          () => _handleViewModeChanged(false),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            // Sites List
-            Expanded(
-              child: _filteredSites.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.search_off,
-                            size: 48,
-                            color: theme.colorScheme.outline,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            '未找到匹配的站点',
-                            style: TextStyle(color: theme.colorScheme.outline),
-                          ),
-                        ],
-                      ),
-                    )
-                  : Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: _isGridView
-                          ? LayoutBuilder(
-                              builder: (context, constraints) {
-                                // 用网格真实可用宽度算尺寸，并缓存给滚动定位用。
-                                final metrics = _gridMetricsFor(
-                                  constraints.maxWidth,
-                                );
-                                _gridMetricsCache = metrics;
-                                return GridView.builder(
-                                  controller: _scrollController,
-                                  padding: const EdgeInsets.only(bottom: 24),
-                                  itemCount: _filteredSites.length,
-                                  gridDelegate:
-                                      SliverGridDelegateWithFixedCrossAxisCount(
-                                        crossAxisCount: metrics.crossAxisCount,
-                                        mainAxisSpacing: _gridSpacing,
-                                        crossAxisSpacing: _gridSpacing,
-                                        // 用固定高度替代 childAspectRatio，
-                                        // 避免中文字体行高不同导致底部溢出。
-                                        mainAxisExtent: metrics.itemHeight,
-                                      ),
-                                  itemBuilder: (context, index) {
-                                    final site = _filteredSites[index];
-                                    return KeyedSubtree(
-                                      key: _itemKeyForSite(site.id),
-                                      child: _buildGridItem(site),
-                                    );
-                                  },
-                                );
-                              },
-                            )
-                          : ListView.builder(
-                              controller: _scrollController,
-                              padding: const EdgeInsets.only(bottom: 24),
-                              itemCount: _filteredSites.length,
-                              itemBuilder: (context, index) {
-                                final site = _filteredSites[index];
-                                return KeyedSubtree(
-                                  key: _itemKeyForSite(site.id),
-                                  child: _buildListItem(site),
-                                );
-                              },
-                            ),
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildToggleButton(IconData icon, bool active, VoidCallback onTap) {
-    final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: active ? theme.colorScheme.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(
-          icon,
-          size: 18,
-          color: active
-              ? theme.colorScheme.onPrimary
-              : theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildGridItem(SiteConfig site) {
-    final isSelected = site.id == _selectedSiteId;
-    final theme = Theme.of(context);
-    final hs = _healthStatuses[site.id];
-
-    return InkWell(
-      onTap: () => Navigator.of(context).pop(site.id),
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected
-                ? theme.colorScheme.primary
-                : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-            width: isSelected ? 1.5 : 1,
-          ),
-          color: isSelected
-              ? theme.colorScheme.primaryContainer.withValues(alpha: 0.15)
-              : Colors.transparent,
-        ),
-        child: Stack(
-          children: [
-            if (isSelected)
-              Positioned(
-                top: 8,
-                right: 8,
-                child: Icon(
-                  Icons.check_circle,
-                  color: theme.colorScheme.primary,
-                  size: 18,
-                ),
-              ),
-            Center(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  // 磁贴内容外面包一层 FittedBox(scaleDown) 作为硬兜底：
-                  // 万一系统字体放大、或字体行框高度与预估不一致，内容会等比
-                  // 缩小而不是溢出——溢出条纹会盖住底部状态行，这正是
-                  // 「在线状态显示不正常」的根因，所以这里必须保证不溢出。
-                  return FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: SizedBox(
-                      width: math.max(
-                        0,
-                        constraints.maxWidth - _gridTilePadding * 2,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _buildSiteLogo(site, isSelected, _gridLogoSize),
-                          const SizedBox(height: _gridGap),
-                          Text(
-                            site.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              // 固定字号与行高，使磁贴高度可精确预测
-                              // （见 _gridMetricsFor）。
-                              fontSize: _gridNameFontSize,
-                              height: _gridLineHeight,
-                              fontWeight: isSelected
-                                  ? FontWeight.bold
-                                  : FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: _gridGap),
-                          _buildStatusRow(hs),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildListItem(SiteConfig site) {
-    final isSelected = site.id == _selectedSiteId;
-    final theme = Theme.of(context);
-    final hs = _healthStatuses[site.id];
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        onTap: () => Navigator.of(context).pop(site.id),
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-              width: isSelected ? 1.5 : 1,
-            ),
-            color: isSelected
-                ? theme.colorScheme.primaryContainer.withValues(alpha: 0.15)
-                : Colors.transparent,
-          ),
-          child: Row(
-            children: [
-              _buildSiteLogo(site, isSelected, 30),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            site.name,
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: isSelected
-                                  ? FontWeight.bold
-                                  : FontWeight.w500,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (isSelected) ...[
-                          const SizedBox(width: 6),
-                          Icon(
-                            Icons.check_circle,
-                            color: theme.colorScheme.primary,
-                            size: 16,
-                          ),
-                        ],
-                      ],
-                    ),
-                    Text(
-                      site.baseUrl,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.outline,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              _buildStatusRow(hs),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatusRow(HealthStatus? hs) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(
-            color: _getStatusColor(hs),
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          _getStatusText(hs),
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            fontSize: _gridStatusFontSize,
-            // 固定行高：不继承 DefaultTextStyle 的行高，否则中文字体下
-            // 行框会比预期高，撑破网格磁贴（与 _gridMetricsFor 的计算对齐）。
-            height: _gridLineHeight,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSiteLogo(SiteConfig site, bool isSelected, double size) {
-    final theme = Theme.of(context);
-    final Color? siteColor = site.siteColor != null
-        ? Color(site.siteColor!)
-        : null;
-
-    final cachedPath = _logoPathCache[site.id];
-    if (cachedPath != null && cachedPath.isNotEmpty) {
-      return Container(
-        width: size,
-        height: size,
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? theme.colorScheme.primaryContainer.withValues(alpha: 0.2)
-              : (siteColor?.withValues(alpha: 0.1) ??
-                    theme.colorScheme.surfaceContainerHighest.withValues(
-                      alpha: 0.3,
-                    )),
-          shape: BoxShape.circle,
-        ),
-        child: ClipOval(
-          child: Image.asset(
-            cachedPath,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) {
-              return Icon(
-                Icons.dns,
-                size: size * 0.6,
-                color: theme.colorScheme.onSurfaceVariant,
-              );
-            },
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      width: size,
-      height: size,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: isSelected
-            ? theme.colorScheme.primaryContainer.withValues(alpha: 0.2)
-            : (siteColor?.withValues(alpha: 0.1) ??
-                  theme.colorScheme.surfaceContainerHighest.withValues(
-                    alpha: 0.3,
-                  )),
-        shape: BoxShape.circle,
-      ),
-      child: FutureBuilder<String>(
-        future: _getLogoPathFuture(site),
-        builder: (context, snapshot) {
-          final path = snapshot.data;
-          if (path == null || path.isEmpty) {
-            return Icon(
-              Icons.dns,
-              size: size * 0.6,
-              color: theme.colorScheme.onSurfaceVariant,
-            );
-          }
-          return ClipOval(
-            child: Image.asset(
-              path,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) {
-                return Icon(
-                  Icons.dns,
-                  size: size * 0.6,
-                  color: theme.colorScheme.onSurfaceVariant,
-                );
-              },
-            ),
-          );
-        },
-      ),
-    );
   }
 }
 
@@ -1250,13 +454,16 @@ class MTeamAppState extends State<MTeamApp> with WidgetsBindingObserver {
   bool _resumeCheckRunning = false;
   bool _backupRestoreOpen = false;
   bool _hasLeftForeground = false;
-  bool _showAndroidPlaintextStorageWarning = true;
+  static const _plaintextWarningAcknowledgedKey =
+      'android_plaintext_storage_warning_acknowledged';
+  bool _showAndroidPlaintextStorageWarning = false;
 
   @override
   void initState() {
     super.initState();
     _ownsAppState = widget.appState == null;
     _appState = widget.appState ?? AppState();
+    _loadPlaintextWarningPreference();
     final storage = StorageService.instance;
     _secureStorageReady = storage.canAccessSensitiveStorage;
     _secureStorageFailureCode = storage.secureStorageFailureCode;
@@ -1273,6 +480,22 @@ class MTeamAppState extends State<MTeamApp> with WidgetsBindingObserver {
       unawaited(_bootstrapApplicationStateWithoutSecureStorage());
     }
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  Future<void> _loadPlaintextWarningPreference() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _showAndroidPlaintextStorageWarning =
+          !(prefs.getBool(_plaintextWarningAcknowledgedKey) ?? false);
+    });
+  }
+
+  Future<void> _acknowledgePlaintextWarning() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_plaintextWarningAcknowledgedKey, true);
+    if (!mounted) return;
+    setState(() => _showAndroidPlaintextStorageWarning = false);
   }
 
   /// [移植适配-OHOS] 安全存储不可用时的降级启动：等一小会儿让 main() 里的
@@ -1563,8 +786,7 @@ class MTeamAppState extends State<MTeamApp> with WidgetsBindingObserver {
       providers: [
         ChangeNotifierProvider.value(value: _appState),
         ChangeNotifierProvider(
-          create: (_) =>
-              ThemeManager(StorageService.instance)..initializeDynamicColor(),
+          create: (_) => ThemeManager(StorageService.instance),
         ),
         ChangeNotifierProvider(
           create: (_) => DisplaySettingsManager(StorageService.instance),
@@ -1635,21 +857,18 @@ class MTeamAppState extends State<MTeamApp> with WidgetsBindingObserver {
                                   children: [
                                     Icon(
                                       Icons.warning_amber_rounded,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.error,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .error,
                                     ),
                                     const SizedBox(width: 12),
                                     const Expanded(
                                       child: Text(
-                                        '此 Android 设备不支持 OAEP+GCM。凭据正使用明文本地存储；请勿导出或共享应用数据。',
+                                        '此 Android 设备未通过 OAEP+GCM 能力检查。凭据正使用明文本地存储；请勿导出或共享应用数据。',
                                       ),
                                     ),
                                     TextButton(
-                                      onPressed: () => setState(() {
-                                        _showAndroidPlaintextStorageWarning =
-                                            false;
-                                      }),
+                                      onPressed: _acknowledgePlaintextWarning,
                                       child: const Text('我已知晓'),
                                     ),
                                   ],
@@ -1719,15 +938,14 @@ class MTeamAppState extends State<MTeamApp> with WidgetsBindingObserver {
   }
 }
 
-typedef HomeTorrentSearchExecutor =
-    Future<TorrentSearchResult> Function({
-      required SiteConfig siteConfig,
-      required String? keyword,
-      required int pageNumber,
-      required int pageSize,
-      required int? onlyFav,
-      required Map<String, dynamic>? additionalParams,
-    });
+typedef HomeTorrentSearchExecutor = Future<TorrentSearchResult> Function({
+  required SiteConfig siteConfig,
+  required String? keyword,
+  required int pageNumber,
+  required int pageSize,
+  required int? onlyFav,
+  required Map<String, dynamic>? additionalParams,
+});
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key, this.searchExecutor, this.aggregateSearchService});
@@ -1741,6 +959,13 @@ class HomePage extends StatefulWidget {
   @override
   State<HomePage> createState() => _HomePageState();
 }
+
+typedef _FeedIssue = ({
+  NoticeKind kind,
+  String title,
+  String? detail,
+  NoticeAction? action,
+});
 
 class _HomePageState extends State<HomePage> {
   final _aggregateViewKey = GlobalKey<AggregateSearchViewState>();
@@ -1764,7 +989,7 @@ class _HomePageState extends State<HomePage> {
   int _selectedCategoryIndex = 0;
   List<SearchCategoryConfig> _categories = [];
   bool _loading = false;
-  String? _error;
+  _FeedIssue? _error;
   DateTime? _lastPressedAt;
 
   // 用户信息与搜索结果分页状态
@@ -1846,10 +1071,6 @@ class _HomePageState extends State<HomePage> {
     return '分类筛选';
   }
 
-  // 站点图标路径缓存：siteId -> asset path
-  final Map<String, String> _logoPathCache = {};
-  final Map<String, Future<String>> _logoPathFutureCache = {};
-
   // 配置版本号跟踪
   int _lastConfigVersion = -1;
 
@@ -1862,134 +1083,16 @@ class _HomePageState extends State<HomePage> {
   int _reloadScheduleGeneration = 0;
   bool _hasInitializedSiteContext = false;
 
-  // 统一头部（用户信息 + 搜索栏）滚动进度控制
+  // 分类和快捷标签随首页列表收起。
   double _headerProgress = 1.0; // 0.0=隐藏, 1.0=完全显示
   double _lastScrollOffset = 0.0; // 上次滚动位置
+  bool _fabVisible = true; // 切换站点 FAB 是否可见（向下滚动隐藏）
   static const double _maxHideDistance = 200.0; // 累计滚动200px完全隐藏/显示
-
-  // 切换站点 FAB 按钮的显示状态（向上滑动隐藏，向下滑动显示）
-  bool _fabVisible = true;
 
   @override
   void initState() {
     super.initState();
     _scrollCtrl.addListener(_onScroll);
-  }
-
-  Future<String> _resolveLogoPath(SiteConfig site) async {
-    final cached = _logoPathCache[site.id];
-    if (cached != null && cached.isNotEmpty) return cached;
-
-    String path = 'assets/sites_icon/_default_nexusphp.png';
-    try {
-      final template = await SiteConfigService.getTemplateById(
-        site.templateId,
-        site.siteType,
-      );
-      final logo = template?.logo;
-      if (logo != null && logo.isNotEmpty) {
-        final lower = logo.toLowerCase();
-        path = lower.endsWith('.png')
-            ? logo
-            : (logo.contains('.')
-                  ? '${logo.substring(0, logo.lastIndexOf('.'))}.png'
-                  : logo);
-      }
-    } catch (_) {}
-
-    _logoPathCache[site.id] = path;
-    return path;
-  }
-
-  Future<String> _getLogoPathFuture(SiteConfig site) {
-    final cached = _logoPathCache[site.id];
-    if (cached != null && cached.isNotEmpty) {
-      return SynchronousFuture<String>(cached);
-    }
-
-    return _logoPathFutureCache.putIfAbsent(
-      site.id,
-      () => _resolveLogoPath(site),
-    );
-  }
-
-  Widget _buildAppBarLogo(SiteConfig site) {
-    final theme = Theme.of(context);
-    final Color? siteColor = site.siteColor != null
-        ? Color(site.siteColor!)
-        : null;
-
-    final cachedPath = _logoPathCache[site.id];
-    if (cachedPath != null && cachedPath.isNotEmpty) {
-      return Container(
-        width: 28,
-        height: 28,
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest.withValues(
-            alpha: 0.4,
-          ),
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: siteColor ?? theme.colorScheme.outlineVariant,
-            width: 1.0,
-          ),
-        ),
-        child: ClipOval(
-          child: Image.asset(
-            cachedPath,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) {
-              return Icon(
-                Icons.dns,
-                size: 14,
-                color: theme.colorScheme.onSurfaceVariant,
-              );
-            },
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      width: 28,
-      height: 28,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: siteColor ?? theme.colorScheme.outlineVariant,
-          width: 1.0,
-        ),
-      ),
-      child: FutureBuilder<String>(
-        future: _getLogoPathFuture(site),
-        builder: (context, snapshot) {
-          final path = snapshot.data;
-          if (path == null || path.isEmpty) {
-            return Icon(
-              Icons.dns,
-              size: 14,
-              color: theme.colorScheme.onSurfaceVariant,
-            );
-          }
-          return ClipOval(
-            child: Image.asset(
-              path,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) {
-                return Icon(
-                  Icons.dns,
-                  size: 14,
-                  color: theme.colorScheme.onSurfaceVariant,
-                );
-              },
-            ),
-          );
-        },
-      ),
-    );
   }
 
   @override
@@ -2069,13 +1172,8 @@ class _HomePageState extends State<HomePage> {
         setState(() => _downloaderConfigs = downloaderConfigs);
       }
     } catch (e) {
-      if (!_isCurrentContentOperation(operationGeneration)) return;
-      if (e.toString().contains('CookieExpiredException')) {
-        _showCookieExpiredDialog();
-      } else {
-        // 初始化失败不阻塞首页使用，仅提示
-        setState(() => _error = _error ?? e.toString());
-      }
+      if (!mounted || !_isCurrentContentOperation(operationGeneration)) return;
+      NotificationHelper.showError(context, '加载下载器配置失败', detail: e.toString());
     }
 
     if (!_isCurrentContentOperation(operationGeneration)) return;
@@ -2128,7 +1226,12 @@ class _HomePageState extends State<HomePage> {
     } catch (e) {
       // 分类加载失败时显示错误信息
       if (mounted) {
-        NotificationHelper.showError(context, '重新加载分类失败: $e');
+        _reportFeedIssue(
+          NoticeKind.error,
+          '重新加载分类失败',
+          detail: e.toString(),
+          action: (label: '重试', onPressed: _reloadCategories),
+        );
       }
     }
   }
@@ -2158,36 +1261,68 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  void _showCookieExpiredDialog() {
-    if (!mounted) return;
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('登录已过期'),
-        content: const Text('您的登录状态已过期，请重新设置Cookie以继续使用。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            style: TextButton.styleFrom(
-              side: BorderSide(
-                color: Theme.of(context).colorScheme.outline,
-                width: 1.0,
+  void _reportFeedIssue(
+    NoticeKind kind,
+    String title, {
+    String? detail,
+    NoticeAction? action,
+  }) {
+    if (!_isAggregateMode && !ScreenUtils.isLargeScreen(context)) {
+      setState(
+        () =>
+            _error = (kind: kind, title: title, detail: detail, action: action),
+      );
+    } else if (kind == NoticeKind.warning) {
+      NotificationHelper.showWarning(
+        context,
+        title,
+        detail: detail,
+        action: action,
+      );
+    } else {
+      NotificationHelper.showError(
+        context,
+        title,
+        detail: detail,
+        action: action,
+      );
+    }
+  }
+
+  void _showSearchFailure(
+    Object error,
+    SiteConfig site,
+    int page,
+    int generation,
+  ) {
+    final reason = error.toString();
+    if (reason.contains('CookieExpiredException') || reason.contains('登录已过期')) {
+      _reportFeedIssue(
+        NoticeKind.warning,
+        '登录已过期',
+        detail: '请重新登录 ${site.name}',
+        action: (
+          label: '去登录',
+          onPressed: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => SiteEditPage(site: site, openLogin: true),
               ),
-            ),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (context) => const ServerSettingsPage(),
-                ),
-              );
-            },
-            child: const Text('去设置'),
-          ),
-        ],
+            );
+          },
+        ),
+      );
+      return;
+    }
+    _reportFeedIssue(
+      NoticeKind.error,
+      page == 1 ? '刷新失败' : '加载下一页失败',
+      detail: reason.replaceFirst(RegExp(r'^Exception: *'), ''),
+      action: (
+        label: '重试',
+        onPressed: () {
+          if (_isCurrentContentOperation(generation)) _search(pageNumber: page);
+        },
       ),
     );
   }
@@ -2205,14 +1340,12 @@ class _HomePageState extends State<HomePage> {
     bool nextFabVisible = _fabVisible;
 
     if (delta > 0) {
-      // 向下滚动（内容上移）：减少头部显示进度，隐藏 FAB
       newProgress = (newProgress - delta / _maxHideDistance).clamp(0.0, 1.0);
       if (_fabVisible) {
         nextFabVisible = false;
         shouldUpdateFab = true;
       }
     } else if (delta < 0) {
-      // 向上滚动（内容下移）：增加头部显示进度，显示 FAB
       newProgress = (newProgress + (-delta) / _maxHideDistance).clamp(0.0, 1.0);
       if (!_fabVisible) {
         nextFabVisible = true;
@@ -2221,8 +1354,6 @@ class _HomePageState extends State<HomePage> {
     }
 
     if (newProgress != _headerProgress || shouldUpdateFab) {
-      // 优化：使用 WidgetsBinding 确保在布局完成后更新状态，
-      // 避免在 resize 等导致 layout 的过程中触发 setState 报错
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           setState(() {
@@ -2237,10 +1368,7 @@ class _HomePageState extends State<HomePage> {
 
     // 原有的分页加载逻辑
     if (!_hasMore || _loading) return;
-    // 使用筛选后的列表长度来判断是否触底加载可能不太准确，但通常加载更多是基于原始列表
-    // 这里保持原逻辑，只要滚动到底部就加载更多
     if (currentOffset >= _scrollCtrl.position.maxScrollExtent - 200) {
-      // 同样在下一帧执行，避免在 layout 过程中触发
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _loadMore();
@@ -2249,231 +1377,212 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  /// 统一头部组件（搜索栏 + 标签筛选）
-  Widget _buildHeaderPanel(BuildContext context, AppState appState) {
-    final supportsCategories = _currentSite?.features.supportCategories ?? true;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _buildHomeToolbar(BuildContext context) {
+    final keyword = _keywordCtrl.text.trim();
+    return Row(
+      key: const ValueKey('home-feed-toolbar'),
       children: [
-        // 搜索栏与筛选、排序行
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  // 分类按钮 - 仅在站点支持分类搜索功能时显示
-                  if (supportsCategories)
-                    Expanded(
-                      child: TextButton.icon(
-                        onPressed: _showSearchDialog,
-                        icon: const Icon(Icons.category, size: 18),
-                        label: Text(
-                          _selectedCategoryDisplayName,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        style: TextButton.styleFrom(
-                          alignment: Alignment.centerLeft,
-                          backgroundColor: Theme.of(
-                            context,
-                          ).colorScheme.primaryContainer,
-                          foregroundColor: Theme.of(
-                            context,
-                          ).colorScheme.onPrimaryContainer,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 10,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (!supportsCategories) const Spacer(),
-                  const SizedBox(width: 8),
-                  if (_currentSite?.features.supportCollection == true)
-                    Tooltip(
-                      message: _onlyFavorites ? '显示全部' : '仅显示收藏',
-                      child: TextButton.icon(
-                        onPressed: () {
-                          if (mounted) {
-                            setState(() {
-                              _onlyFavorites = !_onlyFavorites;
-                            });
-                          }
-                          _submitSearch();
-                        },
-                        icon: Icon(
-                          _onlyFavorites
-                              ? Icons.favorite
-                              : Icons.favorite_border,
-                          color: _onlyFavorites
-                              ? Theme.of(context).colorScheme.secondary
-                              : null,
-                        ),
-                        label: const Text('收藏'),
-                      ),
-                    ),
-                  const SizedBox(width: 8),
-                  PopupMenuButton<String>(
-                    onSelected: _onSortSelected,
-                    icon: Icon(
-                      Icons.sort,
-                      color: _sortBy == 'none'
-                          ? Theme.of(context).colorScheme.primary
-                          : Theme.of(context).colorScheme.secondary,
-                    ),
-                    tooltip: '排序',
-                    itemBuilder: (context) => [
-                      PopupMenuItem(
-                        value: 'none',
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: _sortBy == 'none'
-                                ? Theme.of(
-                                    context,
-                                  ).colorScheme.primary.withValues(alpha: 0.1)
-                                : null,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.clear,
-                                color: _sortBy == 'none'
-                                    ? Theme.of(context).colorScheme.secondary
-                                    : null,
-                              ),
-                              const SizedBox(width: 8),
-                              const Text('默认排序'),
-                            ],
-                          ),
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'size',
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: _sortBy == 'size'
-                                ? Theme.of(
-                                    context,
-                                  ).colorScheme.primary.withValues(alpha: 0.1)
-                                : null,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                _sortBy == 'size' && _sortAscending
-                                    ? Icons.arrow_upward
-                                    : Icons.arrow_downward,
-                                color: _sortBy == 'size'
-                                    ? Theme.of(context).colorScheme.secondary
-                                    : null,
-                              ),
-                              const SizedBox(width: 8),
-                              const Text('按大小排序'),
-                            ],
-                          ),
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'upload',
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: _sortBy == 'upload'
-                                ? Theme.of(
-                                    context,
-                                  ).colorScheme.primary.withValues(alpha: 0.1)
-                                : null,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                _sortBy == 'upload' && _sortAscending
-                                    ? Icons.arrow_upward
-                                    : Icons.arrow_downward,
-                                color: _sortBy == 'upload'
-                                    ? Theme.of(context).colorScheme.secondary
-                                    : null,
-                              ),
-                              const SizedBox(width: 8),
-                              const Text('按上传量排序'),
-                            ],
-                          ),
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'download',
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: _sortBy == 'download'
-                                ? Theme.of(
-                                    context,
-                                  ).colorScheme.primary.withValues(alpha: 0.1)
-                                : null,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                _sortBy == 'download' && _sortAscending
-                                    ? Icons.arrow_upward
-                                    : Icons.arrow_downward,
-                                color: _sortBy == 'download'
-                                    ? Theme.of(context).colorScheme.secondary
-                                    : null,
-                              ),
-                              const SizedBox(width: 8),
-                              const Text('按下载量排序'),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ],
+        Expanded(
+          child: OutlinedButton.icon(
+            key: const ValueKey('home-feed-search'),
+            onPressed: _isSelectionMode ? null : _showSearchDialog,
+            icon: const Icon(Icons.search, size: 19),
+            label: Text(
+              keyword.isEmpty ? '搜索资源' : keyword,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              semanticsLabel: keyword.isEmpty ? null : '搜索资源，当前关键词：$keyword',
+            ),
+            style: OutlinedButton.styleFrom(
+              alignment: Alignment.centerLeft,
+              minimumSize: const Size(0, 44),
+            ),
           ),
         ),
-        TagFilterBar(
-          includedTags: _includedTags,
-          excludedTags: _excludedTags,
-          onIncludedChanged: (tags) {
-            setState(() {
-              _includedTags.clear();
-              _includedTags.addAll(tags);
-            });
-          },
-          onExcludedChanged: (tags) {
-            setState(() {
-              _excludedTags.clear();
-              _excludedTags.addAll(tags);
-            });
-          },
-        ),
+        const SizedBox(width: 10),
+        _buildHomeSortMenu(context),
       ],
+    );
+  }
+
+  Widget _buildHomeSortMenu(BuildContext context) {
+    const options = {
+      'none': '默认排序',
+      'size': '按大小排序',
+      'upload': '按上传量排序',
+      'download': '按下载量排序',
+    };
+    final isSorted = _sortBy != 'none';
+    const foreground = PigeonPalette.ink;
+    return PopupMenuButton<String>(
+      key: const ValueKey('home-feed-sort'),
+      onSelected: _onSortSelected,
+      tooltip: '排序',
+      child: Container(
+        height: 44,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xffffbb50), Color(0xffff861a)],
+          ),
+          border: Border.all(color: isSorted ? foreground : Colors.white54),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x44b05a00),
+              offset: Offset(0, 3),
+              blurRadius: 6,
+            ),
+          ],
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              isSorted
+                  ? (_sortAscending ? Icons.arrow_upward : Icons.arrow_downward)
+                  : Icons.sort,
+              color: foreground,
+              size: 20,
+            ),
+            const SizedBox(width: 6),
+            const Text(
+              '排序',
+              style: TextStyle(color: foreground, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
+      itemBuilder: (context) => [
+        for (final option in options.entries)
+          PopupMenuItem<String>(
+            value: option.key,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: PigeonSortOption(
+              selected: _sortBy == option.key,
+              label: option.value,
+              icon: option.key == 'none'
+                  ? Icons.clear
+                  : _sortBy == option.key && _sortAscending
+                  ? Icons.arrow_upward
+                  : Icons.arrow_downward,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildHomeFilters(BuildContext context, {required bool desktop}) {
+    final site = _currentSite;
+    final colors = Theme.of(context).colorScheme;
+    final showCategory = site?.features.supportCategories ?? false;
+    final showFavorites = site?.features.supportCollection ?? false;
+    final tags = TagFilterBar(
+      padding: EdgeInsets.zero,
+      compact: !desktop,
+      includedTags: _includedTags,
+      excludedTags: _excludedTags,
+      onIncludedChanged: (tags) => setState(() {
+        _includedTags
+          ..clear()
+          ..addAll(tags);
+      }),
+      onExcludedChanged: (tags) => setState(() {
+        _excludedTags
+          ..clear()
+          ..addAll(tags);
+      }),
+    );
+    final category = Tooltip(
+      message: _selectedCategoryDisplayName,
+      excludeFromSemantics: true,
+      child: TextButton(
+        key: const ValueKey('home-feed-category'),
+        onPressed: () => _showSearchDialog(autofocus: false),
+        style: TextButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          backgroundColor: PigeonPalette.gold,
+          foregroundColor: PigeonPalette.ink,
+          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+          elevation: 2,
+          shadowColor: const Color(0x779f6815),
+          shape: const StadiumBorder(),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.category_outlined, size: 17),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text(
+                _selectedCategoryDisplayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 5),
+            const Icon(Icons.expand_more, size: 16),
+          ],
+        ),
+      ),
+    );
+    final favorites = Tooltip(
+      message: _onlyFavorites ? '显示全部' : '仅显示收藏',
+      child: OutlinedButton.icon(
+        onPressed: () {
+          setState(() => _onlyFavorites = !_onlyFavorites);
+          _submitSearch();
+        },
+        icon: Icon(
+          _onlyFavorites ? Icons.favorite : Icons.favorite_border,
+          color: const Color(0xffff661a),
+          size: 17,
+        ),
+        label: const Text('收藏'),
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          backgroundColor: _onlyFavorites ? colors.secondaryContainer : null,
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+      ),
+    );
+    return Padding(
+      padding: desktop
+          ? const EdgeInsets.symmetric(vertical: 9)
+          : const EdgeInsets.fromLTRB(12, 5, 12, 7),
+      child: desktop
+          ? Row(
+              children: [
+                if (showCategory)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 220),
+                    child: category,
+                  ),
+                if (showCategory && showFavorites) const SizedBox(width: 6),
+                if (showFavorites) favorites,
+                if (showCategory || showFavorites) const SizedBox(width: 14),
+                Expanded(child: tags),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (showCategory || showFavorites) ...[
+                  Row(
+                    children: [
+                      if (showCategory) Flexible(child: category),
+                      if (showCategory && showFavorites)
+                        const SizedBox(width: 6),
+                      if (showFavorites) favorites,
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                ],
+                tags,
+              ],
+            ),
     );
   }
 
@@ -2485,8 +1594,6 @@ class _HomePageState extends State<HomePage> {
   ) {
     if (!mounted || items.isEmpty || _isAggregateMode) return;
     if (!site.features.supportTorrentDetail) return;
-    // 只有网页抓取的 NexusPHP 详情页才有“用户上传字幕”区块；
-    // API 类型的详情接口不返回该信息，避免无意义的批量请求。
     if (site.siteType != SiteType.nexusphpweb) return;
     final epoch = _externalSubtitleProbeEpoch;
     for (final item in items) {
@@ -2582,7 +1689,7 @@ class _HomePageState extends State<HomePage> {
     if (_currentSite?.features.supportTorrentSearch ?? true) {
       _search(reset: true);
     } else {
-      NotificationHelper.showError(context, '当前站点不支持搜索功能');
+      NotificationHelper.showWarning(context, '当前站点不支持搜索功能');
     }
   }
 
@@ -2599,7 +1706,7 @@ class _HomePageState extends State<HomePage> {
     if (requestSite == null) {
       setState(() {
         _loading = false;
-        _error = '尚未配置站点信息';
+        _error = null;
       });
       return;
     }
@@ -2608,8 +1715,9 @@ class _HomePageState extends State<HomePage> {
     final supportTorrentBrowse = requestSite.features.supportTorrentBrowse;
     final trimmedKeyword = _keywordCtrl.text.trim();
     final requestPageNumber = reset ? 1 : (pageNumber ?? _pageNumber);
-    final onlyFav =
-        requestSite.features.supportCollection && _onlyFavorites ? 1 : null;
+    final onlyFav = requestSite.features.supportCollection && _onlyFavorites
+        ? 1
+        : null;
 
     // 分类筛选与高级搜索是两项独立能力。分类站点即使不支持高级搜索，
     // 也需要把分类模板参数（例如 Jpopsuki 的 filter_cat）传给适配器。
@@ -2648,19 +1756,23 @@ class _HomePageState extends State<HomePage> {
 
     if (!supportTorrentSearch) {
       if (_isCurrentContentOperation(generation)) {
-        setState(() {
-          _loading = false;
-          _error = '当前站点不支持搜索功能';
-        });
+        setState(() => _loading = false);
+        _reportFeedIssue(NoticeKind.warning, '当前站点不支持搜索功能');
       }
       return;
     }
 
     if (!supportTorrentBrowse && trimmedKeyword.isEmpty) {
       if (_isCurrentContentOperation(generation)) {
+        _reportFeedIssue(
+          NoticeKind.warning,
+          '当前站点不支持浏览功能',
+          detail: '请输入关键字以搜索种子',
+          action: (label: '搜索', onPressed: _showSearchDialog),
+        );
         setState(() {
           _loading = false;
-          _error = '当前站点不支持浏览功能，请输入关键字以搜索种子';
+
           _items.clear();
           _hasMore = false;
           _totalPages = 1;
@@ -2716,7 +1828,7 @@ class _HomePageState extends State<HomePage> {
       }
     } catch (e) {
       if (_isCurrentContentOperation(generation)) {
-        setState(() => _error = e.toString());
+        _showSearchFailure(e, requestSite, requestPageNumber, generation);
       }
     } finally {
       if (_isCurrentContentOperation(generation)) {
@@ -2768,7 +1880,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// 打开封面画廊查看器，可左右翻页并联动滚动列表。
-  void _openCoverGallery(int listIndex) {
+  void _openCoverGallery(int listIndex, {required int columns}) {
     final items = _filteredItems;
     if (listIndex < 0 || listIndex >= items.length) return;
     if (items[listIndex].cover.isEmpty) return;
@@ -2843,7 +1955,7 @@ class _HomePageState extends State<HomePage> {
             if (position < 0 || position >= indices.length) return;
             final i = indices[position];
             if (i < _filteredItems.length) {
-              _listScroller.scrollToIndex(i);
+              _listScroller.scrollToIndex(i, columns: columns);
             }
           },
           hasMore: () => _hasMore,
@@ -2856,7 +1968,7 @@ class _HomePageState extends State<HomePage> {
   void _onTorrentTap(TorrentItem item) async {
     // 检查站点是否支持种子详情功能
     if (_currentSite?.features.supportTorrentDetail == false) {
-      NotificationHelper.showError(context, '当前站点不支持种子详情功能');
+      NotificationHelper.showWarning(context, '当前站点不支持种子详情功能');
       return;
     }
 
@@ -2890,15 +2002,12 @@ class _HomePageState extends State<HomePage> {
         ),
         confirm: (previewUrl) async {
           if (!mounted) return null;
-          return showDialog<Map<String, dynamic>>(
-            context: context,
-            builder: (_) => TorrentDownloadDialog(
-              torrentName: item.name,
-              downloadUrl: previewUrl,
-              includesPigGo: siteType == SiteType.piggo,
-              isGazelleSite: siteType?.supportsGazelleDownloadToken ?? false,
-            ),
-          );
+          return TorrentDownloadDialog(
+            torrentName: item.name,
+            downloadUrl: previewUrl,
+            includesPigGo: siteType == SiteType.piggo,
+            isGazelleSite: siteType?.supportsGazelleDownloadToken ?? false,
+          ).show(context);
         },
       );
       if (confirmed == null || !mounted) return;
@@ -2917,7 +2026,7 @@ class _HomePageState extends State<HomePage> {
             );
 
         if (mounted && savedPath != null) {
-          NotificationHelper.showInfo(context, '种子文件已保存到: $savedPath');
+          NotificationHelper.showSuccess(context, '种子文件已保存到: $savedPath');
         }
       } else {
         // 远程下载器模式
@@ -2948,7 +2057,7 @@ class _HomePageState extends State<HomePage> {
         );
 
         if (mounted) {
-          NotificationHelper.showInfo(
+          NotificationHelper.showSuccess(
             context,
             '已成功发送"${item.name}"到 ${downloadContext.clientConfig!.name}',
           );
@@ -2997,7 +2106,7 @@ class _HomePageState extends State<HomePage> {
             ),
           );
         } else {
-          NotificationHelper.showError(context, '下载失败：$e');
+          _reportFeedIssue(NoticeKind.error, '下载失败', detail: e.toString());
         }
       }
     }
@@ -3013,7 +2122,7 @@ class _HomePageState extends State<HomePage> {
     return settings.searchConfigs.where((config) => config.isActive).toList();
   }
 
-  Future<void> _showSearchDialog() async {
+  Future<void> _showSearchDialog({bool autofocus = true}) async {
     if (_openingSearchDialog ||
         (_isAggregateMode && !_aggregateSearchAvailable)) {
       return;
@@ -3026,6 +2135,7 @@ class _HomePageState extends State<HomePage> {
       final result = await showDialog<HomeSearchRequest>(
         context: context,
         builder: (context) => HomeSearchDialog(
+          autofocus: autofocus,
           categories: _categories,
           selectedCategoryIndex: _selectedCategoryIndex,
           keyword: _isAggregateMode
@@ -3052,7 +2162,7 @@ class _HomePageState extends State<HomePage> {
 
       if (result.mode == HomeSearchMode.aggregate) {
         if (!configs.any((config) => config.id == result.strategyId)) {
-          NotificationHelper.showError(context, '请选择可用的搜索策略');
+          NotificationHelper.showWarning(context, '请选择可用的搜索策略');
           return;
         }
         provider.setSearchConfigs(configs);
@@ -3218,11 +2328,7 @@ class _HomePageState extends State<HomePage> {
         });
       }
       if (mounted && showErrorToast) {
-        NotificationHelper.showError(
-          context,
-          '收藏操作失败：$e',
-          duration: const Duration(seconds: 2),
-        );
+        _reportFeedIssue(NoticeKind.error, '收藏操作失败', detail: e.toString());
       }
       if (rethrowOnError) {
         rethrow;
@@ -3293,10 +2399,10 @@ class _HomePageState extends State<HomePage> {
     final appState = context.read<AppState>();
     final activeSiteId = appState.site?.id ?? '';
 
-    final selectedSiteId = await showDialog<String>(
-      context: context,
-      builder: (context) =>
-          _SiteSelectionDialog(sites: sitesData, activeSiteId: activeSiteId),
+    final selectedSiteId = await SiteSelectionDialog.show(
+      context,
+      sites: sitesData,
+      activeSiteId: activeSiteId,
     );
 
     if (selectedSiteId != null && selectedSiteId != activeSiteId && mounted) {
@@ -3318,7 +2424,10 @@ class _HomePageState extends State<HomePage> {
     try {
       await appState.setActiveSite(siteId);
       if (mounted) {
-        NotificationHelper.showInfo(context, '已切换活跃站点');
+        NotificationHelper.showInfo(
+          context,
+          '已切换到 ${appState.site?.name ?? '当前站点'}',
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -3343,6 +2452,7 @@ class _HomePageState extends State<HomePage> {
           _scheduleSiteReload(activeSite, appState.configVersion);
         }
 
+        final appBar = _buildHomeAppBar(context);
         return PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, result) async {
@@ -3386,76 +2496,12 @@ class _HomePageState extends State<HomePage> {
           child: ResponsiveLayout(
             currentRoute: '/',
             onSettingsChanged: _reloadCategories,
-            appBar: AppBar(
-              titleSpacing: 0, // 调小网站图标跟汉堡菜单之间的间隙
-              leadingWidth: 40.0, // 缩减 leading 宽度
-              leading: Builder(
-                builder: (context) => IconButton(
-                  icon: const Icon(Icons.menu),
-                  padding: EdgeInsets.zero, // 消除默认 padding
-                  constraints: const BoxConstraints(), // 消除额外物理边界约束
-                  onPressed: () {
-                    Scaffold.of(context).openDrawer();
-                  },
-                ),
-              ),
-              title: _isAggregateMode
-                  ? Text(
-                      _aggregateSelectionMode
-                          ? '聚合搜索 · 已选 $_aggregateSelectionCount 个种子'
-                          : '聚合搜索 - PT-Mate',
-                    )
-                  : _isSelectionMode
-                  ? Text('已选 ${_selectedItems.length} 个种子')
-                  : InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (context) => const ServerSettingsPage(),
-                          ),
-                        );
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.only(
-                          left: 4.0,
-                          right: 8.0,
-                          top: 4.0,
-                          bottom: 4.0,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (_currentSite != null) ...[
-                              _buildAppBarLogo(_currentSite!),
-                              const SizedBox(width: 8),
-                            ],
-                            Flexible(
-                              child: Text.rich(
-                                TextSpan(
-                                  children: [
-                                    TextSpan(
-                                      text: appState.site?.name ?? 'PT-Mate',
-                                    ),
-                                    TextSpan(
-                                      text: ' - PT-Mate',
-                                      style: const TextStyle(fontSize: 14),
-                                    ),
-                                  ],
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-              actions: const [QbSpeedIndicator()],
-            ),
+            appBar: appBar,
+            desktopAppBar: appBar,
             body: IndexedStack(
               index: _isAggregateMode ? 1 : 0,
               children: [
-                _buildCurrentSiteBody(context, appState, showCoverSetting),
+                _buildCurrentSiteBody(showCoverSetting),
                 if (_aggregateRequest != null)
                   AggregateSearchView(
                     key: _aggregateViewKey,
@@ -3568,29 +2614,92 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _buildCurrentSiteBody(
-    BuildContext context,
-    AppState appState,
-    bool showCoverSetting,
-  ) {
-    return Column(
-      children: [
-        // 统一头部（用户信息 + 搜索栏），使用进度控制：向下滚动逐步隐藏，向上滚动逐步显示
-        ClipRect(
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            heightFactor: _headerProgress,
-            child: Opacity(
-              opacity: _headerProgress,
-              child: _buildHeaderPanel(context, appState),
-            ),
+  PreferredSizeWidget _buildHomeAppBar(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final title = _isAggregateMode
+        ? (_aggregateSelectionMode && _aggregateSelectionCount > 0
+              ? '聚合搜索 · 已选 $_aggregateSelectionCount 个种子'
+              : '聚合搜索 - PT-Mate')
+        : _isSelectionMode
+        ? '已选 ${_selectedItems.length} 个种子'
+        : _currentSite?.name ?? '选择站点';
+    return PigeonHeader(
+      title: title,
+      titleKey: const ValueKey('home-feed-switch-site'),
+      onTitleTap: _isAggregateMode || _isSelectionMode
+          ? null
+          : _showSiteSelectionDialog,
+      toolbar: _isAggregateMode ? null : _buildHomeToolbar(context),
+      inline: !_isAggregateMode && width >= 960,
+      actions: [
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: width * (width > 768 ? .31 : .44),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: QbSpeedIndicator(compact: width <= 360),
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildCurrentSiteBody(bool showCoverSetting) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final desktop = ScreenUtils.isLargeScreen(context);
+        return Padding(
+          padding: desktop
+              ? const EdgeInsets.symmetric(horizontal: 20)
+              : EdgeInsets.zero,
+          child: _buildHomeFeed(
+            context,
+            desktop: desktop,
+            twoColumns:
+                desktop &&
+                constraints.maxWidth >= 960 &&
+                MediaQuery.textScalerOf(context).scale(14) <= 18,
+            showCoverSetting: showCoverSetting,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildHomeFeed(
+    BuildContext context, {
+    required bool desktop,
+    required bool twoColumns,
+    required bool showCoverSetting,
+  }) {
+    return Column(
+      children: [
+        if (_currentSite != null)
+          ClipRect(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              heightFactor: _headerProgress,
+              child: IgnorePointer(
+                ignoring: _headerProgress == 0,
+                child: Opacity(
+                  opacity: _headerProgress,
+                  child: _buildHomeFilters(context, desktop: desktop),
+                ),
+              ),
+            ),
+          ),
         if (_loading) const LinearProgressIndicator(),
-        if (_error != null)
+        if (_error case final issue?)
           Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(_error!, style: const TextStyle(color: Colors.red)),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: PigeonNotice(
+              kind: issue.kind,
+              message: issue.title,
+              detail: issue.detail,
+              action: issue.action,
+              onDismiss: () => setState(() => _error = null),
+            ),
           ),
         if (_batchProgress != null) _buildBatchProgressCard(),
         Expanded(
@@ -3619,9 +2728,9 @@ class _HomePageState extends State<HomePage> {
                           '请先配置站点信息以开始使用应用',
                           style: Theme.of(context).textTheme.bodyLarge
                               ?.copyWith(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
                               ),
                           textAlign: TextAlign.center,
                         ),
@@ -3667,9 +2776,9 @@ class _HomePageState extends State<HomePage> {
                                     Icon(
                                       Icons.search_off,
                                       size: 64,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.outline,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .outline,
                                     ),
                                     const SizedBox(height: 16),
                                     Text(
@@ -3680,9 +2789,9 @@ class _HomePageState extends State<HomePage> {
                                           .textTheme
                                           .titleMedium
                                           ?.copyWith(
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.outline,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .outline,
                                           ),
                                     ),
                                     const SizedBox(height: 8),
@@ -3692,9 +2801,9 @@ class _HomePageState extends State<HomePage> {
                                           .textTheme
                                           .bodySmall
                                           ?.copyWith(
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.outline,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .outline,
                                           ),
                                     ),
                                   ],
@@ -3705,6 +2814,46 @@ class _HomePageState extends State<HomePage> {
                         ),
                       );
                     }
+                    Widget buildItem(int index) {
+                      final item = filteredItems[index];
+                      final isSelected = _selectedItems.contains(item.id);
+                      return MetaData(
+                        metaData: index,
+                        behavior: HitTestBehavior.translucent,
+                        child: TorrentListItem(
+                          torrent: item,
+                          isSelected: isSelected,
+                          isSelectionMode: _isSelectionMode,
+                          currentSite: _currentSite,
+                          showCoverSetting: showCoverSetting,
+                          presentation: TorrentListPresentation.homeCard,
+                          batchOperationType: _batchProgress?.actionType,
+                          batchItemState: _batchItemStateFor(item.id),
+                          batchErrorMessage: _batchItemErrorFor(item.id),
+                          onRetryBatchAction: _buildRetryCallbackForItem(item),
+                          onCoverTap: () => _openCoverGallery(
+                            index,
+                            columns: twoColumns ? 2 : 1,
+                          ),
+                          onTap: () => _isSelectionMode
+                              ? _onToggleSelection(item, index)
+                              : _onTorrentTap(item),
+                          onLongPress: () => _onLongPress(item, index),
+                          onToggleCollection:
+                              _isBatchActionRunning(BatchOperationType.favorite)
+                              ? null
+                              : () => _onToggleCollection(item),
+                          onDownload:
+                              _isBatchActionRunning(BatchOperationType.download)
+                              ? null
+                              : () => _onDownload(item),
+                        ),
+                      );
+                    }
+
+                    final rowCount = twoColumns
+                        ? (filteredItems.length + 1) ~/ 2
+                        : filteredItems.length;
                     return RefreshIndicator(
                       onRefresh: () => _search(reset: true),
                       child: Listener(
@@ -3716,10 +2865,10 @@ class _HomePageState extends State<HomePage> {
                           physics: const AlwaysScrollableScrollPhysics(),
                           keyboardDismissBehavior:
                               ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: const EdgeInsets.fromLTRB(0, 0, 0, 16),
-                          itemCount: filteredItems.length + (_hasMore ? 1 : 0),
-                          itemBuilder: (context, index) {
-                            if (index == filteredItems.length) {
+                          padding: const EdgeInsets.only(bottom: 16),
+                          itemCount: rowCount + (_hasMore ? 1 : 0),
+                          itemBuilder: (context, row) {
+                            if (row == rowCount) {
                               return const Padding(
                                 padding: EdgeInsets.all(16.0),
                                 child: Center(
@@ -3733,47 +2882,18 @@ class _HomePageState extends State<HomePage> {
                                 ),
                               );
                             }
-                            final item = filteredItems[index];
-                            final isSelected = _selectedItems.contains(item.id);
-                            return MetaData(
-                              metaData: index,
-                              behavior: HitTestBehavior.translucent,
-                              // 与聚合搜索页保持一致：把每个种子项隔离成独立
-                              // 重绘图层，滚动时只重绘新进入视口的条目。
-                              child: RepaintBoundary(
-                                child: TorrentListItem(
-                                  torrent: item,
-                                  isSelected: isSelected,
-                                  isSelectionMode: _isSelectionMode,
-                                  currentSite: _currentSite,
-                                  showCoverSetting: showCoverSetting,
-                                  batchOperationType:
-                                      _batchProgress?.actionType,
-                                  batchItemState: _batchItemStateFor(item.id),
-                                  batchErrorMessage: _batchItemErrorFor(
-                                    item.id,
-                                  ),
-                                  onRetryBatchAction:
-                                      _buildRetryCallbackForItem(item),
-                                  onCoverTap: () => _openCoverGallery(index),
-                                  onTap: () => _isSelectionMode
-                                      ? _onToggleSelection(item, index)
-                                      : _onTorrentTap(item),
-                                  onLongPress: () => _onLongPress(item, index),
-                                  onToggleCollection:
-                                      _isBatchActionRunning(
-                                        BatchOperationType.favorite,
-                                      )
-                                      ? null
-                                      : () => _onToggleCollection(item),
-                                  onDownload:
-                                      _isBatchActionRunning(
-                                        BatchOperationType.download,
-                                      )
-                                      ? null
-                                      : () => _onDownload(item),
+                            if (!twoColumns) return buildItem(row);
+                            final first = row * 2;
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(child: buildItem(first)),
+                                Expanded(
+                                  child: first + 1 < filteredItems.length
+                                      ? buildItem(first + 1)
+                                      : const SizedBox.shrink(),
                                 ),
-                              ),
+                              ],
                             );
                           },
                         ),
@@ -3875,9 +2995,9 @@ class _HomePageState extends State<HomePage> {
                         padding: const EdgeInsets.symmetric(horizontal: 0),
                         textStyle: const TextStyle(fontSize: 13),
                         backgroundColor: Theme.of(context).colorScheme.primary,
-                        foregroundColor: Theme.of(
-                          context,
-                        ).colorScheme.onPrimary,
+                        foregroundColor: Theme.of(context)
+                            .colorScheme
+                            .onPrimary,
                       ),
                       child: Text('下载 (${_selectedItems.length})'),
                     ),
@@ -4054,15 +3174,12 @@ class _HomePageState extends State<HomePage> {
         .toList();
 
     // 显示批量下载设置对话框
-    final result = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (context) => TorrentDownloadDialog(
-        itemCount: selectedItems.length,
-        includesPigGo: _currentSite?.siteType == SiteType.piggo,
-        isGazelleSite:
-            _currentSite?.siteType.supportsGazelleDownloadToken ?? false,
-      ),
-    );
+    final result = await TorrentDownloadDialog(
+      itemCount: selectedItems.length,
+      includesPigGo: _currentSite?.siteType == SiteType.piggo,
+      isGazelleSite:
+          _currentSite?.siteType.supportsGazelleDownloadToken ?? false,
+    ).show(context);
 
     if (result == null) return; // 用户取消了
 
@@ -4191,7 +3308,7 @@ class _HomePageState extends State<HomePage> {
         });
 
         if (result.displayPath != null) {
-          NotificationHelper.showInfo(
+          NotificationHelper.showSuccess(
             context,
             result.usedZipFallback
                 ? '批量下载完成，已保存到: ${result.displayPath}'
@@ -4326,7 +3443,7 @@ class _HomePageState extends State<HomePage> {
 
       if (batchProgress.failureCount == 0) {
         _closeBatchProgress();
-        NotificationHelper.showInfo(
+        NotificationHelper.showSuccess(
           context,
           message,
           duration: const Duration(seconds: 2),

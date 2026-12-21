@@ -1,3 +1,6 @@
+import '../widgets/pigeon_notice.dart';
+import '../widgets/pigeon_dropdown.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -166,7 +169,7 @@ class _DownloaderSettingsPageState extends State<DownloaderSettingsPage> {
 
   Future<void> _testDefault() async {
     if (_defaultId == null) {
-      NotificationHelper.showError(context, '请先设置默认下载器');
+      NotificationHelper.showWarning(context, '请先设置默认下载器');
       return;
     }
     final config = _downloaderConfigs.firstWhere((c) => c.id == _defaultId);
@@ -180,7 +183,7 @@ class _DownloaderSettingsPageState extends State<DownloaderSettingsPage> {
       );
       if ((pwd ?? '').isEmpty) {
         if (!mounted) return;
-        NotificationHelper.showError(context, '请先保存密码');
+        NotificationHelper.showWarning(context, '请先保存密码');
         return;
       }
 
@@ -191,10 +194,10 @@ class _DownloaderSettingsPageState extends State<DownloaderSettingsPage> {
       );
 
       if (!mounted) return;
-      NotificationHelper.showInfo(context, '✅ 连接成功');
+      NotificationHelper.showSuccess(context, '连接成功');
     } catch (e) {
       if (!mounted) return;
-      NotificationHelper.showError(context, '❌ 连接失败：$e');
+      NotificationHelper.showError(context, '连接失败：$e');
     }
   }
 
@@ -365,10 +368,7 @@ class _PasswordPromptDialogState extends State<PasswordPromptDialog> {
       content: TextField(
         controller: _pwdCtrl,
         obscureText: true,
-        decoration: const InputDecoration(
-          labelText: '密码',
-          border: OutlineInputBorder(),
-        ),
+        decoration: const InputDecoration(labelText: '密码'),
       ),
       actions: [
         TextButton(
@@ -456,13 +456,12 @@ class _DownloaderEditorDialogState extends State<_DownloaderEditorDialog> {
     final port = FormatUtil.parseInt(_portCtrl.text.trim());
     final user = _userCtrl.text.trim();
     final pwd = _pwdCtrl.text.trim();
-    // Deluge 的 WebUI 登录只认密码（auth.login 仅接收密码），用户名可以留空
     final userRequired = _selectedType != DownloaderType.deluge;
     if (name.isEmpty ||
         host.isEmpty ||
         port == null ||
         (userRequired && user.isEmpty)) {
-      NotificationHelper.showInfo(
+      NotificationHelper.showWarning(
         context,
         userRequired ? '请完整填写名称、主机、端口、用户名' : '请完整填写名称、主机、端口',
       );
@@ -620,19 +619,13 @@ class _DownloaderEditorDialogState extends State<_DownloaderEditorDialog> {
                   children: [
                     TextField(
                       controller: _nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: '名称',
-                        border: OutlineInputBorder(),
-                      ),
+                      decoration: const InputDecoration(labelText: '名称'),
                     ),
                     const SizedBox(height: 16),
                     // 下载器类型选择
-                    DropdownButtonFormField<DownloaderType>(
+                    PigeonDropdown<DownloaderType>(
                       initialValue: _selectedType,
-                      decoration: const InputDecoration(
-                        labelText: '下载器类型',
-                        border: OutlineInputBorder(),
-                      ),
+                      decoration: const InputDecoration(labelText: '下载器类型'),
                       items: DownloaderType.values.map((type) {
                         return DropdownMenuItem<DownloaderType>(
                           value: type,
@@ -640,7 +633,12 @@ class _DownloaderEditorDialogState extends State<_DownloaderEditorDialog> {
                             children: [
                               DownloaderUtils.getDownloaderIcon(type),
                               const SizedBox(width: 12),
-                              Text(type.displayName),
+                              Flexible(
+                                child: Text(
+                                  type.displayName,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             ],
                           ),
                         );
@@ -663,7 +661,6 @@ class _DownloaderEditorDialogState extends State<_DownloaderEditorDialog> {
                       controller: _hostCtrl,
                       decoration: const InputDecoration(
                         labelText: '主机/IP（可含协议）',
-                        border: OutlineInputBorder(),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -671,7 +668,6 @@ class _DownloaderEditorDialogState extends State<_DownloaderEditorDialog> {
                       controller: _portCtrl,
                       decoration: InputDecoration(
                         labelText: '端口',
-                        border: const OutlineInputBorder(),
                         helperText:
                             '默认端口：${DownloaderUtils.getDefaultPort(_selectedType)}',
                       ),
@@ -685,7 +681,6 @@ class _DownloaderEditorDialogState extends State<_DownloaderEditorDialog> {
                             _selectedType == DownloaderType.deluge
                                 ? '用户名（Deluge 只验证密码，可留空）'
                                 : '用户名',
-                        border: const OutlineInputBorder(),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -694,7 +689,6 @@ class _DownloaderEditorDialogState extends State<_DownloaderEditorDialog> {
                       obscureText: true,
                       decoration: const InputDecoration(
                         labelText: '密码（仅用于保存/测试，不会明文入库）',
-                        border: OutlineInputBorder(),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -807,52 +801,12 @@ class _DownloaderEditorDialogState extends State<_DownloaderEditorDialog> {
                           return const SizedBox(height: 16);
                         },
                       ),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _testOk == true
-                              ? Theme.of(context).colorScheme.primaryContainer
-                              : Theme.of(context).colorScheme.errorContainer,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: _testOk == true
-                                ? Theme.of(context).colorScheme.primary
-                                : Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              _testOk == true
-                                  ? Icons.check_circle
-                                  : Icons.error_outline,
-                              size: 18,
-                              color: _testOk == true
-                                  ? Theme.of(context).colorScheme.primary
-                                  : Theme.of(context).colorScheme.error,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _testMsg!,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: _testOk == true
-                                      ? Theme.of(context)
-                                            .colorScheme
-                                            .onPrimaryContainer
-                                      : Theme.of(context)
-                                            .colorScheme
-                                            .onErrorContainer,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                      PigeonNotice(
+                        kind: _testOk == true
+                            ? NoticeKind.success
+                            : NoticeKind.error,
+                        message: _testMsg!,
+                        onDismiss: () => setState(() => _testMsg = null),
                       ),
                     ],
                   ],
@@ -964,10 +918,11 @@ class _QbCategoriesTagsDialogState extends State<_QbCategoriesTagsDialog> {
       _error = null;
     });
     try {
-      final cats = await DownloaderService.instance.getCategories(
+      final paths = await DownloaderService.instance.getCategoryPaths(
         config: widget.config,
         password: widget.password,
       );
+      final cats = paths.keys.toList();
       final tags = await DownloaderService.instance.getTags(
         config: widget.config,
         password: widget.password,
@@ -982,6 +937,7 @@ class _QbCategoriesTagsDialogState extends State<_QbCategoriesTagsDialog> {
       await StorageService.instance.saveDownloaderCategories(
         widget.config.id,
         cats,
+        paths: paths,
       );
       await StorageService.instance.saveDownloaderTags(widget.config.id, tags);
     } catch (e) {

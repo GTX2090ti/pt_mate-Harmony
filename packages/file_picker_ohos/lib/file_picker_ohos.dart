@@ -105,7 +105,9 @@ class FilePickerOhos extends FilePickerPlatform {
     required String mimeType,
     String? dialogTitle,
     String? initialDirectory,
+    List<String>? allowedExtensions,
     Function(FilePickerStatus)? onFileSaving,
+    DarwinOptions darwinOptions = const DarwinOptions(),
     WindowsOptions windowsOptions = const WindowsOptions(),
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
@@ -122,9 +124,21 @@ class FilePickerOhos extends FilePickerPlatform {
 
   /// 原生侧返回用户选择的 URI（`file://docs/...`）；兼容返回普通路径的旧实现。
   static Uri _parseLocation(String location) {
+    // Windows 盘符路径（C:\... 或 C:/...）会被 Uri.tryParse 误判为 scheme 'c'，
+    // 直接当作本地文件路径处理。
+    if (RegExp(r'^[A-Za-z]:[\\/]').hasMatch(location)) {
+      return Uri.file(location);
+    }
     final parsed = Uri.tryParse(location);
-    if (parsed != null && parsed.hasScheme) {
+    if (parsed != null && parsed.hasScheme && parsed.scheme != 'file') {
       return parsed;
+    }
+    if (location.startsWith('file://')) {
+      // file://docs/... 的 authority 是文档提供方，不是主机名；原样保留。
+      final parsedFile = Uri.tryParse(location);
+      if (parsedFile != null && parsedFile.host.isNotEmpty && parsedFile.host != 'localhost') {
+        return parsedFile;
+      }
     }
     return Uri.file(location);
   }

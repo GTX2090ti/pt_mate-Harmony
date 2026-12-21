@@ -548,10 +548,20 @@ class QbittorrentClient
   }
 
   @override
-  Future<List<String>> getCategories() async {
+  Future<List<String>> getCategories() async =>
+      (await getCategoryPaths()).keys.toList();
+
+  Future<Map<String, String>> getCategoryPaths() async {
     final response = await _request('GET', '/torrents/categories');
     final Map<String, dynamic> data = response.data as Map<String, dynamic>;
-    return data.keys.toList();
+    return data.map(
+      (name, value) => MapEntry(
+        name,
+        value is Map && value['savePath'] is String
+            ? value['savePath'] as String
+            : '',
+      ),
+    );
   }
 
   /// 获取分类明细（名称 -> 保存路径），来自 GET /torrents/categories

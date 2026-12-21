@@ -12,7 +12,12 @@ import '../services/downloader/disk_guard_service.dart';
 import '../utils/format.dart';
 
 import '../widgets/responsive_layout.dart';
-import '../widgets/qb_speed_indicator.dart';
+import '../widgets/pigeon.dart';
+import '../widgets/pigeon_dropdown.dart';
+import '../widgets/pigeon_notice.dart';
+import '../widgets/pigeon_search_field.dart';
+import '../utils/downloader_utils.dart';
+import '../services/theme/app_tokens.dart';
 import 'downloader_settings_page.dart';
 import 'package:pt_mate/utils/notification_helper.dart';
 import 'tracker_manager_page.dart';
@@ -160,6 +165,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
   bool _isLoading = true;
   String? _errorMessage;
   List<DownloadTask> _tasks = [];
+  TransferInfo? _transferInfo;
   ServerState? _serverState;
   DownloaderConfig? _downloaderConfig;
   String? _password;
@@ -357,6 +363,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
 
       final List<dynamic> futures = await Future.wait([
         client.getTasks(),
+        client.getTransferInfo(),
         client.getServerState(),
       ]);
 
@@ -368,7 +375,8 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       if (!mounted) return;
       setState(() {
         _tasks = tasks;
-        _serverState = futures[1] as ServerState;
+        _transferInfo = futures[1] as TransferInfo;
+        _serverState = futures[2] as ServerState;
         _diskGuardConfig = diskConfig;
         _readyToDelete = ready;
         // 重新拉取后，已经不存在的任务要从选中集合里剔除，
@@ -430,29 +438,11 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
   Widget build(BuildContext context) {
     return ResponsiveLayout(
       currentRoute: '/download_tasks',
-      appBar: AppBar(
-        // 多选态下按钮多，整体收紧：窄标题、小图标、紧间距，给「已选 N 项」留出位置
-        titleSpacing: _selectionMode ? 0 : null,
-        toolbarHeight: _selectionMode ? 48 : null,
-        title: _selectionMode
-            ? Text(
-                '已选 ${_selectedHashes.length} 项',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              )
-            : const Text('下载管理'),
-        leadingWidth: _selectionMode ? 40 : null,
+      appBar: PigeonHeader(
+        title: _selectionMode ? '已选 ${_selectedHashes.length} 项' : '下载管理',
         leading: _selectionMode
             ? IconButton(
                 tooltip: '退出批量选择',
-                iconSize: 20,
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
                 icon: const Icon(Icons.close),
                 onPressed: () {
                   setState(() {
@@ -462,159 +452,132 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
                 },
               )
             : null,
-        actions: [
-          if (_selectionMode) ...[
-            _buildCompactAction(
-              icon: Icons.select_all,
-              tooltip: '全选',
-              onPressed: _selectAll,
-            ),
-            _buildCompactAction(
-              icon: Icons.pause,
-              tooltip: '批量暂停',
-              onPressed: _selectedHashes.isEmpty ? null : () => _bulkPause(),
-            ),
-            _buildCompactAction(
-              icon: Icons.play_arrow,
-              tooltip: '批量恢复',
-              onPressed: _selectedHashes.isEmpty ? null : () => _bulkResume(),
-            ),
-            // 更多批量操作收进这个菜单，避免顶栏塞满挤压标题
-            PopupMenuButton<String>(
-              tooltip: '更多批量操作',
-              enabled: _selectedHashes.isNotEmpty,
-              padding: EdgeInsets.zero,
-              iconSize: 20,
-              icon: const Icon(Icons.more_vert),
-              onSelected: (value) {
-                switch (value) {
-                  case 'category':
-                    _bulkSetCategory();
-                  case 'tags':
-                    _bulkAddTags();
-                  case 'autoManagement':
-                    _bulkSetAutoManagement();
-                  case 'more':
-                    _showPriorityMenu();
-                  case 'delete':
-                    _bulkDelete();
-                }
-              },
-              itemBuilder: (context) => [
-                const PopupMenuItem<String>(
-                  value: 'category',
-                  child: ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.folder_outlined),
-                    title: Text('批量修改分类'),
-                  ),
+        subtitle: _selectionMode
+            ? null
+            : TextButton(
+                onPressed: _showDownloaderPicker,
+                style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.onSurface,
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                if (_supportsTags)
-                  const PopupMenuItem<String>(
-                    value: 'tags',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.label_outline),
-                      title: Text('批量添加标签'),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _downloaderConfig?.name ?? '切换下载器',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                if (_supportsAutoManagement)
-                  const PopupMenuItem<String>(
-                    value: 'autoManagement',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.autorenew),
-                      title: Text('批量自动种子管理'),
+                    const Icon(Icons.expand_more, size: 18),
+                  ],
+                ),
+              ),
+        actions: _selectionMode
+            ? [
+                _buildCompactAction(
+                  icon: Icons.select_all,
+                  tooltip: '全选',
+                  onPressed: _selectAll,
+                ),
+                _buildCompactAction(
+                  icon: Icons.pause,
+                  tooltip: '批量暂停',
+                  onPressed: _selectedHashes.isEmpty ? null : () => _bulkPause(),
+                ),
+                _buildCompactAction(
+                  icon: Icons.play_arrow,
+                  tooltip: '批量恢复',
+                  onPressed: _selectedHashes.isEmpty
+                      ? null
+                      : () => _bulkResume(),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: '更多批量操作',
+                  enabled: _selectedHashes.isNotEmpty,
+                  padding: EdgeInsets.zero,
+                  iconSize: 20,
+                  icon: const Icon(Icons.more_vert),
+                  onSelected: (value) {
+                    switch (value) {
+                      case 'category':
+                        _bulkSetCategory();
+                      case 'tags':
+                        _bulkAddTags();
+                      case 'autoManagement':
+                        _bulkSetAutoManagement();
+                      case 'more':
+                        _showPriorityMenu();
+                      case 'delete':
+                        _bulkDelete();
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    const PopupMenuItem<String>(
+                      value: 'category',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.folder_outlined),
+                        title: Text('批量修改分类'),
+                      ),
                     ),
-                  ),
-                const PopupMenuItem<String>(
-                  value: 'more',
-                  child: ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.tune),
-                    title: Text('更多操作…'),
-                  ),
+                    if (_supportsTags)
+                      const PopupMenuItem<String>(
+                        value: 'tags',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.label_outline),
+                          title: Text('批量添加标签'),
+                        ),
+                      ),
+                    if (_supportsAutoManagement)
+                      const PopupMenuItem<String>(
+                        value: 'autoManagement',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.autorenew),
+                          title: Text('批量自动种子管理'),
+                        ),
+                      ),
+                    const PopupMenuItem<String>(
+                      value: 'more',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.tune),
+                        title: Text('更多操作…'),
+                      ),
+                    ),
+                    const PopupMenuItem<String>(
+                      value: 'delete',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.delete_outline, color: Colors.red),
+                        title: Text(
+                          '删除选中任务',
+                          style: TextStyle(color: Colors.red),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const PopupMenuItem<String>(
-                  value: 'delete',
-                  child: ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.delete_outline, color: Colors.red),
-                    title: Text('删除选中任务', style: TextStyle(color: Colors.red)),
-                  ),
-                ),
-              ],
-            ),
-          ] else ...[
-            const QbSpeedIndicator(),
-          ],
-        ],
+              ]
+            : [_stats()],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
+                _buildSearchAndFilterBar(),
                 if (_errorMessage != null && _errorMessage!.isNotEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    color: _downloaderConfig == null
-                        ? Theme.of(context).colorScheme.primaryContainer
-                        : Theme.of(context).colorScheme.errorContainer,
-                    child: _downloaderConfig == null
-                        ? Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                '未配置下载器',
-                                style: TextStyle(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onPrimaryContainer,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              TextButton(
-                                onPressed: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          const DownloaderSettingsPage(),
-                                      settings: const RouteSettings(
-                                        name: '/downloader_settings',
-                                      ),
-                                    ),
-                                  );
-                                },
-                                style: TextButton.styleFrom(
-                                  side: BorderSide(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.outline,
-                                    width: 1.0,
-                                  ),
-                                ),
-                                child: const Text('去配置'),
-                              ),
-                            ],
-                          )
-                        : Text(
-                            _errorMessage!,
-                            style: TextStyle(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onErrorContainer,
-                              fontSize: 14,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                  ),
+                  _taskNotice(),
                 if (_serverState != null &&
                     _diskGuardConfig != null &&
                     DiskGuardService.instance.isWarning(
@@ -624,86 +587,80 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
                   _buildDiskWarningBanner(),
                 if (_readyToDelete.isNotEmpty && !_selectionMode)
                   _buildSeedHealthBanner(),
-                // 搜索和过滤UI
-                _buildSearchAndFilterBar(),
                 Expanded(child: _buildAllTasksList()),
               ],
             ),
-      floatingActionButton: Builder(
-        builder: (context) {
-          final isDesktop = ScreenUtils.isLargeScreen(context);
-          return Column(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              if (isDesktop)
-                FloatingActionButton.extended(
-                  heroTag: 'switch_downloader',
-                  onPressed: _showDownloaderPicker,
-                  icon: const Icon(Icons.swap_vert),
-                  label: const Text('切换'),
-                )
-              else
-                FloatingActionButton(
-                  heroTag: 'switch_downloader',
-                  tooltip: '切换',
-                  onPressed: _showDownloaderPicker,
-                  child: const Icon(Icons.swap_vert),
-                ),
-              const SizedBox(height: 16),
-              if (isDesktop)
-                FloatingActionButton.extended(
-                  heroTag: 'refresh_download',
-                  onPressed: () {
-                    _loadTasks();
-                    NotificationHelper.showInfo(context, '刷新任务列表');
-                  },
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('刷新'),
-                )
-              else
-                FloatingActionButton(
-                  heroTag: 'refresh_download',
-                  tooltip: '刷新',
-                  onPressed: () {
-                    _loadTasks();
-                    NotificationHelper.showInfo(context, '刷新任务列表');
-                  },
-                  child: const Icon(Icons.refresh),
-                ),
-              const SizedBox(height: 16),
-              // 设置入口（右下角方形齿轮按钮，打开 qB 风格设置页）
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.primary,
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: IconButton(
-                  tooltip: '设置',
-                  icon: const Icon(Icons.settings, color: Colors.white),
+    );
+  }
+
+  Widget _taskNotice() {
+    final configure = _downloaderConfig == null || _password == null;
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: PigeonNotice(
+          kind: configure ? NoticeKind.warning : NoticeKind.error,
+          message: _errorMessage!,
+          onDismiss: () => setState(() => _errorMessage = null),
+          action: configure
+              ? (
+                  label: '去配置',
                   onPressed: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const QbSettingsPage()),
+                      MaterialPageRoute(
+                        builder: (_) => const DownloaderSettingsPage(),
+                        settings: const RouteSettings(
+                          name: '/downloader_settings',
+                        ),
+                      ),
                     );
                   },
-                ),
-              ),
-            ],
-          );
-        },
+                )
+              : (label: '重试', onPressed: _loadDownloaderConfig),
+        ),
       ),
     );
   }
 
-  // 暂停任务
+  Widget _stats() {
+    final info = _transferInfo;
+    final server = _serverState;
+    final wide = ScreenUtils.isLargeScreen(context);
+    return TextButton(
+      onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => const DownloaderSettingsPage(),
+          settings: const RouteSettings(name: '/downloader_settings'),
+        ),
+      ),
+      style: TextButton.styleFrom(
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
+        maximumSize: wide
+            ? null
+            : Size(MediaQuery.sizeOf(context).width * .43, 72),
+        padding: wide ? null : const EdgeInsets.only(left: 4, right: 12),
+      ),
+      child: info == null || server == null
+          ? const Text('下载器设置')
+          : Tooltip(
+              message:
+                  '累计下载 ${Formatters.dataFromBytes(info.dlTotal)}  累计上传 ${Formatters.dataFromBytes(info.upTotal)}',
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '↑ ${Formatters.speedFromBytesPerSec(info.upSpeed)}  ↓ ${Formatters.speedFromBytesPerSec(info.dlSpeed)}\n剩余空间 ${Formatters.dataFromBytes(server.freeSpaceOnDisk)}',
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+
   Future<void> _pauseTask(String hash) async {
     if (_downloaderConfig == null || _password == null) return;
 
@@ -1324,11 +1281,127 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
 
   // 构建搜索和过滤UI
   Widget _buildSearchAndFilterBar() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    final wide = ScreenUtils.isLargeScreen(context);
+    final actionStyle = MediaQuery.sizeOf(context).width < 360
+        ? FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+          )
+        : null;
+    final active = Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      mainAxisSize: wide ? MainAxisSize.min : MainAxisSize.max,
+      children: [
+        const Text('仅显示活跃'),
+        const SizedBox(width: 8),
+        Switch(
+          value: !_showAllTasks,
+          onChanged: (v) async {
+            final value = !v;
+            setState(() {
+              _showAllTasks = value;
+            });
+            _pruneSelectionToVisible();
+            await StorageService.instance.saveDownloadTasksShowAll(value);
+          },
+        ),
+      ],
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: wide ? 24 : 12),
       child: Column(
         children: [
-          // 状态筛选 Tab（qB 风格）
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: PigeonSearchField(
+                      controller: _searchController,
+                      hint: '搜索任务',
+                      onChanged: (v) {
+                        setState(() => _searchQuery = v);
+                        _pruneSelectionToVisible();
+                      },
+                      suffixIcon: _searchQuery.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: '清除搜索',
+                              icon: const Icon(Icons.clear),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {
+                                  _searchQuery = '';
+                                });
+                                _pruneSelectionToVisible();
+                              },
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              MenuAnchor(
+                menuChildren: [
+                  for (final entry in const {
+                    SortField.addedOn: '添加时间',
+                    SortField.completionOn: '完成时间',
+                    SortField.dlSpeed: '下载速度',
+                    SortField.upSpeed: '上传速度',
+                    SortField.ratio: '分享率',
+                    SortField.size: '大小',
+                    SortField.progress: '进度',
+                    SortField.name: '名称',
+                  }.entries)
+                    MenuItemButton(
+                      onPressed: () => setState(() => _sortField = entry.key),
+                      style: pigeonMenuStyle(context, _sortField == entry.key),
+                      trailingIcon: _sortField == entry.key
+                          ? const PigeonCheck()
+                          : null,
+                      child: Text(entry.value),
+                    ),
+                  const Divider(),
+                  for (final ascending in [true, false])
+                    MenuItemButton(
+                      onPressed: () =>
+                          setState(() => _sortAscending = ascending),
+                      style: pigeonMenuStyle(
+                        context,
+                        _sortAscending == ascending,
+                      ),
+                      trailingIcon: _sortAscending == ascending
+                          ? const PigeonCheck()
+                          : null,
+                      child: Text(ascending ? '升序' : '降序'),
+                    ),
+                ],
+                builder: (context, controller, child) => FilledButton.icon(
+                  style: actionStyle,
+                  onPressed: () => controller.isOpen
+                      ? controller.close()
+                      : controller.open(),
+                  icon: const Icon(Icons.sort),
+                  label: const Text('排序'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                style: actionStyle,
+                onPressed: () {
+                  _loadTasks();
+                  NotificationHelper.showInfo(context, '刷新任务列表');
+                },
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('刷新'),
+              ),
+              if (wide) ...[const SizedBox(width: 20), active],
+            ],
+          ),
+          if (!wide) active,
+          const SizedBox(height: 6),
           SizedBox(
             height: 36,
             child: ListView(
@@ -1359,83 +1432,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
               }).toList(),
             ),
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              // 搜索框
-              Expanded(
-                child: SizedBox(
-                  height: 40,
-                  child: TextField(
-                    controller: _searchController,
-                    decoration: InputDecoration(
-                      hintText: '搜索...',
-                      prefixIcon: const Icon(Icons.search, size: 20),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear, size: 16),
-                              tooltip: '清除搜索',
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() {
-                                  _searchQuery = '';
-                                });
-                              },
-                            )
-                          : null,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
-                        borderSide: BorderSide.none,
-                      ),
-                      filled: true,
-                      fillColor: Theme.of(
-                        context,
-                      ).colorScheme.surfaceContainerHighest,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                      ),
-                      isDense: true,
-                    ),
-                    style: const TextStyle(fontSize: 14),
-                    onChanged: (value) {
-                      setState(() {
-                        _searchQuery = value;
-                      });
-                      _pruneSelectionToVisible();
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              // 「显示全部」开关：关闭时仅显示活跃任务，开启后包含已完成等非活跃状态
-              Tooltip(
-                message: _showAllTasks
-                    ? '当前显示全部任务，点击仅显示活跃任务'
-                    : '当前仅显示活跃任务，点击显示全部任务',
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('显示全部', style: TextStyle(fontSize: 12)),
-                    Transform.scale(
-                      scale: 0.8,
-                      child: Switch.adaptive(
-                        value: _showAllTasks,
-                        onChanged: (value) async {
-                          setState(() {
-                            _showAllTasks = value;
-                          });
-                          _pruneSelectionToVisible();
-                          await StorageService.instance
-                              .saveDownloadTasksShowAll(value);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Row(
             children: [
               _buildQuickChip(
@@ -1453,14 +1450,6 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
                   onTap: _showTagSheet,
                 ),
               ],
-              const SizedBox(width: 6),
-              _buildQuickChip(
-                icon: _sortAscending
-                    ? Icons.arrow_upward
-                    : Icons.arrow_downward,
-                label: _sortField.label,
-                onTap: _showSortSheet,
-              ),
             ],
           ),
         ],
@@ -1573,21 +1562,39 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
 
     return RefreshIndicator(
       onRefresh: _loadTasks,
-      child: ListView.builder(
-        itemCount: filteredTasks.length,
-        padding: const EdgeInsets.only(
-          left: 16,
-          top: 4,
-          right: 16,
-          bottom: 150,
-        ),
-        itemBuilder: (context, index) {
-          final task = filteredTasks[index];
-          return KeyedSubtree(
-            key: ValueKey('task_${task.hash}'),
-            child: _buildTaskCard(task),
+      child: DownloadTaskList(
+        tasks: filteredTasks,
+        onPause: _pauseTask,
+        onResume: _resumeTask,
+        onDelete: _confirmDelete,
+        onTap: (task) {
+          if (_selectionMode) {
+            _toggleTaskSelection(task);
+            return;
+          }
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) =>
+                  TrackerManagerPage(taskHash: task.hash, taskName: task.name),
+            ),
           );
         },
+        onLongPress: (task) {
+          if (_selectionMode) {
+            _toggleTaskSelection(task);
+            return;
+          }
+          HapticFeedback.mediumImpact();
+          setState(() {
+            _selectionMode = true;
+            _selectedHashes.add(task.hash);
+          });
+        },
+        onCategory: _setTaskCategory,
+        selectionMode: _selectionMode,
+        selectedHashes: _selectedHashes,
+        onToggleSelection: _toggleTaskSelection,
+        onMoreSelection: _showPriorityMenu,
       ),
     );
   }
@@ -1997,76 +2004,8 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     if (picked != null) onApply(picked);
   }
 
-  void _showSortSheet() {
-    showModalBottomSheet(
-      context: context,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (sheetContext, setSheetState) {
-            final scheme = Theme.of(sheetContext).colorScheme;
-            return SafeArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ListTile(
-                    title: const Text(
-                      '排序',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    trailing: TextButton.icon(
-                      icon: Icon(
-                        _sortAscending
-                            ? Icons.arrow_upward
-                            : Icons.arrow_downward,
-                        size: 18,
-                      ),
-                      label: Text(_sortAscending ? '升序' : '降序'),
-                      onPressed: () {
-                        setState(() => _sortAscending = !_sortAscending);
-                        setSheetState(() {});
-                      },
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  Flexible(
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: [
-                        for (final field in SortField.values)
-                          ListTile(
-                            leading: Icon(
-                              _sortField == field
-                                  ? Icons.radio_button_checked
-                                  : Icons.radio_button_off,
-                              color: _sortField == field
-                                  ? scheme.primary
-                                  : null,
-                            ),
-                            title: Text(field.label),
-                            onTap: () {
-                              setState(() => _sortField = field);
-                              Navigator.pop(sheetContext);
-                            },
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
   void _showDownloaderPicker() async {
     final configMaps = await StorageService.instance.loadDownloaderConfigs();
-    if (configMaps.isEmpty) {
-      if (mounted) NotificationHelper.showInfo(context, '未配置下载器');
-      return;
-    }
-
     final configs = configMaps
         .map((e) => DownloaderConfig.fromJson(e))
         .toList();
@@ -2076,70 +2015,81 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
 
     showModalBottomSheet(
       context: context,
-      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
+      useSafeArea: true,
       builder: (sheetContext) {
         return SafeArea(
-          top: false,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(sheetContext).size.height * 0.85,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  title: const Text(
-                    '切换下载器',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(sheetContext),
-                  ),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(10),
+            children: [
+              ListTile(
+                title: const Text(
+                  '切换下载器',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
                 ),
-                const Divider(height: 1),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: configs.map((config) {
-                      final isActive = config.id == defaultId;
-                      return ListTile(
-                        leading: Icon(
-                          isActive
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_off,
-                          color: isActive
-                              ? Theme.of(context).primaryColor
-                              : null,
-                        ),
-                        title: Text(config.name),
-                        subtitle: Text(
-                          '${config.type.displayName} - ${config.host}',
-                        ),
-                        onTap: () async {
-                          Navigator.pop(sheetContext);
-                          if (!isActive) {
-                            await StorageService.instance.saveDownloaderConfigs(
-                              configs,
-                              defaultId: config.id,
-                            );
-                            DownloaderService.instance.notifyConfigChanged(
-                              config.id,
-                            );
-                            if (mounted) {
-                              NotificationHelper.showInfo(
-                                context,
-                                '已切换至 ${config.name}',
-                              );
-                            }
-                          }
-                        },
+                trailing: IconButton(
+                  tooltip: '关闭',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(sheetContext),
+                ),
+              ),
+              if (configs.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Text('未配置下载器'),
+                ),
+              ...configs.map((config) {
+                final isActive = config.id == defaultId;
+                return ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  tileColor: isActive
+                      ? Color.lerp(
+                          Theme.of(context).colorScheme.surfaceContainerLow,
+                          PigeonPalette.gold,
+                          .23,
+                        )
+                      : null,
+                  leading: DownloaderUtils.getDownloaderIcon(config.type),
+                  trailing: isActive ? const PigeonCheck() : null,
+                  title: Text(config.name),
+                  subtitle: Text('${config.type.displayName} - ${config.host}'),
+                  onTap: () async {
+                    Navigator.pop(sheetContext);
+                    if (!isActive) {
+                      await StorageService.instance.saveDownloaderConfigs(
+                        configs,
+                        defaultId: config.id,
                       );
-                    }).toList(),
-                  ),
+                      DownloaderService.instance.notifyConfigChanged(config.id);
+                      if (mounted) {
+                        NotificationHelper.showInfo(
+                          context,
+                          '已切换至 ${config.name}',
+                        );
+                      }
+                    }
+                  },
+                );
+              }),
+              const Divider(height: 1),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
-              ],
-            ),
+                leading: const Icon(Icons.settings_outlined),
+                title: const Text('qBittorrent 设置'),
+                subtitle: const Text('服务器偏好、限速等'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const QbSettingsPage()),
+                  );
+                },
+              ),
+            ],
           ),
         );
       },
@@ -2175,442 +2125,451 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
       ),
     );
   }
+}
 
-  Widget _buildTaskCard(DownloadTask task) {
-    final bool isDownloading =
-        task.state == DownloadTaskState.downloading ||
-        task.state == DownloadTaskState.stalledDL ||
-        task.state == DownloadTaskState.metaDL ||
-        task.state == DownloadTaskState.forcedDL ||
-        task.state == DownloadTaskState.queuedDL ||
-        task.state == DownloadTaskState.checkingDL ||
-        task.state == DownloadTaskState.allocating ||
-        task.state == DownloadTaskState.checkingResumeData;
-    final bool isPaused =
-        task.state == DownloadTaskState.pausedDL ||
-        task.state == DownloadTaskState.pausedUP ||
-        task.state == DownloadTaskState.queuedUP ||
-        task.state == DownloadTaskState.error ||
-        task.state == DownloadTaskState.stoppedDL ||
-        task.state == DownloadTaskState.missingFiles;
+class DownloadTaskList extends StatelessWidget {
+  const DownloadTaskList({
+    super.key,
+    required this.tasks,
+    required this.onPause,
+    required this.onResume,
+    required this.onDelete,
+    this.onTap,
+    this.onLongPress,
+    this.onCategory,
+    this.selectionMode = false,
+    this.selectedHashes = const {},
+    this.onToggleSelection,
+    this.onMoreSelection,
+  });
 
-    final bool isSelected = _selectedHashes.contains(task.hash);
-    // 状态徽章文案与颜色
-    String statusText;
-    Color statusColor;
-    if (task.state == DownloadTaskState.error ||
-        task.state == DownloadTaskState.missingFiles) {
-      statusText = '错误';
-      statusColor = Theme.of(context).colorScheme.error;
-    } else if (task.progress >= 1.0) {
-      statusText = task.state == DownloadTaskState.pausedUP ? '已完成·暂停' : '已完成';
-      statusColor = Colors.green;
-    } else if (DownloadTaskState.isDownloading(task.state)) {
-      statusText = '下载中';
-      statusColor = Theme.of(context).colorScheme.primary;
-    } else if (DownloadTaskState.isPaused(task.state) ||
-        task.state == DownloadTaskState.stoppedDL) {
-      statusText = '已暂停';
-      statusColor = Theme.of(context).colorScheme.tertiary;
-    } else if (task.state == DownloadTaskState.uploading ||
-        task.state == DownloadTaskState.forcedUP ||
-        task.state == DownloadTaskState.stalledUP ||
-        task.state == DownloadTaskState.queuedUP ||
-        task.state == DownloadTaskState.checkingUP) {
-      statusText = '做种中';
-      statusColor = Colors.green;
-    } else {
-      statusText = '等待中';
-      statusColor = Theme.of(context).colorScheme.secondary;
-    }
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        if (_selectionMode) {
-          _toggleTaskSelection(task);
-          return;
+  final List<DownloadTask> tasks;
+  final ValueChanged<String> onPause, onResume;
+  final ValueChanged<DownloadTask> onDelete;
+  final ValueChanged<DownloadTask>? onTap;
+  final ValueChanged<DownloadTask>? onLongPress;
+  final ValueChanged<DownloadTask>? onCategory;
+  final bool selectionMode;
+  final Set<String> selectedHashes;
+  final ValueChanged<DownloadTask>? onToggleSelection;
+  final VoidCallback? onMoreSelection;
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = ScreenUtils.isLargeScreen(context);
+    final list = ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.only(bottom: wide ? 0 : 24),
+      itemCount: tasks.length,
+      separatorBuilder: (_, _) =>
+          wide ? const Divider(height: 1) : const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final task = tasks[index];
+        if (wide) {
+          final row = _row(context, task);
+          if (onTap == null && onLongPress == null) return row;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onTap?.call(task),
+            onLongPress: () => onLongPress?.call(task),
+            child: row,
+          );
         }
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) =>
-                TrackerManagerPage(taskHash: task.hash, taskName: task.name),
-          ),
+        return KeyedSubtree(
+          key: ValueKey('task_${task.hash}'),
+          child: _card(context, task),
         );
       },
-      onLongPress: () {
-        if (_selectionMode) {
-          _toggleTaskSelection(task);
-          return;
-        }
-        HapticFeedback.mediumImpact();
-        setState(() {
-          _selectionMode = true;
-          _selectedHashes.add(task.hash);
-        });
-      },
-      child: Card(
-        margin: const EdgeInsets.symmetric(horizontal: 0, vertical: 4),
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-          side: BorderSide(
-            color: _selectionMode && isSelected
-                ? Theme.of(context).colorScheme.primary
-                : Theme.of(
-                    context,
-                  ).colorScheme.outlineVariant.withValues(alpha: 0.5),
-            width: _selectionMode && isSelected ? 2 : 1,
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+    );
+    if (!wide) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: list,
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, box) {
+        final table = Card(
+          margin: const EdgeInsets.fromLTRB(24, 16, 24, 16),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Top Row: Title and Actions
-              Row(
-                children: [
-                  if (_selectionMode)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: IconButton(
-                        icon: Icon(
-                          isSelected
-                              ? Icons.check_circle
-                              : Icons.radio_button_unchecked,
-                          size: 20,
-                        ),
-                        color: isSelected
-                            ? Theme.of(context).colorScheme.primary
-                            : Theme.of(context).colorScheme.outline,
-                        tooltip: isSelected ? '取消选择' : '选择',
-                        constraints: const BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 32,
-                        ),
-                        padding: EdgeInsets.zero,
-                        onPressed: () => _toggleTaskSelection(task),
-                      ),
-                    ),
-                  // Title and Info
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                task.name,
-                                style: Theme.of(context).textTheme.titleSmall
-                                    ?.copyWith(fontWeight: FontWeight.w600),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: statusColor.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                statusText,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w600,
-                                  color: statusColor,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        // Category and Tags
-                        if (task.category.isNotEmpty || task.tags.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Row(
-                              children: [
-                                if (task.category.isNotEmpty)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.primaryContainer,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      task.category,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.onPrimaryContainer,
-                                      ),
-                                    ),
-                                  ),
-                                if (task.category.isNotEmpty &&
-                                    task.tags.isNotEmpty)
-                                  const SizedBox(width: 6),
-                                ...task.tags.map(
-                                  (tag) => Padding(
-                                    padding: const EdgeInsets.only(right: 4),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.secondaryContainer,
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Text(
-                                        tag,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.onSecondaryContainer,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        // Status Info Row 1: Static Info
-                        Row(
-                          children: [
-                            // Size
-                            Text(
-                              FormatUtil.formatFileSize(task.size),
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Theme.of(context).colorScheme.secondary,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            // Uploaded
-                            Icon(
-                              Icons.upload_file,
-                              size: 12,
-                              color: Theme.of(context).colorScheme.secondary,
-                            ),
-                            const SizedBox(width: 2),
-                            Text(
-                              FormatUtil.formatFileSize(task.uploaded),
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Theme.of(context).colorScheme.secondary,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            // Ratio
-                            Icon(
-                              Icons.compare_arrows,
-                              size: 12,
-                              color: Theme.of(context).colorScheme.secondary,
-                            ),
-                            const SizedBox(width: 2),
-                            Text(
-                              task.ratio.toStringAsFixed(2),
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Theme.of(context).colorScheme.secondary,
-                              ),
-                            ),
-                          ],
-                        ),
-
-                        // Status Info Row 2: Dynamic Info (Speed & ETA)
-                        if (task.dlspeed > 0 ||
-                            task.upspeed > 0 ||
-                            (isDownloading &&
-                                task.eta > 0 &&
-                                task.eta < kInfinityEtaInSeconds))
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Row(
-                              children: [
-                                // DL Speed
-                                if (task.dlspeed > 0) ...[
-                                  Icon(
-                                    Icons.download,
-                                    size: 12,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primary,
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Text(
-                                    FormatUtil.formatSpeed(task.dlspeed),
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.primary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                ],
-                                // UP Speed
-                                if (task.upspeed > 0) ...[
-                                  Icon(
-                                    Icons.upload,
-                                    size: 12,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.tertiary,
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Text(
-                                    FormatUtil.formatSpeed(task.upspeed),
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.tertiary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                ],
-                                // ETA
-                                if (isDownloading &&
-                                    task.eta > 0 &&
-                                    task.eta < kInfinityEtaInSeconds) ...[
-                                  Icon(
-                                    Icons.timer,
-                                    size: 12,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.secondary,
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Text(
-                                    FormatUtil.formatEta(task.eta),
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.secondary,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  // Actions
-                  if (_selectionMode)
-                    IconButton(
-                      icon: const Icon(Icons.more_vert, size: 20),
-                      tooltip: '批量操作',
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                      padding: EdgeInsets.zero,
-                      onPressed: _showPriorityMenu,
-                    )
-                  else ...[
-                    IconButton(
-                      icon: Icon(
-                        isPaused
-                            ? Icons.play_arrow_rounded
-                            : Icons.pause_rounded,
-                        size: 20,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      tooltip: isPaused ? '恢复' : '暂停',
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                      padding: EdgeInsets.zero,
-                      onPressed: () => isPaused
-                          ? _resumeTask(task.hash)
-                          : _pauseTask(task.hash),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.folder_outlined, size: 20),
-                      tooltip: '修改分类',
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                      padding: EdgeInsets.zero,
-                      onPressed: () => _setTaskCategory(task),
-                    ),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        size: 20,
-                        color: Colors.red,
-                      ),
-                      tooltip: '删除',
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                      padding: EdgeInsets.zero,
-                      onPressed: () => _confirmDelete(task),
-                    ),
-                  ],
-                ],
-              ),
-
-              const SizedBox(height: 6),
-
-              // Progress Bar
-              Row(
-                children: [
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(2),
-                      child: LinearProgressIndicator(
-                        value: task.progress,
-                        minHeight: 4,
-                        backgroundColor: Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainerHighest,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          isDownloading
-                              ? Theme.of(context).colorScheme.primary
-                              : (task.progress >= 1.0
-                                    ? Colors.green
-                                    : Theme.of(context).colorScheme.secondary),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${(task.progress * 100).toStringAsFixed(1)}%',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
+              _row(context, null),
+              const Divider(height: 1),
+              Expanded(child: list),
             ],
           ),
+        );
+        if (box.maxWidth >= 820) return table;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(width: 820, child: table),
+        );
+      },
+    );
+  }
+
+  Widget _card(BuildContext context, DownloadTask task) {
+    final isSelected = selectionMode && selectedHashes.contains(task.hash);
+    final card = Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: isSelected
+              ? Theme.of(context).colorScheme.primary
+              : Colors.transparent,
+          width: isSelected ? 2 : 1,
         ),
       ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 0, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (selectionMode)
+                  IconButton(
+                    icon: Icon(
+                      isSelected
+                          ? Icons.check_circle
+                          : Icons.radio_button_unchecked,
+                    ),
+                    color: isSelected
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.outline,
+                    tooltip: isSelected ? '取消选择' : '选择',
+                    onPressed: () => onToggleSelection?.call(task),
+                  ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _title(context, task),
+                      if (task.category.isNotEmpty || task.tags.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: _tags(context, task),
+                        ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          _badge(context, task),
+                          const SizedBox(width: 8),
+                          Expanded(child: _progress(task)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          for (final value in [
+                            '${FormatUtil.formatFileSize((task.size * task.progress).round())} / ${FormatUtil.formatFileSize(task.size)}',
+                            '↓ ${FormatUtil.formatSpeed(task.dlspeed)}',
+                            '↑ ${FormatUtil.formatSpeed(task.upspeed)}',
+                          ])
+                            Text(value, style: _numbers),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (selectionMode)
+                  IconButton(
+                    tooltip: '批量操作',
+                    icon: const Icon(Icons.more_vert),
+                    onPressed: onMoreSelection,
+                  )
+                else
+                  _actions(context, task),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (onTap == null && onLongPress == null) return card;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onTap?.call(task),
+      onLongPress: () => onLongPress?.call(task),
+      child: card,
+    );
+  }
+
+  Widget _tags(BuildContext context, DownloadTask task) {
+    final scheme = Theme.of(context).colorScheme;
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        if (task.category.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: scheme.primaryContainer,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              task.category,
+              style: TextStyle(fontSize: 10, color: scheme.onPrimaryContainer),
+            ),
+          ),
+        for (final tag in task.tags)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: scheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              tag,
+              style: TextStyle(
+                fontSize: 10,
+                color: scheme.onSecondaryContainer,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  static const _numbers = TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w500,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  Widget _row(BuildContext context, DownloadTask? task) {
+    Widget cell(double width, Widget child) => SizedBox(
+      width: width,
+      child: Center(child: child),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+      child: Row(
+        children: [
+          if (selectionMode)
+            cell(
+              44,
+              task == null
+                  ? const SizedBox.shrink()
+                  : IconButton(
+                      icon: Icon(
+                        selectedHashes.contains(task.hash)
+                            ? Icons.check_circle
+                            : Icons.radio_button_unchecked,
+                      ),
+                      tooltip: selectedHashes.contains(task.hash)
+                          ? '取消选择'
+                          : '选择',
+                      onPressed: () => onToggleSelection?.call(task),
+                    ),
+            ),
+          Expanded(
+            flex: 5,
+            child: task == null
+                ? const Text('名称')
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _title(context, task),
+                      if (task.category.isNotEmpty || task.tags.isNotEmpty)
+                        _tags(context, task),
+                    ],
+                  ),
+          ),
+          cell(88, task == null ? const Text('状态') : _badge(context, task)),
+          Expanded(
+            flex: 4,
+            child: task == null ? const Text('进度') : _progress(task),
+          ),
+          for (final value
+              in task == null
+                  ? ['大小', '下载速度', '上传速度']
+                  : [
+                      FormatUtil.formatFileSize(task.size),
+                      FormatUtil.formatSpeed(task.dlspeed),
+                      FormatUtil.formatSpeed(task.upspeed),
+                    ])
+            SizedBox(
+              width: 96,
+              child: Text(value, textAlign: TextAlign.end, style: _numbers),
+            ),
+          cell(
+            96,
+            task == null
+                ? const SizedBox(height: 36, child: Center(child: Text('操作')))
+                : selectionMode
+                ? IconButton(
+                    tooltip: '批量操作',
+                    icon: const Icon(Icons.more_vert),
+                    onPressed: onMoreSelection,
+                  )
+                : _actions(context, task),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _title(BuildContext context, DownloadTask task) => Tooltip(
+    message: task.name,
+    child: Text(
+      task.name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(
+        context,
+      ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+    ),
+  );
+
+  Widget _badge(BuildContext context, DownloadTask task) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final label = switch (task.state) {
+      DownloadTaskState.uploading ||
+      DownloadTaskState.forcedUP ||
+      DownloadTaskState.stalledUP => '做种中',
+      DownloadTaskState.pausedDL ||
+      DownloadTaskState.pausedUP ||
+      DownloadTaskState.stoppedDL => '已暂停',
+      DownloadTaskState.error => '错误',
+      DownloadTaskState.missingFiles => '文件丢失',
+      DownloadTaskState.queuedDL || DownloadTaskState.queuedUP => '排队中',
+      DownloadTaskState.checkingDL ||
+      DownloadTaskState.checkingUP ||
+      DownloadTaskState.checkingResumeData => '校验中',
+      DownloadTaskState.allocating => '分配中',
+      DownloadTaskState.moving => '移动中',
+      _ => DownloadTaskState.isDownloading(task.state) ? '下载中' : '未知',
+    };
+    final color = switch (label) {
+      '做种中' => Color(dark ? 0xff85e991 : 0xff238335),
+      '下载中' => Color(dark ? 0xffffa451 : 0xffbb5000),
+      '错误' || '文件丢失' => Theme.of(context).colorScheme.error,
+      _ => Theme.of(context).colorScheme.onSurfaceVariant,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: ShapeDecoration(
+        shape: const StadiumBorder(),
+        color: color.withValues(alpha: .14),
+      ),
+      child: Text(
+        label,
+        style: _numbers.copyWith(color: color, fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+
+  Widget _progress(DownloadTask task) {
+    final percent = (task.progress * 100)
+        .toStringAsFixed(1)
+        .replaceFirst(RegExp(r'\.0$'), '');
+    return Row(
+      children: [
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              height: 10,
+              color: Colors.grey.withValues(alpha: .2),
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: task.progress.clamp(0, 1),
+                child: Container(
+                  decoration: const ShapeDecoration(
+                    shape: StadiumBorder(),
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xffffbb50), Color(0xffff861a)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 48,
+          child: Text('$percent%', textAlign: TextAlign.end, style: _numbers),
+        ),
+      ],
+    );
+  }
+
+  Widget _actions(BuildContext context, DownloadTask task) {
+    final resume =
+        DownloadTaskState.isPaused(task.state) ||
+        const {
+          DownloadTaskState.queuedUP,
+          DownloadTaskState.error,
+          DownloadTaskState.stoppedDL,
+          DownloadTaskState.missingFiles,
+        }.contains(task.state);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: resume ? '恢复' : '暂停',
+          onPressed: () => (resume ? onResume : onPause)(task.hash),
+          icon: CircleAvatar(
+            radius: 16,
+            backgroundColor: const Color(0xffffe5b0),
+            foregroundColor: const Color(0xffbb5000),
+            child: Icon(
+              resume ? Icons.play_arrow_rounded : Icons.pause_rounded,
+            ),
+          ),
+        ),
+        PopupMenuButton<String>(
+          tooltip: '更多操作',
+          icon: const Icon(Icons.more_horiz),
+          onSelected: (value) {
+            if (value == 'delete') {
+              onDelete(task);
+              return;
+            }
+            if (value == 'category') {
+              onCategory?.call(task);
+              return;
+            }
+            showDialog<void>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: Text(task.name),
+                scrollable: true,
+                content: Text(
+                  [
+                    if (task.category.isNotEmpty) '分类  ${task.category}',
+                    if (task.tags.isNotEmpty) '标签  ${task.tags.join('、')}',
+                    '已上传  ${FormatUtil.formatFileSize(task.uploaded)}',
+                    '分享率  ${task.ratio.toStringAsFixed(2)}',
+                    if (task.eta > 0 && task.eta < kInfinityEtaInSeconds)
+                      '剩余时间  ${FormatUtil.formatEta(task.eta)}',
+                  ].join('\n'),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('关闭'),
+                  ),
+                ],
+              ),
+            );
+          },
+          itemBuilder: (_) => [
+            if (onCategory != null)
+              const PopupMenuItem(value: 'category', child: Text('修改分类')),
+            const PopupMenuItem(value: 'details', child: Text('任务详情')),
+            const PopupMenuItem(value: 'delete', child: Text('删除任务')),
+          ],
+        ),
+      ],
     );
   }
 }

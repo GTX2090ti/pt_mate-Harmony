@@ -21,7 +21,10 @@ import '../services/downloader/downloader_service.dart';
 import '../services/downloader/downloader_models.dart';
 import '../services/local_download_service.dart';
 import '../services/downloader/single_download_flow.dart';
-import '../widgets/app_accent.dart';
+import '../utils/format.dart';
+import '../widgets/pigeon.dart';
+import '../widgets/pigeon_notice.dart';
+import '../widgets/responsive_layout.dart';
 import '../widgets/torrent_download_dialog.dart';
 import '../widgets/cached_network_image.dart';
 import '../widgets/full_screen_image_viewer.dart';
@@ -414,8 +417,7 @@ class TorrentDetailPage extends StatefulWidget {
   State<TorrentDetailPage> createState() => _TorrentDetailPageState();
 }
 
-class _TorrentDetailPageState extends State<TorrentDetailPage>
-    with SingleTickerProviderStateMixin {
+class _TorrentDetailPageState extends State<TorrentDetailPage> {
   // 静态正则对象，避免在频繁调用的渲染和清理方法中重复编译
   static final RegExp _colorTagRegExp = RegExp(
     r'\[color=([a-zA-Z]+)\]',
@@ -455,6 +457,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
   String? _error;
   dynamic _detail;
   bool _showImages = false;
+  bool _showCover = false;
 
   /// 种子详情正文的展开/收起覆盖值；null 表示按内容自动决定（英文简介默认折叠）。
   bool? _descExpandedOverride;
@@ -464,34 +467,6 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
   final List<String> _imageUrls = [];
   final Set<String> _expandedAniDbSections = <String>{};
   late bool _isCollected; // 分离收藏状态为独立变量
-
-  /// 详情页右下角「操作」气泡菜单是否展开。
-  bool _actionsOpen = false;
-
-  /// 气泡菜单渲染在 Overlay 独立图层：开合只增删这一层，正文不重建，
-  /// 鸿蒙上也就不会出现「点按钮整屏闪一下」。
-  OverlayEntry? _actionsOverlay;
-  final GlobalKey _fabKey = GlobalKey();
-
-  /// 开合代数：用来让排队中的 postFrame 回调失效，避免快速连点时插入多个图层。
-  int _actionsEpoch = 0;
-
-  /// 气泡菜单的进场/退场动画由页面持有，Overlay 只把同一组动画挂到图层上。
-  /// 连续快速开合时始终只有一个控制器在跑，不会叠加或残留。
-  late final AnimationController _actionsAnim = AnimationController(
-    vsync: this,
-    duration: AppMotion.bubbleEnterDuration,
-    reverseDuration: AppMotion.bubbleExitDuration,
-  );
-  late final Animation<double> _actionsOpacity = CurvedAnimation(
-    parent: _actionsAnim,
-    curve: AppMotion.bubbleEnterCurve,
-    reverseCurve: AppMotion.bubbleExitCurve,
-  );
-  late final Animation<double> _actionsScale = Tween<double>(
-    begin: AppMotion.bubbleScaleFrom,
-    end: 1,
-  ).animate(_actionsOpacity);
 
   // 评论相关状态
   bool _commentsLoading = false;
@@ -525,8 +500,6 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
 
   @override
   void dispose() {
-    _removeActionsOverlay();
-    _actionsAnim.dispose();
     _disposeWebView();
     super.dispose();
   }
@@ -546,9 +519,11 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
   Future<void> _loadAutoLoadImagesSetting() async {
     final storage = Provider.of<StorageService>(context, listen: false);
     final autoLoad = await storage.loadAutoLoadImages();
+    final showCover = await storage.loadShowCoverImages();
     if (mounted) {
       setState(() {
         _showImages = autoLoad;
+        _showCover = showCover;
       });
     }
   }
@@ -734,15 +709,12 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
         ),
         confirm: (previewUrl) async {
           if (!mounted) return null;
-          return showDialog<Map<String, dynamic>>(
-            context: context,
-            builder: (_) => TorrentDownloadDialog(
-              torrentName: widget.torrentItem.name,
-              downloadUrl: previewUrl,
-              includesPigGo: siteType == SiteType.piggo,
-              isGazelleSite: siteType?.supportsGazelleDownloadToken ?? false,
-            ),
-          );
+          return TorrentDownloadDialog(
+            torrentName: widget.torrentItem.name,
+            downloadUrl: previewUrl,
+            includesPigGo: siteType == SiteType.piggo,
+            isGazelleSite: siteType?.supportsGazelleDownloadToken ?? false,
+          ).show(context);
         },
       );
       if (confirmed == null || !mounted) return;
@@ -763,7 +735,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
         if (mounted && savedPath != null) {
           await Future.delayed(const Duration(milliseconds: 100));
           if (mounted) {
-            NotificationHelper.showInfo(context, '种子文件已保存到: $savedPath');
+            NotificationHelper.showSuccess(context, '种子文件已保存到: $savedPath');
           }
         }
       } else {
@@ -804,7 +776,7 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
           // 添加短暂延迟，确保对话框完全关闭后再显示SnackBar
           await Future.delayed(const Duration(milliseconds: 100));
           if (mounted) {
-            NotificationHelper.showInfo(
+            NotificationHelper.showSuccess(
               context,
               '已成功发送"${widget.torrentItem.name}"到 ${clientConfig.name}',
             );
@@ -2353,14 +2325,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
     Navigator.of(context).push(
       DetailPageRoute(
         builder: (pageContext) => Scaffold(
-          appBar: buildAccentAppBar(
-            pageContext,
-            title: Text(
-              widget.torrentItem.name,
-              style: const TextStyle(fontSize: 16),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+          appBar: PigeonHeader(
+            title: widget.torrentItem.name,
+            leading: const BackButton(),
             actions: [
               IconButton(
                 icon: const Icon(Icons.link),
@@ -2373,76 +2340,6 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
         ),
       ),
     );
-  }
-
-  /// 详情页右下角「操作」气泡菜单：点开后从 FAB 向左铺开一行气泡按钮。
-  ///
-  /// 相比底部弹层，气泡不遮挡正文、手指不用下移，且能一眼看到全部动作。
-  /// 气泡按站点能力动态生成，顺序固定：下载 / 收藏 / 评论 / 网页。
-  List<Widget> _buildActionBubbles() {
-    final scheme = Theme.of(context).colorScheme;
-    final canOpenSitePage = _detail?.webviewUrl != null;
-
-    Widget bubble({
-      required IconData icon,
-      required String label,
-      required VoidCallback onTap,
-      bool primary = false,
-      bool active = false,
-    }) {
-      final Color bg = primary
-          ? scheme.primary
-          : active
-          ? scheme.primaryContainer
-          : scheme.surfaceContainerHigh;
-      final Color fg = primary
-          ? scheme.onPrimary
-          : active
-          ? scheme.onPrimaryContainer
-          : scheme.onSurface;
-      return Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Tooltip(
-          message: label,
-          child: Material(
-            color: bg,
-            borderRadius: BorderRadius.circular(999),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-            onTap: () {
-              _closeActions();
-              onTap();
-            },
-              child: SizedBox(
-                width: 48,
-                height: 48,
-                child: Icon(icon, size: 22, color: fg),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return <Widget>[
-      bubble(
-        icon: Icons.download_outlined,
-        label: '下载',
-        primary: true,
-        onTap: _onDownload,
-      ),
-      if (widget.siteFeatures.supportCollection)
-        bubble(
-          icon: _isCollected ? Icons.favorite : Icons.favorite_border,
-          label: _isCollected ? '已收藏' : '收藏',
-          active: _isCollected,
-          onTap: _onToggleCollection,
-        ),
-      if (widget.siteFeatures.supportCommentDetail)
-        bubble(icon: Icons.comment_outlined, label: '评论', onTap: _openComments),
-      if (canOpenSitePage)
-        bubble(icon: Icons.travel_explore, label: '网页', onTap: _openSitePage),
-    ];
   }
 
   /// 正文状态键：只有状态真正变化才触发 AnimatedSwitcher 过渡。
@@ -2533,124 +2430,6 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
   /// 正文只做重绘隔离，不再承载遮罩：气泡已经移到 Overlay 图层。
   Widget _isolateBody(Widget child) {
     return RepaintBoundary(child: child);
-  }
-
-  void _toggleActions() {
-    if (_actionsOpen) {
-      _closeActions();
-    } else {
-      _openActionsOverlay();
-    }
-  }
-
-  /// 把气泡插到根 Overlay 上，位置跟随 FAB（从其正上方向上铺开）。
-  void _openActionsOverlay() {
-    _removeActionsOverlay();
-    final epoch = _actionsEpoch;
-    setState(() => _actionsOpen = true);
-    // 需要等这一帧布局完成，才能拿到 FAB 的全局位置。
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      // 快速连点（开→关→开）时旧回调必须作废，否则会插入第二个图层。
-      if (!mounted || epoch != _actionsEpoch || !_actionsOpen) return;
-      final fabBox = _fabKey.currentContext?.findRenderObject() as RenderBox?;
-      if (fabBox == null || !fabBox.hasSize) {
-        setState(() => _actionsOpen = false);
-        return;
-      }
-      final overlay = Overlay.of(context, rootOverlay: true);
-
-      _actionsOverlay = OverlayEntry(
-        builder: (overlayContext) {
-          // 位置每次重建都重新算：旋转、分屏、输入法弹出后气泡仍贴着 FAB。
-          final box =
-              _fabKey.currentContext?.findRenderObject() as RenderBox?;
-          if (box == null || !box.hasSize) return const SizedBox.shrink();
-          final origin = box.localToGlobal(Offset.zero);
-          final fabSize = box.size;
-          final screenSize = MediaQuery.sizeOf(overlayContext);
-          final screenWidth = screenSize.width;
-          final screenHeight = screenSize.height;
-          // 气泡列固定 48 宽，居中对齐到 FAB，右边缘相对屏幕的偏移。
-          const bubbleSize = 48.0;
-          final columnRight = origin.dx + (fabSize.width + bubbleSize) / 2;
-
-          return Stack(
-            children: [
-              // 点空白处收起：纯手势，不上色。
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _closeActions,
-                ),
-              ),
-              Positioned(
-                // 气泡从 FAB 正上方向上铺开：竖向居中于 FAB，底部贴着 FAB 顶部。
-                right: screenWidth - columnRight,
-                bottom: screenHeight - origin.dy + 8,
-                child: ConstrainedBox(
-                  // 限制在 FAB 上方可用高度内滚动，避免顶到状态栏或溢出。
-                  constraints: BoxConstraints(
-                    maxHeight: origin.dy > 8 ? origin.dy - 8 : 0.0,
-                  ),
-                  child: _BubbleMenuAppear(
-                    opacity: _actionsOpacity,
-                    scale: _actionsScale,
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.vertical,
-                      reverse: true,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        // 纵向反向：download 在最下方贴近 FAB，其余依次向上。
-                        verticalDirection: VerticalDirection.up,
-                        children: _buildActionBubbles(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      );
-      overlay.insert(_actionsOverlay!);
-      // 图层插入后再启动动画，确保第一帧从 scale/opacity 起点开始。
-      if (AppMotion.reduceMotion(context)) {
-        _actionsAnim.value = 1;
-      } else {
-        _actionsAnim.forward(from: 0);
-      }
-    });
-  }
-
-  /// 关闭气泡：先播放退场动画，结束后再移除 Overlay 图层。
-  ///
-  /// 退场期间重复调用直接返回，避免快速连点把动画瞬间切断；
-  /// 若期间又重新打开，代数会变化，旧回调不会误删新图层。
-  Future<void> _closeActions() async {
-    if (!_actionsOpen) return;
-    final epoch = _actionsEpoch;
-    setState(() => _actionsOpen = false);
-
-    if (AppMotion.reduceMotion(context)) {
-      _removeActionsOverlay();
-      return;
-    }
-    try {
-      await _actionsAnim.reverse().orCancel;
-    } on TickerCanceled {
-      // 动画被新的 forward 打断（快速重新打开），交给新的开合流程。
-      return;
-    }
-    if (!mounted || epoch != _actionsEpoch || _actionsOpen) return;
-    _removeActionsOverlay();
-  }
-
-  void _removeActionsOverlay() {
-    // 代数自增即让排队中的 postFrame 回调和退场回调失效。
-    _actionsEpoch++;
-    _actionsOverlay?.remove();
-    _actionsOverlay = null;
-    _actionsAnim.stop();
   }
 
   /// 站点没有可原生渲染的简介时的占位。
@@ -2785,56 +2564,23 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
 
         // WebView错误显示
         if (_webViewError != null)
-          Container(
-            margin: const EdgeInsets.all(16),
+          Padding(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.errorContainer,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.error_outline,
-                      color: Theme.of(context).colorScheme.onErrorContainer,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '网页加载失败',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.onErrorContainer,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _webViewError!,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onErrorContainer,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () {
-                        setState(() {
-                          _webViewError = null;
-                          _webViewLoading = true;
-                        });
-                        _webViewController?.reload();
-                      },
-                      child: Text('重试'),
-                    ),
-                  ],
-                ),
-              ],
+            child: PigeonNotice(
+              kind: NoticeKind.error,
+              message: '网页加载失败',
+              detail: _webViewError,
+              onDismiss: () => setState(() => _webViewError = null),
+              action: (
+                label: '重试',
+                onPressed: () {
+                  setState(() {
+                    _webViewError = null;
+                    _webViewLoading = true;
+                  });
+                  _webViewController?.reload();
+                },
+              ),
             ),
           ),
 
@@ -3081,15 +2827,14 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
   Widget _buildCommentsCard() {
     return Card(
       key: _commentsKey,
+      margin: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.all(12),
             child: Row(
               children: [
-                const Icon(Icons.comment, color: Colors.green),
-                const SizedBox(width: 8),
                 Text(
                   '用户评论 (${_comments?.total ?? widget.torrentItem.comments})',
                   style: const TextStyle(
@@ -3109,24 +2854,6 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
 
   @override
   Widget build(BuildContext context) {
-    final descText = _descriptionPlainText;
-    final descLong = descText.length > 240;
-    final descCollapsedByDefault = descLong && _descriptionLooksEnglish;
-    final descExpanded = _descExpandedOverride ?? !descCollapsedByDefault;
-    final descPreview = descText.length > 140
-        ? '${descText.substring(0, 140)}…'
-        : descText;
-    final descToggle = descLong
-        ? TextButton.icon(
-            onPressed: () =>
-                setState(() => _descExpandedOverride = !descExpanded),
-            icon: Icon(
-              descExpanded ? Icons.unfold_less : Icons.unfold_more,
-              size: 18,
-            ),
-            label: Text(descExpanded ? '收起' : '展开'),
-          )
-        : null;
     return PopScope(
       // iOS 原生侧滑需要允许路由直接退出；其他平台保留网页历史返回。
       canPop: Theme.of(context).platform == TargetPlatform.iOS,
@@ -3148,29 +2875,12 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
           Navigator.of(context).pop();
         }
       },
-      child: Scaffold(
-        appBar: buildAccentAppBar(
-          context,
-          title: Builder(
-            builder: (context) {
-              final isLargeScreen = ScreenUtils.isLargeScreen(context);
-              final maxLines = isLargeScreen ? 1 : 2;
-              return Text(
-                widget.torrentItem.name,
-                maxLines: maxLines,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 16, height: 1.35),
-                strutStyle: const StrutStyle(
-                  forceStrutHeight: true,
-                  height: 1.35,
-                  leading: 0.15,
-                ),
-              );
-            },
-          ),
-          toolbarHeight: ScreenUtils.isLargeScreen(context)
-              ? kToolbarHeight
-              : 72,
+      child: ResponsiveLayout(
+        subpage: true,
+        currentRoute: '/',
+        appBar: PigeonHeader(
+          title: '种子详情',
+          leading: const BackButton(),
           actions: [
             // [移植适配-OHOS] 一键复制详情页链接（不依赖 HtmlWidget 链接点击）
             IconButton(
@@ -3178,6 +2888,12 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
               tooltip: '复制链接',
               onPressed: _copyDetailLink,
             ),
+            if (_detail?.webviewUrl != null)
+              IconButton(
+                tooltip: '在浏览器中打开',
+                icon: const Icon(Icons.open_in_browser),
+                onPressed: _openSitePage,
+              ),
           ],
         ),
         body: _isolateBody(
@@ -3200,193 +2916,338 @@ class _TorrentDetailPageState extends State<TorrentDetailPage>
             ),
             child: KeyedSubtree(
               key: ValueKey(_bodyStateKey),
-              child: _buildBodyWithDetailTabs(
-          _loading
-              ? _buildDetailSkeleton()
-              : _error != null
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.error, size: 64, color: Colors.red),
-                      const SizedBox(height: 16),
-                      Text('加载失败: $_error'),
-                      const SizedBox(height: 16),
-                      ElevatedButton(
-                        onPressed: _loadDetail,
-                        child: const Text('重试'),
-                      ),
-                    ],
-                  ),
-                )
-              : _detail?.descrHtml != null && _detail!.descrHtml!.isNotEmpty
-              ? SingleChildScrollView(
-                  padding: const EdgeInsets.all(4),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 900),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (_detail?.aniDbInfo is AniDbInfo) ...[
-                            _buildAniDbCard(_detail!.aniDbInfo as AniDbInfo),
-                            const SizedBox(height: 12),
-                          ],
-                          Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(8),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.info,
-                                        color: Colors.blue,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      const Text(
-                                        '种子详情',
-                                        style: TextStyle(
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const Spacer(),
-                                      ?descToggle,
-                                    ],
-                                  ),
-                                  const SizedBox(height: 16),
-                                  if (descExpanded)
-                                    buildHtmlContent(_detail!.descrHtml!)
-                                  else
-                                    _buildCollapsedDescription(
-                                      descPreview,
-                                      descCollapsedByDefault,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          if (_shouldShowInlineCommentsSection) ...[
-                            const SizedBox(height: 16),
-                            _buildCommentsCard(),
-                          ],
-                          // 底部留白，防止被FAB遮挡
-                          const SizedBox(height: 80),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              : _detail?.descr != null && _detail!.descr.toString().isNotEmpty
-              ? SingleChildScrollView(
-                  padding: const EdgeInsets.all(4),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 900),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (_detail?.aniDbInfo is AniDbInfo) ...[
-                            _buildAniDbCard(_detail!.aniDbInfo as AniDbInfo),
-                            const SizedBox(height: 12),
-                          ],
-                          Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(4),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.info,
-                                        color: Colors.blue,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      const Text(
-                                        '种子详情',
-                                        style: TextStyle(
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const Spacer(),
-                                      ?descToggle,
-                                      if (!_showImages)
-                                        TextButton.icon(
-                                          onPressed: () {
-                                            setState(() {
-                                              _showImages = true;
-                                            });
-                                          },
-                                          icon: const Icon(Icons.image),
-                                          label: const Text('显示图片'),
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 16),
-                                  if (descExpanded)
-                                    buildBBCodeContent(
-                                      _detail?.descr?.toString() ?? '暂无描述',
-                                    )
-                                  else
-                                    _buildCollapsedDescription(
-                                      descPreview,
-                                      descCollapsedByDefault,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          if (_shouldShowInlineCommentsSection) ...[
-                            const SizedBox(height: 16),
-                            _buildCommentsCard(),
-                          ],
-                          // 底部留白，防止被FAB遮挡
-                          const SizedBox(height: 160),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              : _detail?.aniDbInfo is AniDbInfo
-              ? SingleChildScrollView(
-                  padding: const EdgeInsets.all(4),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 900),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildAniDbCard(_detail!.aniDbInfo as AniDbInfo),
-                          const SizedBox(height: 80),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              : _detail?.webviewUrl != null
-              ? _buildNoInlineDetailFallback()
-              : const Center(child: Text('暂无详情')),
-          ),
+              child: _buildBodyWithDetailTabs(_buildDetailState()),
             ),
           ),
         ),
-        floatingActionButton: Builder(
-          builder: (context) {
-            // 气泡不再挂在 FAB 旁边：开合会重建正文。改成点按钮后在 Overlay
-            // 图层上按 FAB 位置铺开（见 _openActionsOverlay），正文零重建。
-            return FloatingActionButton(
-              key: _fabKey,
-              heroTag: 'detail-actions',
-              onPressed: _toggleActions,
-              tooltip: _actionsOpen ? '收起操作' : '操作',
-              child: Icon(_actionsOpen ? Icons.close : Icons.more_horiz),
-            );
-          },
+      ),
+    );
+  }
+
+  Widget _buildDetailState() {
+    if (_loading) return _buildDetailSkeleton();
+    if (_error != null) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.error, size: 64, color: Colors.red),
+            const SizedBox(height: 16),
+            Text('加载失败: $_error'),
+            const SizedBox(height: 16),
+            ElevatedButton(onPressed: _loadDetail, child: const Text('重试')),
+          ],
         ),
+      );
+    }
+    return _body();
+  }
+
+  bool get _hasCover =>
+      _showCover &&
+      widget.siteFeatures.showCover &&
+      widget.torrentItem.cover.isNotEmpty;
+
+  Widget _poster() => ClipRRect(
+    borderRadius: BorderRadius.circular(12),
+    child: AspectRatio(
+      aspectRatio: 0.7,
+      child: CachedNetworkImage(
+        imageUrl: widget.torrentItem.cover,
+        siteConfig: widget.siteConfig,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) =>
+            const Center(child: Icon(Icons.broken_image_outlined)),
+      ),
+    ),
+  );
+
+  Widget _summary(bool wide) {
+    final item = widget.torrentItem;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    Widget badge(String label, Color color) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        child: Text(
+          label,
+          style: const TextStyle(
+            color: Color(0xff101e46),
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+    Widget stat(IconData icon, String value, [Color? color]) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: wide ? 20 : 16, color: color),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            value,
+            style: TextStyle(
+              fontSize: wide ? 14 : 12,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          item.name,
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: wide ? 24 : 17,
+            height: 1.25,
+          ),
+        ),
+        if (item.smallDescr.trim().isNotEmpty && item.smallDescr != item.name)
+          Text(item.smallDescr, maxLines: 2, overflow: TextOverflow.ellipsis),
+        if (item.discount != DiscountType.normal || item.tags.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 5,
+            runSpacing: 4,
+            children: [
+              if (item.discount != DiscountType.normal)
+                badge(item.discount.displayText, const Color(0xffb7f39b)),
+              for (final tag in item.tags)
+                badge(
+                  tag.content,
+                  tag == TagType.fourK
+                      ? const Color(0xffffd338)
+                      : Color.lerp(tag.color, Colors.white, .55)!,
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: wide ? 28 : 12,
+          runSpacing: 6,
+          children: [
+            stat(
+              Icons.arrow_upward,
+              '做种 ${item.seeders}',
+              dark ? const Color(0xff85e991) : const Color(0xff238335),
+            ),
+            stat(
+              Icons.arrow_downward,
+              '下载 ${item.leechers}',
+              dark ? const Color(0xffffa451) : const Color(0xffbb5000),
+            ),
+            stat(
+              Icons.storage_rounded,
+              Formatters.dataFromBytes(item.sizeBytes),
+            ),
+            if (widget.siteFeatures.supportCommentDetail || item.comments > 0)
+              stat(
+                Icons.chat_bubble_outline,
+                '评论 ${_comments?.total ?? item.comments}',
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _actions(bool wide) {
+    final features = widget.siteFeatures;
+    final padding = const EdgeInsets.symmetric(horizontal: 4);
+    final buttons = [
+      if (features.supportDownload)
+        FilledButton.icon(
+          style: FilledButton.styleFrom(padding: padding),
+          onPressed: _onDownload,
+          icon: const Icon(Icons.download_outlined, size: 19),
+          label: const Text('下载'),
+        ),
+      if (features.supportCollection)
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(padding: padding),
+          onPressed: _onToggleCollection,
+          icon: Icon(
+            _isCollected ? Icons.favorite : Icons.favorite_border,
+            color: const Color(0xffff861a),
+            size: 19,
+          ),
+          label: Text(_isCollected ? '取消收藏' : '收藏'),
+        ),
+      if (features.supportCommentDetail)
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(padding: padding),
+          onPressed: _openComments,
+          icon: const Icon(Icons.chat_bubble_outline, size: 18),
+          label: const Text('评论'),
+        ),
+    ];
+    if (buttons.isEmpty) return const SizedBox.shrink();
+    if (wide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: buttons,
+      );
+    }
+    return Row(
+      spacing: 8,
+      children: [for (final button in buttons) Expanded(child: button)],
+    );
+  }
+
+  Widget _description() {
+    final html = _detail?.descrHtml;
+    final hasHtml = html != null && html.isNotEmpty;
+    final descText = _descriptionPlainText;
+    final descLong = descText.length > 240;
+    final descCollapsedByDefault = descLong && _descriptionLooksEnglish;
+    final descExpanded = _descExpandedOverride ?? !descCollapsedByDefault;
+    final descPreview = descText.length > 140
+        ? '${descText.substring(0, 140)}…'
+        : descText;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    '影片简介',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                if (descLong)
+                  TextButton.icon(
+                    onPressed: () => setState(
+                      () => _descExpandedOverride = !descExpanded,
+                    ),
+                    icon: Icon(
+                      descExpanded ? Icons.unfold_less : Icons.unfold_more,
+                      size: 18,
+                    ),
+                    label: Text(descExpanded ? '收起' : '展开'),
+                  ),
+                if (!hasHtml && !_showImages)
+                  TextButton.icon(
+                    onPressed: () => setState(() => _showImages = true),
+                    icon: const Icon(Icons.image),
+                    label: const Text('显示图片'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (descExpanded)
+              hasHtml
+                  ? buildHtmlContent(html)
+                  : buildBBCodeContent(_detail!.descr.toString())
+            else
+              _buildCollapsedDescription(descPreview, descCollapsedByDefault),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _body() {
+    final wide = ScreenUtils.isLargeScreen(context);
+    final hasAniDb = _detail?.aniDbInfo is AniDbInfo;
+    final web = _detail?.webviewUrl != null && !_hasInlineDetailContent;
+    final gap = wide ? 16.0 : 8.0;
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: gap,
+      children: [
+        if (wide)
+          _summary(true)
+        else
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                spacing: 10,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_hasCover) ...[
+                        Flexible(flex: 2, child: _poster()),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(flex: 3, child: _summary(false)),
+                    ],
+                  ),
+                  _actions(false),
+                ],
+              ),
+            ),
+          ),
+        if (_hasInlineDetailContent) ...[
+          if (hasAniDb) _buildAniDbCard(_detail!.aniDbInfo as AniDbInfo),
+          _description(),
+          if (_shouldShowInlineCommentsSection) _buildCommentsCard(),
+        ] else if (hasAniDb) ...[
+          _buildAniDbCard(_detail!.aniDbInfo as AniDbInfo),
+          if (web) _buildNoInlineDetailFallback(),
+        ] else if (web)
+          _buildNoInlineDetailFallback()
+        else
+          const Center(child: Text('暂无详情')),
+      ],
+    );
+    final main = SingleChildScrollView(child: content);
+    final sidebar =
+        wide &&
+        (_hasCover ||
+            widget.siteFeatures.supportDownload ||
+            widget.siteFeatures.supportCollection ||
+            widget.siteFeatures.supportCommentDetail);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: wide ? 24 : 12,
+          vertical: gap,
+        ),
+        child: sidebar
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: gap,
+                children: [
+                  SizedBox(
+                    width: 212,
+                    child: SingleChildScrollView(
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            spacing: 12,
+                            children: [
+                              if (_hasCover) _poster(),
+                              _actions(true),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(child: main),
+                ],
+              )
+            : main,
       ),
     );
   }
@@ -3435,34 +3296,6 @@ class _AniDbPosterState extends State<_AniDbPoster> {
           ),
         );
       },
-    );
-  }
-}
-
-/// 气泡菜单的淡入 + 缩放，仅作用在 Overlay 图层，不触碰正文。
-///
-/// 动画由详情页的 [AnimationController] 驱动：进场/退场共用同一组曲线，
-/// 快速开合时不会出现多个动画实例叠加。
-class _BubbleMenuAppear extends StatelessWidget {
-  const _BubbleMenuAppear({
-    required this.opacity,
-    required this.scale,
-    required this.child,
-  });
-
-  final Animation<double> opacity;
-  final Animation<double> scale;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: opacity,
-      child: ScaleTransition(
-        scale: scale,
-        alignment: AppMotion.bubbleScaleOrigin,
-        child: child,
-      ),
     );
   }
 }

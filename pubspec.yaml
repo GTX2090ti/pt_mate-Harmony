@@ -50,9 +50,6 @@ dependencies:
   flutter_secure_storage: ^10.3.1
   intl: ^0.20.2
   http_parser: ^4.1.0
-  # [移植适配-OHOS] dynamic_color 2.x 依赖 material_ui（同样撞 TargetPlatform.ohos），
-  # 固定回 1.9.0：该版本的 ColorScheme 仍来自 flutter/material，功能一致。
-  dynamic_color: 1.9.0
   flutter_colorpicker: ^1.1.0
   url_launcher: ^6.3.3
   package_info_plus: ^10.2.2
@@ -76,7 +73,7 @@ dependencies:
   flutter_inappwebview:
     path: packages/flutter_inappwebview_ohos/flutter_inappwebview
   beautiful_soup_dart: ^0.3.0
-  file_picker: ^13.4.1
+  file_picker: ^13.6.3
   # [移植适配-OHOS] file_picker 13.x 的 ohos 端联邦式实现。
   # 必须写进 dependencies（而不是只写 dependency_overrides）：flutter 的插件
   # 发现只遍历 dependencies 依赖图，只在 overrides 里的包不会进
@@ -96,9 +93,12 @@ dependencies:
   share_plus: ^13.3.1
   xml: ^7.1.0
   html: ^0.15.7
+  # [移植适配-OHOS] 上游 3.0.0 升到 ^0.18.0，但 0.18.0 依赖 material_ui，
+  # 后者又引入 cupertino_ui（同样对 TargetPlatform 做穷尽 switch，鸿蒙多出
+  # TargetPlatform.ohos 直接编译失败，测试与 HAP 构建都过不去）。
+  # 0.17.4 的 API 与本项目用法一致，暂锁回 0.17.4，等待 material_ui 上游支持 ohos。
   flutter_widget_from_html_core: ^0.17.4
   toastification: ^3.2.2
-  flutter_native_splash: ^2.4.1
 
 
 
@@ -112,7 +112,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
-  flutter_launcher_icons: ^0.14.4  # 添加这一行
+  flutter_launcher_icons: ^0.14.4
 
 
 # For information on the generic Dart part of this file, see the
@@ -132,6 +132,7 @@ flutter:
   assets:
     - assets/
     - assets/logo/
+    - assets/pigeon/
     - assets/sites/
     - assets/sites_icon/
 
@@ -185,22 +186,22 @@ dependency_overrides:
 
 
 flutter_launcher_icons:
-  image_path: "assets/logo/pt_mate_icon_opaque.png"
+  remove_alpha_ios: true
+  android: "launcher_icon"
+  ios: true
+  image_path: "design/home/logo.png"
+  adaptive_icon_background: "#FFD340"
+  adaptive_icon_foreground: "design/home/illustrations/bird.png"
+  min_sdk_android: 21 # android min sdk min:16, default 21
   web:
     generate: true
-    image_path: "mt.png"
-    background_color: "#hexcode"
-    theme_color: "#hexcode"
+    image_path: "design/home/logo.png"
+    background_color: "#FFD340"
+    theme_color: "#FFD340"
   windows:
     generate: true
-    image_path: "mt.png"
+    image_path: "design/home/logo.png"
     icon_size: 128 # min:48, max:256, default: 48
   macos:
     generate: true
-    image_path: "mt.png"
-
-flutter_native_splash:
-  color: "#4D74FF"
-  color_dark: "#4D74FF"
-  image: assets/logo/pt_mate_splash_trimmed.png
-  web: false
+    image_path: "design/home/logo.png"

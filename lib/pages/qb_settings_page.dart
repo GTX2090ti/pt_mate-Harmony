@@ -141,14 +141,14 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
     await StorageService.instance.saveDownloadTasksShowAll(value);
   }
 
-  String _getThemeModeText(AppThemeMode mode) {
+  String _getThemeModeText(PigeonTheme mode) {
     switch (mode) {
-      case AppThemeMode.system:
-        return '跟随系统（夜间模式跟随系统）';
-      case AppThemeMode.light:
-        return '浅色';
-      case AppThemeMode.dark:
-        return '深色';
+      case PigeonTheme.sunny:
+        return '晴空';
+      case PigeonTheme.blue:
+        return '蓝天';
+      case PigeonTheme.moon:
+        return '月夜';
     }
   }
 
@@ -191,34 +191,34 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
                                 leading: const Icon(Icons.brightness_6),
                                 title: const Text('主题'),
                                 subtitle: Text(
-                                  _getThemeModeText(themeManager.themeMode),
+                                  _getThemeModeText(themeManager.selection),
                                 ),
                               ),
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
                                 ),
-                                child: SegmentedButton<AppThemeMode>(
+                                child: SegmentedButton<PigeonTheme>(
                                   segments: const [
                                     ButtonSegment(
-                                      value: AppThemeMode.system,
-                                      label: Text('自动'),
-                                      icon: Icon(Icons.brightness_auto),
+                                      value: PigeonTheme.sunny,
+                                      label: Text('晴空'),
+                                      icon: Icon(Icons.wb_sunny_outlined),
                                     ),
                                     ButtonSegment(
-                                      value: AppThemeMode.light,
-                                      label: Text('浅色'),
-                                      icon: Icon(Icons.light_mode),
+                                      value: PigeonTheme.blue,
+                                      label: Text('蓝天'),
+                                      icon: Icon(Icons.cloud_outlined),
                                     ),
                                     ButtonSegment(
-                                      value: AppThemeMode.dark,
-                                      label: Text('深色'),
-                                      icon: Icon(Icons.dark_mode),
+                                      value: PigeonTheme.moon,
+                                      label: Text('月夜'),
+                                      icon: Icon(Icons.dark_mode_outlined),
                                     ),
                                   ],
-                                  selected: {themeManager.themeMode},
+                                  selected: {themeManager.selection},
                                   onSelectionChanged: (selection) {
-                                    themeManager.setThemeMode(selection.first);
+                                    themeManager.select(selection.first);
                                   },
                                 ),
                               ),
@@ -231,12 +231,12 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
                       Consumer<ThemeManager>(
                         builder: (context, themeManager, child) {
                           return SwitchListTile(
-                            secondary: const Icon(Icons.palette),
-                            title: const Text('动态取色'),
-                            subtitle: const Text('根据壁纸自动调整主题色'),
-                            value: themeManager.useDynamicColor,
+                            secondary: const Icon(Icons.brightness_auto),
+                            title: const Text('跟随系统深色模式'),
+                            subtitle: const Text('晴空 / 蓝天主题下跟随系统深色'),
+                            value: themeManager.followSystemDark,
                             onChanged: (value) {
-                              themeManager.setUseDynamicColor(value);
+                              themeManager.setFollowSystemDark(value);
                             },
                           );
                         },

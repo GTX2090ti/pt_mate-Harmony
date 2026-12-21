@@ -2239,7 +2239,7 @@ void main() {
     });
     secureValues.addAll({
       StorageKeys.cookieCloudUrl: 'https://cloud.example.com',
-      StorageKeys.cookieCloudUuid: 'uuid-a',
+      StorageKeys.cookieCloudUuid: 'uuid-aaaa',
       StorageKeys.cookieCloudPassword: 'secure-password',
     });
 
