@@ -1330,51 +1330,6 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
                 ),
               ),
               const SizedBox(width: 8),
-              MenuAnchor(
-                menuChildren: [
-                  for (final entry in const {
-                    SortField.addedOn: '添加时间',
-                    SortField.completionOn: '完成时间',
-                    SortField.dlSpeed: '下载速度',
-                    SortField.upSpeed: '上传速度',
-                    SortField.ratio: '分享率',
-                    SortField.size: '大小',
-                    SortField.progress: '进度',
-                    SortField.name: '名称',
-                  }.entries)
-                    MenuItemButton(
-                      onPressed: () => setState(() => _sortField = entry.key),
-                      style: pigeonMenuStyle(context, _sortField == entry.key),
-                      trailingIcon: _sortField == entry.key
-                          ? const PigeonCheck()
-                          : null,
-                      child: Text(entry.value),
-                    ),
-                  const Divider(),
-                  for (final ascending in [true, false])
-                    MenuItemButton(
-                      onPressed: () =>
-                          setState(() => _sortAscending = ascending),
-                      style: pigeonMenuStyle(
-                        context,
-                        _sortAscending == ascending,
-                      ),
-                      trailingIcon: _sortAscending == ascending
-                          ? const PigeonCheck()
-                          : null,
-                      child: Text(ascending ? '升序' : '降序'),
-                    ),
-                ],
-                builder: (context, controller, child) => FilledButton.icon(
-                  style: actionStyle,
-                  onPressed: () => controller.isOpen
-                      ? controller.close()
-                      : controller.open(),
-                  icon: const Icon(Icons.sort),
-                  label: const Text('排序'),
-                ),
-              ),
-              const SizedBox(width: 8),
               FilledButton.icon(
                 style: actionStyle,
                 onPressed: () {
@@ -1387,8 +1342,8 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
             ],
           ),
           const SizedBox(height: 8),
-          // 分类、标签在前，状态筛选收进同一个下拉切换控件，同处一条可横滚的
-          // 筛选栏；窄屏放不下时横向滚动，不挤压也不换行。
+          // 分类、标签、状态筛选和排序同处一条可横滚的筛选栏；窄屏放不下时
+          // 横向滚动，不挤压也不换行。
           SizedBox(
             height: 40,
             child: ListView(
@@ -1423,6 +1378,8 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
                 ),
                 const SizedBox(width: 8),
                 _buildStatusFilter(),
+                const SizedBox(width: 8),
+                _buildSortFilter(),
               ],
             ),
           ),
@@ -1657,24 +1614,53 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     return tooltip == null ? pill : Tooltip(message: tooltip, child: pill);
   }
 
-  /// 状态筛选合并为一个下拉切换控件：全部 / 下载中 / 做种中 / 已暂停 / 已完成
-  Widget _buildStatusFilter() {
-    final scheme = Theme.of(context).colorScheme;
+  /// 筛选栏下拉菜单共用样式：圆角 16、内边距 6、信鸽纸面底色。
+  MenuStyle _filterMenuStyle(ColorScheme scheme) => MenuStyle(
+    minimumSize: const WidgetStatePropertyAll(Size(132, 0)),
+    maximumSize: const WidgetStatePropertyAll(Size(160, 520)),
+    padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+    backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerLow),
+    shape: WidgetStatePropertyAll(
+      RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
+  );
+
+  /// 筛选栏里的下拉胶囊控件：状态筛选和排序共用同一套触发器与菜单样式。
+  Widget _buildFilterMenuPill({
+    required Key key,
+    required IconData icon,
+    required String label,
+    required bool active,
+    required String tooltip,
+    required List<Widget> menuChildren,
+  }) {
     return MenuAnchor(
       alignmentOffset: const Offset(0, 6),
       consumeOutsideTap: true,
-      style: MenuStyle(
-        minimumSize: const WidgetStatePropertyAll(Size(132, 0)),
-        maximumSize: const WidgetStatePropertyAll(Size(160, 257)),
-        padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
-        backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerLow),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: scheme.outlineVariant),
-          ),
-        ),
+      style: _filterMenuStyle(Theme.of(context).colorScheme),
+      menuChildren: menuChildren,
+      builder: (context, controller, _) => _buildFilterPill(
+        key: key,
+        icon: icon,
+        label: label,
+        active: active,
+        tooltip: tooltip,
+        onTap: () => controller.isOpen ? controller.close() : controller.open(),
       ),
+    );
+  }
+
+  /// 状态筛选合并为一个下拉切换控件：全部 / 下载中 / 做种中 / 已暂停 / 已完成
+  Widget _buildStatusFilter() {
+    return _buildFilterMenuPill(
+      key: const ValueKey('download-status-filter'),
+      icon: Icons.flag_outlined,
+      label: _statusFilter.label,
+      active: _statusFilter != TaskFilter.all,
+      tooltip: '状态筛选',
       menuChildren: [
         for (final filter in TaskFilter.values)
           MenuItemButton(
@@ -1690,14 +1676,49 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
             child: Text(filter.label),
           ),
       ],
-      builder: (context, controller, _) => _buildFilterPill(
-        key: const ValueKey('download-status-filter'),
-        icon: Icons.flag_outlined,
-        label: _statusFilter.label,
-        active: _statusFilter != TaskFilter.all,
-        tooltip: '状态筛选',
-        onTap: () => controller.isOpen ? controller.close() : controller.open(),
-      ),
+    );
+  }
+
+  /// 排序下拉控件：字段与升降序选项与旧按钮完全一致。
+  Widget _buildSortFilter() {
+    const fields = [
+      SortField.addedOn,
+      SortField.completionOn,
+      SortField.dlSpeed,
+      SortField.upSpeed,
+      SortField.ratio,
+      SortField.size,
+      SortField.progress,
+      SortField.name,
+    ];
+    return _buildFilterMenuPill(
+      key: const ValueKey('download-sort-filter'),
+      icon: Icons.sort,
+      label: '排序',
+      // 偏离默认的「添加时间」「降序」时高亮，和状态筛选一致。
+      active: _sortField != SortField.addedOn || _sortAscending,
+      tooltip: '排序',
+      menuChildren: [
+        for (final field in fields)
+          MenuItemButton(
+            key: ValueKey('download-sort-field-${field.name}'),
+            onPressed: () => setState(() => _sortField = field),
+            style: pigeonMenuStyle(context, _sortField == field),
+            trailingIcon: _sortField == field ? const PigeonCheck() : null,
+            child: Text(field.label),
+          ),
+        const Divider(),
+        for (final ascending in [true, false])
+          MenuItemButton(
+            key: ValueKey('download-sort-order-${ascending ? 'asc' : 'desc'}'),
+            onPressed: () => setState(() => _sortAscending = ascending),
+            style: pigeonMenuStyle(context, _sortAscending == ascending),
+            trailingIcon: _sortAscending == ascending
+                ? const PigeonCheck()
+                : null,
+            child: Text(ascending ? '升序' : '降序'),
+          ),
+      ],
     );
   }
 
