@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 import '../services/storage/storage_service.dart';
-import '../services/theme/theme_manager.dart';
 import '../services/downloader/downloader_capabilities.dart';
 import '../services/downloader/downloader_config.dart';
 import '../services/downloader/downloader_models.dart';
@@ -15,7 +13,7 @@ import 'qb_server_settings_page.dart';
 import 'speed_scheduler_page.dart';
 
 /// qB 客户端风格的下载管理设置页
-/// 板块化布局：外观 / 高级，与 qBittorrent 客户端设置页一致
+/// 板块化布局：服务器设置 / 累计统计 / 任务工具 / 高级
 class QbSettingsPage extends StatefulWidget {
   const QbSettingsPage({super.key});
 
@@ -128,8 +126,7 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
     setState(() {
       _refreshInterval = seconds;
     });
-    await StorageService.instance
-        .saveDownloadTasksRefreshInterval(seconds);
+    await StorageService.instance.saveDownloadTasksRefreshInterval(seconds);
     if (!mounted) return;
     NotificationHelper.showInfo(context, '刷新间隔已设为 $seconds 秒');
   }
@@ -139,17 +136,6 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
       _showAllTasks = value;
     });
     await StorageService.instance.saveDownloadTasksShowAll(value);
-  }
-
-  String _getThemeModeText(PigeonTheme mode) {
-    switch (mode) {
-      case PigeonTheme.sunny:
-        return '晴空';
-      case PigeonTheme.blue:
-        return '蓝天';
-      case PigeonTheme.moon:
-        return '月夜';
-    }
   }
 
   @override
@@ -169,82 +155,6 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
           : ListView(
               padding: const EdgeInsets.only(bottom: 24),
               children: [
-                _sectionHeader(context, '外观'),
-                Card(
-                  margin: const EdgeInsets.symmetric(horizontal: 16),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.outlineVariant.withValues(alpha: 0.4),
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      Consumer<ThemeManager>(
-                        builder: (context, themeManager, child) {
-                          return Column(
-                            children: [
-                              ListTile(
-                                leading: const Icon(Icons.brightness_6),
-                                title: const Text('主题'),
-                                subtitle: Text(
-                                  _getThemeModeText(themeManager.selection),
-                                ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                ),
-                                child: SegmentedButton<PigeonTheme>(
-                                  segments: const [
-                                    ButtonSegment(
-                                      value: PigeonTheme.sunny,
-                                      label: Text('晴空'),
-                                      icon: Icon(Icons.wb_sunny_outlined),
-                                    ),
-                                    ButtonSegment(
-                                      value: PigeonTheme.blue,
-                                      label: Text('蓝天'),
-                                      icon: Icon(Icons.cloud_outlined),
-                                    ),
-                                    ButtonSegment(
-                                      value: PigeonTheme.moon,
-                                      label: Text('月夜'),
-                                      icon: Icon(Icons.dark_mode_outlined),
-                                    ),
-                                  ],
-                                  selected: {themeManager.selection},
-                                  onSelectionChanged: (selection) {
-                                    themeManager.select(selection.first);
-                                  },
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                            ],
-                          );
-                        },
-                      ),
-                      const Divider(height: 1, indent: 56),
-                      Consumer<ThemeManager>(
-                        builder: (context, themeManager, child) {
-                          return SwitchListTile(
-                            secondary: const Icon(Icons.brightness_auto),
-                            title: const Text('跟随系统深色模式'),
-                            subtitle: const Text('晴空 / 蓝天主题下跟随系统深色'),
-                            value: themeManager.followSystemDark,
-                            onChanged: (value) {
-                              themeManager.setFollowSystemDark(value);
-                            },
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
                 // 下载器没声明的能力，整块直接不出现，不再置灰占位
                 if (_caps.has(DownloaderFeature.serverPreferences)) ...[
                   _sectionHeader(context, '服务器设置'),
@@ -262,9 +172,8 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                     side: BorderSide(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.outlineVariant.withValues(alpha: 0.4),
+                      color: Theme.of(context).colorScheme.outlineVariant
+                          .withValues(alpha: 0.4),
                     ),
                   ),
                   child: Column(
@@ -307,9 +216,8 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                     side: BorderSide(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.outlineVariant.withValues(alpha: 0.4),
+                      color: Theme.of(context).colorScheme.outlineVariant
+                          .withValues(alpha: 0.4),
                     ),
                   ),
                   child: Column(
@@ -408,8 +316,8 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
           ),
         );
       }
-      final message = _statsError ??
-          (_config == null ? '请先配置下载器' : '请先保存下载器密码');
+      final message =
+          _statsError ?? (_config == null ? '请先配置下载器' : '请先保存下载器密码');
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(
@@ -441,8 +349,7 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
       if (state.globalRatio != null) ('分享率', state.globalRatio!),
       if (state.totalWastedSession != null)
         ('会话浪费', _bytes(state.totalWastedSession)),
-      if (state.readCacheHits != null)
-        ('读缓存命中', _percent(state.readCacheHits)),
+      if (state.readCacheHits != null) ('读缓存命中', _percent(state.readCacheHits)),
       if (state.totalBuffersSize != null)
         ('总缓冲大小', _bytes(state.totalBuffersSize)),
       if (state.writeCacheOverload != null)
@@ -499,9 +406,8 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
-          color: Theme.of(
-            context,
-          ).colorScheme.outlineVariant.withValues(alpha: 0.4),
+          color: Theme.of(context).colorScheme.outlineVariant
+              .withValues(alpha: 0.4),
         ),
       ),
       child: child,
@@ -531,18 +437,15 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
-          color: Theme.of(
-            context,
-          ).colorScheme.outlineVariant.withValues(alpha: 0.4),
+          color: Theme.of(context).colorScheme.outlineVariant
+              .withValues(alpha: 0.4),
         ),
       ),
       child: ListTile(
         leading: const Icon(Icons.dns_outlined),
         title: Text(isDeluge ? 'Deluge 选项' : 'qBittorrent 选项'),
         subtitle: Text(
-          isDeluge
-              ? '下载、队列与做种、速度、连接、其它'
-              : '下载、连接、速度、BitTorrent、RSS、分类与标签',
+          isDeluge ? '下载、队列与做种、速度、连接、其它' : '下载、连接、速度、BitTorrent、RSS、分类与标签',
         ),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).push(
@@ -563,9 +466,8 @@ class _QbSettingsPageState extends State<QbSettingsPage> {
         alignment: Alignment.centerLeft,
         child: Text(
           title,
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
+          style: Theme.of(context).textTheme.titleSmall
+              ?.copyWith(fontWeight: FontWeight.bold),
         ),
       ),
     );
