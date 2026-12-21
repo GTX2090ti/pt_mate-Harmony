@@ -196,9 +196,15 @@ class TorrentListItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final isMobile = !ScreenUtils.isLargeScreen(context);
     final homeCard = presentation == TorrentListPresentation.homeCard;
-    // 将站点配置的 showCover 与用户全局设置做与运算
+    // 将站点配置的 showCover 与用户全局设置做与运算；
+    // lazyCover 站点（如 U2）列表页本身没有封面字段，需保留封面槽位才能
+    // 进入 TorrentCover 的懒补流程，否则永远拿不到封面。
     final siteShowCover = currentSite?.features.showCover ?? true;
-    final showCover = siteShowCover && (showCoverSetting ?? true);
+    final lazyCoverSite = TorrentCoverService.siteSupportsLazyCover(
+      currentSite,
+    );
+    final showCover =
+        (siteShowCover || lazyCoverSite) && (showCoverSetting ?? true);
 
     final hasDouban = _hasRatingValue(torrent.doubanRating);
     final hasImdb = _hasRatingValue(torrent.imdbRating);
