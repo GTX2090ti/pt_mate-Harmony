@@ -65,7 +65,6 @@ flutter build hap --release
 - [ohos-v1.2.21 下载失败修复](./docs/changelog/fixes/ohos-v1.2.21-下载失败修复.md)
 - [ohos-v2.0 发布说明](./docs/changelog/release-notes/ohos-v2.0.md)
 - [ohos-v2.1 发布说明](./docs/changelog/release-notes/ohos-v2.1.md)
-- [ohos-v2.2 发布说明](./docs/changelog/release-notes/ohos-v2.2.md)
 - [ohos-v2.3 发布说明](./docs/changelog/release-notes/ohos-v2.3.md)
 - [修改记录（2026-09）](./docs/changelog/monthly/pt_mate_修改记录_2026-09.md)
 - [英文原版介绍（归档）](./docs/archive/readme/README-EN.md) · [旧中文介绍（归档）](./docs/archive/readme/README-zh-CN.md)
