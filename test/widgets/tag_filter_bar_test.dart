@@ -154,6 +154,14 @@ void main() {
 
     await _openMenu(tester);
     expect(find.byKey(const ValueKey('tag-filter-menu-hint')), findsOneWidget);
+    // 菜单可滚动但不显示 MenuAnchor 自带的白色滚动条。
+    final menuContext = tester.element(_option(TagType.hot));
+    final scrollbarTheme = ScrollbarTheme.of(menuContext);
+    expect(
+      scrollbarTheme.thumbColor?.resolve(const <WidgetState>{}),
+      Colors.transparent,
+    );
+    expect(scrollbarTheme.thickness?.resolve(const <WidgetState>{}), 0);
     for (final tag in TagType.values) {
       expect(_option(tag), findsOneWidget, reason: '${tag.name} 应出现在菜单中');
     }

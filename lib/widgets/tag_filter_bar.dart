@@ -64,21 +64,33 @@ class TagFilterBar extends StatelessWidget {
         alignment: Alignment.centerLeft,
         widthFactor: 1,
         heightFactor: 1,
-        child: MenuAnchor(
-          key: const ValueKey('tag-filter-menu-anchor'),
-          alignmentOffset: const Offset(0, 6),
-          consumeOutsideTap: true,
-          crossAxisUnconstrained: false,
-          style: _menuStyle(context),
-          menuChildren: [
-            _TagMenuHint(key: const ValueKey('tag-filter-menu-hint')),
-            for (final tag in allTags) _buildMenuItem(context, tag),
-          ],
-          builder: (context, controller, _) => _buildTrigger(
-            context,
-            controller: controller,
-            label: label,
-            active: active,
+        child: ScrollbarTheme(
+          // 菜单项较多时 MenuAnchor 会强制显示滚动条；标签菜单不需要
+          // 这条白色竖条，保留滚动能力但隐藏滚动条外观。
+          data: const ScrollbarThemeData(
+            thumbVisibility: WidgetStatePropertyAll<bool?>(false),
+            trackVisibility: WidgetStatePropertyAll<bool?>(false),
+            interactive: false,
+            thumbColor: WidgetStatePropertyAll<Color?>(Colors.transparent),
+            trackColor: WidgetStatePropertyAll<Color?>(Colors.transparent),
+            thickness: WidgetStatePropertyAll<double?>(0),
+          ),
+          child: MenuAnchor(
+            key: const ValueKey('tag-filter-menu-anchor'),
+            alignmentOffset: const Offset(0, 6),
+            consumeOutsideTap: true,
+            crossAxisUnconstrained: false,
+            style: _menuStyle(context),
+            menuChildren: [
+              _TagMenuHint(key: const ValueKey('tag-filter-menu-hint')),
+              for (final tag in allTags) _buildMenuItem(context, tag),
+            ],
+            builder: (context, controller, _) => _buildTrigger(
+              context,
+              controller: controller,
+              label: label,
+              active: active,
+            ),
           ),
         ),
       ),
