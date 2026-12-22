@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../services/theme/app_tokens.dart';
@@ -16,7 +18,7 @@ class PigeonFilterCapsule extends StatelessWidget {
     this.active = false,
     this.trailingIcon,
     this.tooltip,
-    this.iconColor,
+    this.width,
   });
 
   final String label;
@@ -26,16 +28,19 @@ class PigeonFilterCapsule extends StatelessWidget {
   final IconData? trailingIcon;
   final String? tooltip;
 
-  /// 可选的前置图标颜色；不传时跟随胶囊前景色。
-  final Color? iconColor;
+  /// 固定按钮宽度；不传时按内容自适应。
+  final double? width;
 
   static const double height = 44;
   static const double iconSize = 16;
   static const double trailingIconSize = 14;
-  static const double horizontalPadding = 10;
+  static const double horizontalPadding = 8;
   static const double contentGap = 4;
   static const double trailingGap = 2;
   static const double fontSize = 14;
+
+  /// 等宽筛选按钮的统一基准宽度，可容纳「标签 (10)」。
+  static const double preferredWidth = 118;
 
   static Color foregroundColor(BuildContext context, bool active) =>
       active ? PigeonPalette.ink : Theme.of(context).colorScheme.onSurface;
@@ -50,60 +55,87 @@ class PigeonFilterCapsule extends StatelessWidget {
         : Theme.of(context).colorScheme.outlineVariant,
   );
 
+  /// 计算筛选栏三个按钮共用的等宽值：以「综合」胶囊规格为基准的统一宽度，
+  /// 可容纳「标签 (10)」等最长文案；系统字号放大时同步放宽，避免挤压文字。
+  static double resolveEqualWidth(BuildContext context) {
+    final scaled = MediaQuery.textScalerOf(context).scale(fontSize);
+    final width = preferredWidth * scaled / fontSize;
+    return math.max(preferredWidth, width.ceilToDouble());
+  }
+
   @override
   Widget build(BuildContext context) {
-    final foreground = foregroundColor(context, active);
-    final pill = LayoutBuilder(
-      builder: (context, constraints) {
-        final labelText = Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          softWrap: false,
-          style: TextStyle(
-            color: foreground,
-            fontSize: fontSize,
-            fontWeight: FontWeight.w700,
-          ),
-        );
-        return SizedBox(
+    final fixedWidth = width;
+    if (fixedWidth != null) {
+      return _wrapTooltip(
+        SizedBox(
           height: height,
-          child: Material(
-            color: backgroundColor(context, active),
-            shape: StadiumBorder(side: borderSide(context, active)),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: horizontalPadding,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: iconSize, color: iconColor ?? foreground),
-                    const SizedBox(width: contentGap),
-                    if (constraints.hasBoundedWidth)
-                      Flexible(child: labelText)
-                    else
-                      labelText,
-                    if (trailingIcon != null) ...[
-                      const SizedBox(width: trailingGap),
-                      Icon(
-                        trailingIcon,
-                        size: trailingIconSize,
-                        color: foreground,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+          width: fixedWidth,
+          child: _buildMaterial(context, flexibleLabel: true, fill: true),
+        ),
+      );
+    }
+    final pill = LayoutBuilder(
+      builder: (context, constraints) => SizedBox(
+        height: height,
+        child: _buildMaterial(
+          context,
+          flexibleLabel: constraints.hasBoundedWidth,
+          fill: false,
+        ),
+      ),
     );
-    if (tooltip == null) return pill;
-    return Tooltip(message: tooltip!, child: pill);
+    return _wrapTooltip(pill);
+  }
+
+  Widget _wrapTooltip(Widget child) {
+    if (tooltip == null) return child;
+    return Tooltip(message: tooltip!, child: child);
+  }
+
+  Widget _buildMaterial(
+    BuildContext context, {
+    required bool flexibleLabel,
+    required bool fill,
+  }) {
+    final foreground = foregroundColor(context, active);
+    final labelText = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      softWrap: false,
+      textAlign: fill ? TextAlign.center : TextAlign.start,
+      style: TextStyle(
+        color: foreground,
+        fontSize: fontSize,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    return Material(
+      color: backgroundColor(context, active),
+      shape: StadiumBorder(side: borderSide(context, active)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: horizontalPadding),
+          child: Row(
+            mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: fill
+                ? MainAxisAlignment.center
+                : MainAxisAlignment.start,
+            children: [
+              Icon(icon, size: iconSize, color: foreground),
+              const SizedBox(width: contentGap),
+              if (flexibleLabel) Flexible(child: labelText) else labelText,
+              if (trailingIcon != null) ...[
+                const SizedBox(width: trailingGap),
+                Icon(trailingIcon, size: trailingIconSize, color: foreground),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

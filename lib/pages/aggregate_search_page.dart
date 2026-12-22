@@ -278,24 +278,33 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
                 heightFactor: _headerProgress,
                 child: Opacity(
                   opacity: _headerProgress,
-                  child: Row(
-                    key: const ValueKey('aggregate-search-filters'),
-                    children: [
-                      Expanded(
-                        child: TagFilterBar(
-                          includedTags: provider.includedTags,
-                          excludedTags: provider.excludedTags,
-                          onIncludedChanged: provider.setIncludedTags,
-                          onExcludedChanged: provider.setExcludedTags,
-                          padding: const EdgeInsets.fromLTRB(8, 4, 0, 4),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      _buildFreeFilterChip(provider),
-                      const SizedBox(width: 6),
-                      _buildSortButton(provider),
-                      const SizedBox(width: 8),
-                    ],
+                  child: SingleChildScrollView(
+                    key: const ValueKey('aggregate-search-filters-scroll'),
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                    child: Builder(
+                      builder: (context) {
+                        final capsuleWidth =
+                            PigeonFilterCapsule.resolveEqualWidth(context);
+                        return Row(
+                          key: const ValueKey('aggregate-search-filters'),
+                          children: [
+                            TagFilterBar(
+                              includedTags: provider.includedTags,
+                              excludedTags: provider.excludedTags,
+                              onIncludedChanged: provider.setIncludedTags,
+                              onExcludedChanged: provider.setExcludedTags,
+                              padding: EdgeInsets.zero,
+                              triggerWidth: capsuleWidth,
+                            ),
+                            const SizedBox(width: 6),
+                            _buildFreeFilterChip(provider, capsuleWidth),
+                            const SizedBox(width: 6),
+                            _buildSortButton(provider, capsuleWidth),
+                          ],
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -587,11 +596,15 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
   }
 
   /// 免费筛选：只看下载免费（FREE / 2xFREE / ZERO）的促销种子。
-  /// 与标签触发器、排序共用统一信鸽胶囊样式。
-  Widget _buildFreeFilterChip(AggregateSearchProvider provider) {
+  /// 与标签触发器、排序共用统一信鸽胶囊样式和等宽尺寸。
+  Widget _buildFreeFilterChip(
+    AggregateSearchProvider provider,
+    double capsuleWidth,
+  ) {
     final active = provider.freeOnly;
     return PigeonFilterCapsule(
       key: const ValueKey('aggregate-search-free-filter'),
+      width: capsuleWidth,
       label: '免费',
       icon: Icons.local_fire_department_outlined,
       active: active,
@@ -600,7 +613,10 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
     );
   }
 
-  Widget _buildSortButton(AggregateSearchProvider provider) {
+  Widget _buildSortButton(
+    AggregateSearchProvider provider,
+    double capsuleWidth,
+  ) {
     const labels = {
       'none': '默认排序',
       'time': '按时间排序',
@@ -641,6 +657,7 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
       child: Opacity(
         opacity: enabled ? 1 : 0.55,
         child: PigeonFilterCapsule(
+          width: capsuleWidth,
           label: '排序',
           icon: Icons.sort,
           trailingIcon: Icons.expand_more,

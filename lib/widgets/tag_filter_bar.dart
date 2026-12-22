@@ -34,6 +34,9 @@ class TagFilterBar extends StatelessWidget {
   /// 首页移动端模式标记；胶囊尺寸已与桌面共用统一规格。
   final bool compact;
 
+  /// 首页与聚合搜索筛选栏共用的等宽值；不传时按内容自适应。
+  final double? triggerWidth;
+
   const TagFilterBar({
     super.key,
     required this.includedTags,
@@ -42,6 +45,7 @@ class TagFilterBar extends StatelessWidget {
     required this.onExcludedChanged,
     this.padding,
     this.compact = false,
+    this.triggerWidth,
   });
 
   @override
@@ -130,6 +134,7 @@ class TagFilterBar extends StatelessWidget {
       label: label,
       icon: Icons.label_outlined,
       trailingIcon: Icons.expand_more,
+      width: triggerWidth,
       active: active,
       tooltip: '标签筛选',
       onTap: () => controller.isOpen ? controller.close() : controller.open(),

@@ -790,25 +790,32 @@ void main() {
     StadiumBorder shapeOf(Finder finder) =>
         materialOf(finder).shape! as StadiumBorder;
     final scheme = Theme.of(tester.element(category)).colorScheme;
+    // 三个按钮等宽等高、同一描边胶囊基础态。
+    final expectedWidth = tester.getSize(category).width;
+    expect(
+      expectedWidth,
+      greaterThanOrEqualTo(PigeonFilterCapsule.preferredWidth),
+    );
     for (final button in [category, favorite, trigger]) {
       expect(tester.getSize(button).height, 44);
+      expect(tester.getSize(button).width, expectedWidth);
       final material = materialOf(button);
       expect(material.shape, isA<StadiumBorder>());
+      expect(material.color, scheme.surfaceContainerHighest);
+      expect(shapeOf(button).side.color, scheme.outlineVariant);
       final label = tester.widget<Text>(
         find.descendant(of: button, matching: find.byType(Text)),
       );
       expect(label.style?.fontSize, 14);
       expect(label.style?.fontWeight, FontWeight.w700);
+      expect(label.style?.color, scheme.onSurface);
     }
-    // 综合为当前分类（金色高亮）；收藏与标签未选中时为基础态。
-    expect(materialOf(category).color, PigeonPalette.gold);
-    expect(
-      shapeOf(category).side.color,
-      PigeonPalette.ink.withValues(alpha: 0.28),
-    );
-    for (final baseButton in [favorite, trigger]) {
-      expect(materialOf(baseButton).color, scheme.surfaceContainerHighest);
-      expect(shapeOf(baseButton).side.color, scheme.outlineVariant);
+    // 爱心图标与非选中态统一图标色一致（不再使用橙色）。
+    for (final icon in [
+      find.descendant(of: favorite, matching: find.byType(Icon)).first,
+      find.descendant(of: category, matching: find.byType(Icon)).first,
+    ]) {
+      expect(tester.widget<Icon>(icon).color, scheme.onSurface);
     }
     expect(
       tester.getCenter(category).dy,
@@ -854,10 +861,14 @@ void main() {
       find.descendant(of: trigger, matching: find.text('标签 (1)')),
       findsOneWidget,
     );
-    // 多选后「标签」触发器切换为与「综合」相同的金色高亮。
+    // 选中标签后触发器切换为金色高亮，其余按钮保持基础态。
     expect(materialOf(trigger).color, PigeonPalette.gold);
-    expect(materialOf(trigger).color, materialOf(category).color);
-    expect(shapeOf(trigger).side.color, shapeOf(category).side.color);
+    expect(
+      shapeOf(trigger).side.color,
+      PigeonPalette.ink.withValues(alpha: 0.28),
+    );
+    expect(materialOf(category).color, scheme.surfaceContainerHighest);
+    expect(materialOf(favorite).color, scheme.surfaceContainerHighest);
 
     await tester.tap(find.byKey(const ValueKey('tag-filter-chinese')));
     await tester.pumpAndSettle();
@@ -898,7 +909,7 @@ void main() {
   });
 
   for (final width in [320.0, 360.0, 393.0]) {
-    testWidgets('首页标签下拉菜单在 ${width.toInt()}dp 宽下不溢出', (tester) async {
+    testWidgets('首页三筛选按钮等宽在 ${width.toInt()}dp 宽下不溢出', (tester) async {
       final appState = _FakeAppState(_site('site-a', '站点 A'));
       final search = _FakeHomeSearchExecutor();
       await _pumpHome(tester, appState, search, width: width);
@@ -912,18 +923,33 @@ void main() {
       expect(category, findsOneWidget);
       expect(favorite, findsOneWidget);
       expect(trigger, findsOneWidget);
-      expect(tester.getSize(trigger).height, 44);
       final categoryRect = tester.getRect(category);
       final favoriteRect = tester.getRect(favorite);
       final triggerRect = tester.getRect(trigger);
-      for (final rect in [categoryRect, favoriteRect, triggerRect]) {
-        expect(rect.left, greaterThanOrEqualTo(0));
-        expect(rect.right, lessThanOrEqualTo(width));
-        expect(rect.height, 44);
-      }
+      expect(categoryRect.height, 44);
+      expect(favoriteRect.height, 44);
+      expect(triggerRect.height, 44);
+      expect(categoryRect.width, PigeonFilterCapsule.preferredWidth);
+      expect(favoriteRect.width, categoryRect.width);
+      expect(triggerRect.width, categoryRect.width);
       expect(categoryRect.right, lessThanOrEqualTo(favoriteRect.left + 0.01));
       expect(favoriteRect.right, lessThanOrEqualTo(triggerRect.left + 0.01));
       expect(tester.takeException(), isNull);
+
+      // 窄屏横向滚动后可见完整第三个按钮，不挤压文字。
+      final filterScroll = find.byKey(
+        const ValueKey('home-feed-filter-scroll'),
+      );
+      expect(filterScroll, findsOneWidget);
+      expect(
+        tester.widget<SingleChildScrollView>(filterScroll).scrollDirection,
+        Axis.horizontal,
+      );
+      await tester.drag(filterScroll, const Offset(-400, 0));
+      await tester.pumpAndSettle();
+      final visibleTriggerRect = tester.getRect(trigger);
+      expect(visibleTriggerRect.left, greaterThanOrEqualTo(0));
+      expect(visibleTriggerRect.right, lessThanOrEqualTo(width + 0.01));
 
       await tester.tap(trigger);
       await tester.pumpAndSettle();
@@ -940,13 +966,54 @@ void main() {
         find.descendant(of: trigger, matching: find.text('标签 (2)')),
         findsOneWidget,
       );
-      // 已选数量变长后三个按钮仍在同一行且不挤出屏幕。
-      final selectedTriggerRect = tester.getRect(trigger);
-      expect(selectedTriggerRect.right, lessThanOrEqualTo(width));
-      expect(categoryRect.left, greaterThanOrEqualTo(0));
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('首页选中具体分类后分类胶囊金色高亮', (tester) async {
+    final appState = _FakeAppState(_site('site-a', '站点 A'));
+    final search = _FakeHomeSearchExecutor();
+    await _pumpHome(tester, appState, search, width: 393);
+    search.invocations.single.complete(items: [_item('a', '资源')]);
+    await tester.pumpAndSettle();
+
+    final category = find.byKey(const ValueKey('home-feed-category'));
+    Material materialOf(Finder finder) => tester.widget<Material>(
+      find.descendant(of: finder, matching: find.byType(Material)).first,
+    );
+    StadiumBorder shapeOf(Finder finder) =>
+        materialOf(finder).shape! as StadiumBorder;
+    final scheme = Theme.of(tester.element(category)).colorScheme;
+    expect(materialOf(category).color, scheme.surfaceContainerHighest);
+    expect(shapeOf(category).side.color, scheme.outlineVariant);
+    expect(
+      find.descendant(of: category, matching: find.text('第一分类')),
+      findsOneWidget,
+    );
+
+    await tester.tap(category);
+    await _pumpUntil(
+      tester,
+      () => find.byKey(const ValueKey('category-item-1')).evaluate().isNotEmpty,
+    );
+    await tester.tap(find.byKey(const ValueKey('category-item-1')));
+    await tester.tap(find.byKey(const ValueKey('home-search-submit-button')));
+    await _pumpUntil(tester, () => search.invocations.length == 2);
+    expect(search.invocations.last.additionalParams, {'category': 'second'});
+    search.invocations.last.complete(items: [_item('a', '资源')]);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(of: category, matching: find.text('第二分类')),
+      findsOneWidget,
+    );
+    expect(materialOf(category).color, PigeonPalette.gold);
+    expect(
+      shapeOf(category).side.color,
+      PigeonPalette.ink.withValues(alpha: 0.28),
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('首页收藏选中时使用与综合/标签相同的金色高亮', (tester) async {
     final appState = _FakeAppState(_site('site-a', '站点 A'));
@@ -963,15 +1030,22 @@ void main() {
     );
     StadiumBorder shapeOf(Finder finder) =>
         materialOf(finder).shape! as StadiumBorder;
+    final scheme = Theme.of(tester.element(favorite)).colorScheme;
     expect(materialOf(favorite).color, materialOf(trigger).color);
+    expect(materialOf(favorite).color, materialOf(category).color);
     expect(shapeOf(favorite).side.color, shapeOf(trigger).side.color);
     expect(
-      find.descendant(
-        of: favorite,
-        matching: find.byIcon(Icons.favorite_border),
-      ),
-      findsOneWidget,
+      tester
+          .widget<Icon>(
+            find.descendant(
+              of: favorite,
+              matching: find.byIcon(Icons.favorite_border),
+            ),
+          )
+          .color,
+      scheme.onSurface,
     );
+    expect(tester.getSize(favorite), tester.getSize(category));
 
     await tester.tap(favorite);
     await _pumpUntil(tester, () => search.invocations.length == 2);
@@ -979,20 +1053,23 @@ void main() {
     await tester.pumpAndSettle();
     final activeFavorite = materialOf(favorite);
     expect(activeFavorite.color, PigeonPalette.gold);
-    expect(activeFavorite.color, materialOf(category).color);
+    expect(materialOf(category).color, scheme.surfaceContainerHighest);
     expect(
       (activeFavorite.shape! as StadiumBorder).side.color,
       PigeonPalette.ink.withValues(alpha: 0.28),
     );
-    expect(
-      (activeFavorite.shape! as StadiumBorder).side.color,
-      shapeOf(category).side.color,
-    );
     expect(tester.getSize(favorite).height, 44);
-    expect(tester.getSize(category).height, 44);
+    expect(tester.getSize(favorite), tester.getSize(category));
     expect(
-      find.descendant(of: favorite, matching: find.byIcon(Icons.favorite)),
-      findsOneWidget,
+      tester
+          .widget<Icon>(
+            find.descendant(
+              of: favorite,
+              matching: find.byIcon(Icons.favorite),
+            ),
+          )
+          .color,
+      PigeonPalette.ink,
     );
     expect(
       tester
@@ -1008,9 +1085,17 @@ void main() {
     await _pumpUntil(tester, () => search.invocations.length == 3);
     search.invocations.last.complete(items: []);
     await tester.pumpAndSettle();
+    expect(materialOf(favorite).color, scheme.surfaceContainerHighest);
     expect(
-      materialOf(favorite).color,
-      Theme.of(tester.element(favorite)).colorScheme.surfaceContainerHighest,
+      tester
+          .widget<Icon>(
+            find.descendant(
+              of: favorite,
+              matching: find.byIcon(Icons.favorite_border),
+            ),
+          )
+          .color,
+      scheme.onSurface,
     );
     expect(tester.takeException(), isNull);
   });

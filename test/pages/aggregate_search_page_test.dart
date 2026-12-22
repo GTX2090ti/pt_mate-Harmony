@@ -79,15 +79,20 @@ void main() {
     );
     expect(sortCapsule.icon, Icons.sort);
     expect(sortCapsule.label, '排序');
-    // 聚合筛选行的标签/免费/排序共用统一信鸽胶囊。
+    // 聚合筛选行的标签/免费/排序共用统一信鸽胶囊且等宽等高。
     expect(find.byType(PigeonFilterCapsule), findsNWidgets(3));
+    final widths = <double>{};
     for (final key in [
       'tag-filter-trigger',
       'aggregate-search-free-filter',
       'aggregate-search-sort',
     ]) {
-      expect(tester.getSize(find.byKey(ValueKey(key))).height, 44);
+      final size = tester.getSize(find.byKey(ValueKey(key)));
+      expect(size.height, 44);
+      widths.add(size.width);
     }
+    expect(widths, hasLength(1));
+    expect(widths.single, PigeonFilterCapsule.preferredWidth);
 
     await tester.tap(find.byKey(const ValueKey('aggregate-search-summary')));
     await tester.pump();
@@ -520,8 +525,11 @@ void main() {
     StadiumBorder shapeOf(Finder finder) =>
         materialOf(finder).shape! as StadiumBorder;
     final scheme = Theme.of(tester.element(trigger)).colorScheme;
+    final expectedWidth = tester.getSize(trigger).width;
+    expect(expectedWidth, PigeonFilterCapsule.preferredWidth);
     for (final capsule in [trigger, free, sort]) {
       expect(tester.getSize(capsule).height, 44);
+      expect(tester.getSize(capsule).width, expectedWidth);
       expect(materialOf(capsule).shape, isA<StadiumBorder>());
       final label = tester.widget<Text>(
         find.descendant(of: capsule, matching: find.byType(Text)),
@@ -580,13 +588,22 @@ void main() {
       final freeRect = tester.getRect(free);
       final sortRect = tester.getRect(sort);
       for (final rect in [triggerRect, freeRect, sortRect]) {
-        expect(rect.left, greaterThanOrEqualTo(0));
-        expect(rect.right, lessThanOrEqualTo(width));
         expect(rect.height, 44);
+        expect(rect.width, PigeonFilterCapsule.preferredWidth);
       }
       expect(triggerRect.right, lessThanOrEqualTo(freeRect.left + 0.01));
       expect(freeRect.right, lessThanOrEqualTo(sortRect.left + 0.01));
+      expect(triggerRect.left, greaterThanOrEqualTo(0));
+      expect(triggerRect.right, lessThanOrEqualTo(width));
       expect(find.byTooltip('排序'), findsOneWidget);
+      final filterScroll = find.byKey(
+        const ValueKey('aggregate-search-filters-scroll'),
+      );
+      expect(filterScroll, findsOneWidget);
+      expect(
+        tester.widget<SingleChildScrollView>(filterScroll).scrollDirection,
+        Axis.horizontal,
+      );
 
       await tester.tap(trigger);
       await tester.pumpAndSettle();
@@ -603,7 +620,14 @@ void main() {
         find.descendant(of: trigger, matching: find.text('标签 (2)')),
         findsOneWidget,
       );
-      expect(tester.getRect(trigger).right, lessThanOrEqualTo(width));
+      // 收起菜单后横向滚动可完整看到第三个「排序」按钮。
+      await tester.tapAt(Offset(width / 2, 800));
+      await tester.pumpAndSettle();
+      await tester.drag(filterScroll, const Offset(-400, 0));
+      await tester.pumpAndSettle();
+      final visibleSortRect = tester.getRect(sort);
+      expect(visibleSortRect.left, greaterThanOrEqualTo(0));
+      expect(visibleSortRect.right, lessThanOrEqualTo(width + 0.01));
       expect(tester.takeException(), isNull);
     });
   }

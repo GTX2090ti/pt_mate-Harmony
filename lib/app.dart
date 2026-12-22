@@ -1478,9 +1478,12 @@ class _HomePageState extends State<HomePage> {
     final site = _currentSite;
     final showCategory = site?.features.supportCategories ?? false;
     final showFavorites = site?.features.supportCollection ?? false;
+    // 三个筛选按钮等宽等高：以「综合」胶囊的规格为基准，并确保能容纳「标签 (10)」。
+    final capsuleWidth = PigeonFilterCapsule.resolveEqualWidth(context);
     final tags = TagFilterBar(
       padding: EdgeInsets.zero,
       compact: !desktop,
+      triggerWidth: capsuleWidth,
       includedTags: _includedTags,
       excludedTags: _excludedTags,
       onIncludedChanged: (tags) => setState(() {
@@ -1496,18 +1499,20 @@ class _HomePageState extends State<HomePage> {
     );
     final category = PigeonFilterCapsule(
       key: const ValueKey('home-feed-category'),
+      width: capsuleWidth,
       label: _selectedCategoryDisplayName,
       icon: Icons.category_outlined,
       trailingIcon: Icons.expand_more,
-      active: true,
+      // 默认的第一个分类（综合）不常驻金色，选中具体分类后才金色高亮。
+      active: _selectedCategoryIndex > 0,
       tooltip: _selectedCategoryDisplayName,
       onTap: () => _showSearchDialog(autofocus: false),
     );
     final favorites = PigeonFilterCapsule(
       key: const ValueKey('home-feed-favorites'),
+      width: capsuleWidth,
       label: '收藏',
       icon: _onlyFavorites ? Icons.favorite : Icons.favorite_border,
-      iconColor: _onlyFavorites ? null : const Color(0xffff661a),
       active: _onlyFavorites,
       tooltip: _onlyFavorites ? '显示全部' : '仅显示收藏',
       onTap: () {
@@ -1515,32 +1520,26 @@ class _HomePageState extends State<HomePage> {
         _submitSearch();
       },
     );
+    final filters = <Widget>[
+      if (showCategory) category,
+      if (showCategory && showFavorites) const SizedBox(width: 6),
+      if (showFavorites) favorites,
+      if (showCategory || showFavorites) const SizedBox(width: 6),
+      tags,
+    ];
     return Padding(
       padding: desktop
           ? const EdgeInsets.symmetric(vertical: 9)
           : const EdgeInsets.fromLTRB(12, 5, 12, 7),
       child: desktop
-          ? Row(
-              children: [
-                if (showCategory)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 220),
-                    child: category,
-                  ),
-                if (showCategory && showFavorites) const SizedBox(width: 6),
-                if (showFavorites) favorites,
-                if (showCategory || showFavorites) const SizedBox(width: 14),
-                Expanded(child: tags),
-              ],
-            )
-          : Row(
-              children: [
-                if (showCategory) Flexible(child: category),
-                if (showCategory && showFavorites) const SizedBox(width: 6),
-                if (showFavorites) favorites,
-                if (showCategory || showFavorites) const SizedBox(width: 6),
-                tags,
-              ],
+          ? Row(children: filters)
+          : SizedBox(
+              width: double.infinity,
+              child: SingleChildScrollView(
+                key: const ValueKey('home-feed-filter-scroll'),
+                scrollDirection: Axis.horizontal,
+                child: Row(mainAxisSize: MainAxisSize.min, children: filters),
+              ),
             ),
     );
   }
