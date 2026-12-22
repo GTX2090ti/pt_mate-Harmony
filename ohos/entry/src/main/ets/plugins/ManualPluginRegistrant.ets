@@ -16,6 +16,7 @@ import SecureStorageOhos from './SecureStorageOhos';
 import PathProviderOhos from './PathProviderOhos';
 import PackageInfoOhos from './PackageInfoOhos';
 import FilePickerOhos from './FilePickerOhos';
+import AppIconOhos from './AppIconOhos';
 
 const TAG = 'ManualPluginRegistrant';
 
@@ -34,6 +35,7 @@ export class ManualPluginRegistrant {
       new PathProviderOhos(),
       new PackageInfoOhos(),
       new FilePickerOhos(),
+      new AppIconOhos(),
     ];
 
     for (const plugin of plugins) {

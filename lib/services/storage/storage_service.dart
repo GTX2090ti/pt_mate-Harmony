@@ -94,6 +94,9 @@ class StorageKeys {
   static const String themeUseDynamic = 'theme.useDynamic'; // bool
   static const String themeSeedColor = 'theme.seedColor'; // int (ARGB)
 
+  // 应用图标：pigeon（3.0 信鸽新图标，默认）| legacy（2.x 蓝底 PT 老图标）
+  static const String appIcon = 'ui.appIcon';
+
   // 下载任务页设置
   static const String downloadTasksRefreshInterval =
       'downloader.refreshInterval'; // int 秒
@@ -4372,6 +4375,17 @@ class StorageService {
   Future<String?> loadThemeMode() async {
     final prefs = await _prefs;
     return prefs.getString(StorageKeys.themeMode);
+  }
+
+  // 应用图标：记录设置页选中的应用图标，供原生状态读取失败时兜底展示
+  Future<void> saveAppIcon(String id) async {
+    final prefs = await _prefs;
+    await prefs.setString(StorageKeys.appIcon, id);
+  }
+
+  Future<String?> loadAppIcon() async {
+    final prefs = await _prefs;
+    return prefs.getString(StorageKeys.appIcon);
   }
 
   // 下载任务页：自动刷新间隔（秒，默认 5）

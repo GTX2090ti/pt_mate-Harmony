@@ -12,6 +12,7 @@ import '../models/app_models.dart';
 import '../services/settings/display_settings_manager.dart';
 import '../services/theme/theme_manager.dart';
 import '../services/theme/app_tokens.dart';
+import '../services/ohos_app_icon_service.dart';
 import '../widgets/pigeon.dart';
 import '../widgets/network_timeout_settings_tile.dart';
 import '../widgets/responsive_layout.dart';
@@ -126,6 +127,10 @@ class _SettingsBody extends StatelessWidget {
           Text('外观', style: heading),
           const SizedBox(height: 8),
           const _AppearanceCard(),
+          if (OhosAppIconService.isSupportedPlatform) ...[
+            const SizedBox(height: 12),
+            const _AppIconCard(),
+          ],
           const SizedBox(height: 16),
           // 下载器设置
           Text('下载器', style: heading),
@@ -421,6 +426,292 @@ class _ThemeChoice extends StatelessWidget {
             Text(
               theme.label,
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AppIconCard extends StatefulWidget {
+  const _AppIconCard();
+
+  @override
+  State<_AppIconCard> createState() => _AppIconCardState();
+}
+
+class _AppIconCardState extends State<_AppIconCard> {
+  AppIconChoice? _current;
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final storage = context.read<StorageService>();
+    AppIconChoice current;
+    try {
+      current = AppIconChoice.fromId(await storage.loadAppIcon());
+    } catch (_) {
+      current = AppIconChoice.pigeon;
+    }
+    String? error;
+    try {
+      final actual = await OhosAppIconService.instance.getCurrent();
+      current = actual;
+      await _savePreference(storage, actual.id);
+    } catch (e) {
+      error = OhosAppIconService.describeError(e);
+    }
+    if (!mounted) return;
+    setState(() {
+      _current = current;
+      _loading = false;
+      _error = error;
+    });
+  }
+
+  Future<void> _savePreference(StorageService storage, String id) async {
+    try {
+      await storage.saveAppIcon(id);
+    } catch (_) {
+      // 系统侧已持久化图标状态，本地偏好仅作读取失败时的兜底
+    }
+  }
+
+  Future<void> _select(AppIconChoice choice) async {
+    if (_busy || _loading || _current == choice) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final storage = context.read<StorageService>();
+    try {
+      await OhosAppIconService.instance.setIcon(choice);
+      await _savePreference(storage, choice.id);
+      if (!mounted) return;
+      setState(() {
+        _current = choice;
+        _busy = false;
+      });
+      NotificationHelper.showSuccess(
+        context,
+        '已切换为${choice.label}，若桌面图标未变化请重启应用或返回桌面查看',
+      );
+    } catch (e) {
+      final message = OhosAppIconService.describeError(e);
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = message;
+      });
+      NotificationHelper.showError(context, '切换图标失败', detail: message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hintStyle = theme.textTheme.bodySmall?.copyWith(
+      fontSize: 12,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.apps_outlined,
+                  size: 22,
+                  color: theme.colorScheme.onSurface,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '应用图标',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text('切换桌面显示的应用图标', style: hintStyle),
+                    ],
+                  ),
+                ),
+                if (_loading || _busy)
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+            child: Row(
+              children: [
+                for (final choice in AppIconChoice.values)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: _AppIconChoiceTile(
+                        choice: choice,
+                        selected: _current == choice,
+                        onTap: (_busy || _loading)
+                            ? null
+                            : () => _select(choice),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const Divider(indent: 16, endIndent: 16),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.info_outline,
+                  size: 16,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '切换后桌面图标立即变更；若系统未刷新，请重启应用或返回桌面查看。',
+                    style: hintStyle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: 16,
+                    color: theme.colorScheme.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _error!,
+                      key: const ValueKey('app-icon-error'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                        color: theme.colorScheme.error,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppIconChoiceTile extends StatelessWidget {
+  const _AppIconChoiceTile({
+    required this.choice,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppIconChoice choice;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final radius = BorderRadius.circular(16);
+    return Semantics(
+      selected: selected,
+      button: true,
+      inMutuallyExclusiveGroup: true,
+      label: '${choice.label} ${choice.subtitle}',
+      child: InkWell(
+        key: ValueKey('app-icon-choice-${choice.id}'),
+        borderRadius: radius,
+        onTap: onTap,
+        child: Column(
+          children: [
+            AspectRatio(
+              aspectRatio: 1,
+              child: Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  color: theme.colorScheme.surfaceContainerHighest,
+                ),
+                foregroundDecoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: selected
+                        ? PigeonPalette.gold
+                        : theme.colorScheme.outlineVariant,
+                    width: selected ? 3 : .7,
+                  ),
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.asset(
+                      choice.previewAsset,
+                      fit: BoxFit.cover,
+                      excludeFromSemantics: true,
+                      errorBuilder: (_, _, _) => Icon(
+                        choice == AppIconChoice.legacy
+                            ? Icons.text_fields
+                            : Icons.flutter_dash,
+                        size: 36,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (selected)
+                      const Positioned(
+                        top: 7,
+                        right: 7,
+                        child: PigeonCheck(size: 22),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              choice.label,
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+            ),
+            Text(
+              choice.subtitle,
+              style: TextStyle(
+                fontSize: 12,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
