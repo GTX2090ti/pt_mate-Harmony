@@ -4,9 +4,9 @@ import 'package:provider/provider.dart';
 
 import '../models/app_models.dart';
 import '../services/settings/display_settings_manager.dart';
-import '../services/theme/app_tokens.dart';
 import 'pigeon.dart';
 import 'pigeon_dropdown.dart';
+import 'pigeon_filter_capsule.dart';
 
 /// 标签过滤栏 Widget
 ///
@@ -31,7 +31,7 @@ class TagFilterBar extends StatelessWidget {
   /// 自定义padding,默认为 EdgeInsets.fromLTRB(12.0, 0, 12.0, 8.0)
   final EdgeInsetsGeometry? padding;
 
-  /// 用于首页移动端的紧凑外观。
+  /// 首页移动端模式标记；胶囊尺寸已与桌面共用统一规格。
   final bool compact;
 
   const TagFilterBar({
@@ -117,58 +117,23 @@ class TagFilterBar extends StatelessWidget {
     );
   }
 
-  /// 收起状态的胶囊触发器：高度与首页「收藏」按钮一致，
-  /// 未选中用纸面/容器底色和 outlineVariant 描边，选中后用金色高亮。
+  /// 收起状态的胶囊触发器：与首页「综合」「收藏」共用同一套
+  /// 信鸽胶囊尺寸与配色，未选中为基础态，有选中标签时金色高亮。
   Widget _buildTrigger(
     BuildContext context, {
     required MenuController controller,
     required String label,
     required bool active,
   }) {
-    final scheme = Theme.of(context).colorScheme;
-    final foreground = active ? PigeonPalette.ink : scheme.onSurface;
-    final pill = SizedBox(
+    return PigeonFilterCapsule(
       key: const ValueKey('tag-filter-trigger'),
-      height: 44,
-      child: Material(
-        color: active ? PigeonPalette.gold : scheme.surfaceContainerHighest,
-        shape: StadiumBorder(
-          side: BorderSide(
-            color: active
-                ? PigeonPalette.ink.withValues(alpha: 0.28)
-                : scheme.outlineVariant,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () =>
-              controller.isOpen ? controller.close() : controller.open(),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.label_outlined, size: 16, color: foreground),
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: foreground,
-                    fontSize: 14,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(width: 3),
-                Icon(Icons.expand_more, size: 16, color: foreground),
-              ],
-            ),
-          ),
-        ),
-      ),
+      label: label,
+      icon: Icons.label_outlined,
+      trailingIcon: Icons.expand_more,
+      active: active,
+      tooltip: '标签筛选',
+      onTap: () => controller.isOpen ? controller.close() : controller.open(),
     );
-    return Tooltip(message: '标签筛选', child: pill);
   }
 
   Widget _buildMenuItem(BuildContext context, TagType tag) {

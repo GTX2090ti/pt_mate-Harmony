@@ -49,6 +49,7 @@ import 'services/downloader/single_download_flow.dart';
 
 import 'pages/server_settings_page.dart';
 import 'widgets/pigeon.dart';
+import 'widgets/pigeon_filter_capsule.dart';
 import 'widgets/qb_speed_indicator.dart';
 import 'widgets/batch_progress_card.dart';
 import 'widgets/home_search_dialog.dart';
@@ -1475,7 +1476,6 @@ class _HomePageState extends State<HomePage> {
 
   Widget _buildHomeFilters(BuildContext context, {required bool desktop}) {
     final site = _currentSite;
-    final colors = Theme.of(context).colorScheme;
     final showCategory = site?.features.supportCategories ?? false;
     final showFavorites = site?.features.supportCollection ?? false;
     final tags = TagFilterBar(
@@ -1494,59 +1494,26 @@ class _HomePageState extends State<HomePage> {
           ..addAll(tags);
       }),
     );
-    final category = Tooltip(
-      message: _selectedCategoryDisplayName,
-      excludeFromSemantics: true,
-      child: TextButton(
-        key: const ValueKey('home-feed-category'),
-        onPressed: () => _showSearchDialog(autofocus: false),
-        style: TextButton.styleFrom(
-          alignment: Alignment.centerLeft,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          backgroundColor: PigeonPalette.gold,
-          foregroundColor: PigeonPalette.ink,
-          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-          elevation: 2,
-          shadowColor: const Color(0x779f6815),
-          shape: const StadiumBorder(),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.category_outlined, size: 17),
-            const SizedBox(width: 7),
-            Flexible(
-              child: Text(
-                _selectedCategoryDisplayName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(width: 5),
-            const Icon(Icons.expand_more, size: 16),
-          ],
-        ),
-      ),
+    final category = PigeonFilterCapsule(
+      key: const ValueKey('home-feed-category'),
+      label: _selectedCategoryDisplayName,
+      icon: Icons.category_outlined,
+      trailingIcon: Icons.expand_more,
+      active: true,
+      tooltip: _selectedCategoryDisplayName,
+      onTap: () => _showSearchDialog(autofocus: false),
     );
-    final favorites = Tooltip(
-      message: _onlyFavorites ? '显示全部' : '仅显示收藏',
-      child: OutlinedButton.icon(
-        onPressed: () {
-          setState(() => _onlyFavorites = !_onlyFavorites);
-          _submitSearch();
-        },
-        icon: Icon(
-          _onlyFavorites ? Icons.favorite : Icons.favorite_border,
-          color: const Color(0xffff661a),
-          size: 17,
-        ),
-        label: const Text('收藏'),
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          backgroundColor: _onlyFavorites ? colors.secondaryContainer : null,
-          side: BorderSide(color: colors.outlineVariant),
-        ),
-      ),
+    final favorites = PigeonFilterCapsule(
+      key: const ValueKey('home-feed-favorites'),
+      label: '收藏',
+      icon: _onlyFavorites ? Icons.favorite : Icons.favorite_border,
+      iconColor: _onlyFavorites ? null : const Color(0xffff661a),
+      active: _onlyFavorites,
+      tooltip: _onlyFavorites ? '显示全部' : '仅显示收藏',
+      onTap: () {
+        setState(() => _onlyFavorites = !_onlyFavorites);
+        _submitSearch();
+      },
     );
     return Padding(
       padding: desktop

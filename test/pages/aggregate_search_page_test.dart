@@ -11,7 +11,9 @@ import 'package:pt_mate/providers/aggregate_search_provider.dart';
 import 'package:pt_mate/services/aggregate_search_service.dart';
 import 'package:pt_mate/services/settings/display_settings_manager.dart';
 import 'package:pt_mate/services/storage/storage_service.dart';
+import 'package:pt_mate/services/theme/app_tokens.dart';
 import 'package:pt_mate/widgets/pigeon.dart';
+import 'package:pt_mate/widgets/pigeon_filter_capsule.dart';
 import 'package:pt_mate/widgets/torrent_list_item.dart';
 import 'package:pt_mate/widgets/torrent_swipe_actions.dart';
 import 'package:pt_mate/widgets/tag_filter_bar.dart';
@@ -66,10 +68,26 @@ void main() {
     expect(find.byType(TagFilterBar), findsOneWidget);
     expect(find.byTooltip('排序'), findsOneWidget);
     final sort = tester.widget<PopupMenuButton<String>>(
-      find.byType(PopupMenuButton<String>),
+      find.byKey(const ValueKey('aggregate-search-sort')),
     );
-    expect((sort.icon as Icon).icon, Icons.sort);
     expect(sort.enabled, isFalse);
+    final sortCapsule = tester.widget<PigeonFilterCapsule>(
+      find.descendant(
+        of: find.byKey(const ValueKey('aggregate-search-sort')),
+        matching: find.byType(PigeonFilterCapsule),
+      ),
+    );
+    expect(sortCapsule.icon, Icons.sort);
+    expect(sortCapsule.label, '排序');
+    // 聚合筛选行的标签/免费/排序共用统一信鸽胶囊。
+    expect(find.byType(PigeonFilterCapsule), findsNWidgets(3));
+    for (final key in [
+      'tag-filter-trigger',
+      'aggregate-search-free-filter',
+      'aggregate-search-sort',
+    ]) {
+      expect(tester.getSize(find.byKey(ValueKey(key))).height, 44);
+    }
 
     await tester.tap(find.byKey(const ValueKey('aggregate-search-summary')));
     await tester.pump();
@@ -478,6 +496,69 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('聚合搜索筛选行三个胶囊尺寸配色统一且选中态金色高亮', (tester) async {
+    final provider = AggregateSearchProvider();
+    final service = _FakeAggregateSearchService();
+    await _pumpView(tester, provider, service, keyword: '电影');
+    service.invocations.single.complete(
+      items: [_resultItem(siteId: 'site-a', torrentId: '1', name: '资源')],
+    );
+    await _finishNotifications(tester);
+    await tester.pump();
+
+    final trigger = find.byKey(const ValueKey('tag-filter-trigger'));
+    final free = find.byKey(const ValueKey('aggregate-search-free-filter'));
+    final sort = find.byKey(const ValueKey('aggregate-search-sort'));
+    expect(find.byType(PigeonFilterCapsule), findsNWidgets(3));
+    expect(trigger, findsOneWidget);
+    expect(free, findsOneWidget);
+    expect(sort, findsOneWidget);
+
+    Material materialOf(Finder finder) => tester.widget<Material>(
+      find.descendant(of: finder, matching: find.byType(Material)).first,
+    );
+    StadiumBorder shapeOf(Finder finder) =>
+        materialOf(finder).shape! as StadiumBorder;
+    final scheme = Theme.of(tester.element(trigger)).colorScheme;
+    for (final capsule in [trigger, free, sort]) {
+      expect(tester.getSize(capsule).height, 44);
+      expect(materialOf(capsule).shape, isA<StadiumBorder>());
+      final label = tester.widget<Text>(
+        find.descendant(of: capsule, matching: find.byType(Text)),
+      );
+      expect(label.style?.fontSize, 14);
+      expect(label.style?.fontWeight, FontWeight.w700);
+      expect(materialOf(capsule).color, scheme.surfaceContainerHighest);
+      expect(shapeOf(capsule).side.color, scheme.outlineVariant);
+    }
+    final centerY = tester.getCenter(trigger).dy;
+    expect(tester.getCenter(free).dy, closeTo(centerY, 1));
+    expect(tester.getCenter(sort).dy, closeTo(centerY, 1));
+
+    // 「免费」作为开关筛选，选中态与标签触发器共用金色高亮。
+    await tester.tap(free);
+    await tester.pump();
+    expect(provider.freeOnly, isTrue);
+    expect(materialOf(free).color, PigeonPalette.gold);
+    expect(shapeOf(free).side.color, PigeonPalette.ink.withValues(alpha: 0.28));
+    expect(materialOf(trigger).color, scheme.surfaceContainerHighest);
+    await tester.tap(free);
+    await tester.pump();
+    expect(provider.freeOnly, isFalse);
+    expect(materialOf(free).color, scheme.surfaceContainerHighest);
+
+    // 「排序」胶囊复用同一外观并保留原菜单行为，非默认排序时金色高亮。
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
+    expect(find.text('按大小排序'), findsOneWidget);
+    await tester.tap(find.text('按大小排序'));
+    await tester.pumpAndSettle();
+    expect(provider.sortBy, 'size');
+    expect(materialOf(sort).color, PigeonPalette.gold);
+    expect(shapeOf(sort).side.color, PigeonPalette.ink.withValues(alpha: 0.28));
+    expect(tester.takeException(), isNull);
+  });
+
   for (final width in [320.0, 360.0, 393.0]) {
     testWidgets('聚合搜索标签菜单在 ${width.toInt()}dp 宽下不溢出', (tester) async {
       final provider = AggregateSearchProvider();
@@ -490,10 +571,21 @@ void main() {
       expect(find.byType(TagFilterBar), findsOneWidget);
       expect(tester.takeException(), isNull);
       final trigger = find.byKey(const ValueKey('tag-filter-trigger'));
+      final free = find.byKey(const ValueKey('aggregate-search-free-filter'));
+      final sort = find.byKey(const ValueKey('aggregate-search-sort'));
       expect(trigger, findsOneWidget);
+      expect(free, findsOneWidget);
+      expect(sort, findsOneWidget);
       final triggerRect = tester.getRect(trigger);
-      expect(triggerRect.left, greaterThanOrEqualTo(0));
-      expect(triggerRect.right, lessThanOrEqualTo(width));
+      final freeRect = tester.getRect(free);
+      final sortRect = tester.getRect(sort);
+      for (final rect in [triggerRect, freeRect, sortRect]) {
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(width));
+        expect(rect.height, 44);
+      }
+      expect(triggerRect.right, lessThanOrEqualTo(freeRect.left + 0.01));
+      expect(freeRect.right, lessThanOrEqualTo(sortRect.left + 0.01));
       expect(find.byTooltip('排序'), findsOneWidget);
 
       await tester.tap(trigger);
@@ -511,6 +603,7 @@ void main() {
         find.descendant(of: trigger, matching: find.text('标签 (2)')),
         findsOneWidget,
       );
+      expect(tester.getRect(trigger).right, lessThanOrEqualTo(width));
       expect(tester.takeException(), isNull);
     });
   }

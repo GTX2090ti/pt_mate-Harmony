@@ -30,10 +30,12 @@ import '../widgets/torrent_cover_gallery_viewer.dart';
 import '../widgets/list_index_scroller.dart';
 import '../widgets/torrent_download_dialog.dart';
 import '../widgets/pigeon_dropdown.dart';
+import '../widgets/pigeon_filter_capsule.dart';
 import '../widgets/tag_filter_bar.dart';
 import 'torrent_detail_page.dart';
 
 import 'package:pt_mate/utils/notification_helper.dart';
+
 import '../services/downloader/disk_guard_service.dart';
 
 import '../utils/url_launcher_helper.dart';
@@ -288,8 +290,11 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
                           padding: const EdgeInsets.fromLTRB(8, 4, 0, 4),
                         ),
                       ),
+                      const SizedBox(width: 6),
                       _buildFreeFilterChip(provider),
+                      const SizedBox(width: 6),
                       _buildSortButton(provider),
+                      const SizedBox(width: 8),
                     ],
                   ),
                 ),
@@ -582,53 +587,16 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
   }
 
   /// 免费筛选：只看下载免费（FREE / 2xFREE / ZERO）的促销种子。
+  /// 与标签触发器、排序共用统一信鸽胶囊样式。
   Widget _buildFreeFilterChip(AggregateSearchProvider provider) {
-    final colorScheme = Theme.of(context).colorScheme;
     final active = provider.freeOnly;
-    return Padding(
+    return PigeonFilterCapsule(
       key: const ValueKey('aggregate-search-free-filter'),
-      padding: const EdgeInsets.only(right: 4),
-      child: InkWell(
-        onTap: () => provider.setFreeOnly(!active),
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: active
-                ? colorScheme.primary.withValues(alpha: 0.15)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-            border: Border.all(
-              color: active
-                  ? colorScheme.primary
-                  : colorScheme.outline.withValues(alpha: 0.4),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.local_fire_department_outlined,
-                size: 14,
-                color: active
-                    ? colorScheme.primary
-                    : colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 3),
-              Text(
-                '免费',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: active
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.normal,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      label: '免费',
+      icon: Icons.local_fire_department_outlined,
+      active: active,
+      tooltip: active ? '显示全部折扣' : '只看免费',
+      onTap: () => provider.setFreeOnly(!active),
     );
   }
 
@@ -640,15 +608,11 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
       'upload': '按上传量排序',
       'download': '按下载量排序',
     };
+    final enabled = !provider.searching && !_retryingFailedSites;
     return PopupMenuButton<String>(
+      key: const ValueKey('aggregate-search-sort'),
       tooltip: '排序',
-      icon: Icon(
-        Icons.sort,
-        color: provider.sortBy == 'none'
-            ? null
-            : Theme.of(context).colorScheme.primary,
-      ),
-      enabled: !provider.searching && !_retryingFailedSites,
+      enabled: enabled,
       onSelected: (value) {
         if (value == provider.sortBy) {
           provider.setSortAscending(!provider.sortAscending);
@@ -674,6 +638,16 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
             ),
           ),
       ],
+      child: Opacity(
+        opacity: enabled ? 1 : 0.55,
+        child: PigeonFilterCapsule(
+          label: '排序',
+          icon: Icons.sort,
+          trailingIcon: Icons.expand_more,
+          active: provider.sortBy != 'none',
+          onTap: null,
+        ),
+      ),
     );
   }
 
@@ -1235,12 +1209,11 @@ class AggregateSearchViewState extends State<AggregateSearchView> {
         final serverState = await client.getServerState() as dynamic;
         final freeBytes = serverState.freeSpaceOnDisk as int? ?? 0;
         final sizeBytes = item.torrent.sizeBytes;
-        final checkResult = await DiskGuardService.instance
-            .checkBeforeDownload(
-              freeSpaceBytes: freeBytes,
-              downloadSizeBytes: sizeBytes,
-              config: diskConfig,
-            );
+        final checkResult = await DiskGuardService.instance.checkBeforeDownload(
+          freeSpaceBytes: freeBytes,
+          downloadSizeBytes: sizeBytes,
+          config: diskConfig,
+        );
         if (checkResult != null) {
           if (mounted) {
             NotificationHelper.showError(context, checkResult);

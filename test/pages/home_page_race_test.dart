@@ -10,7 +10,9 @@ import 'package:pt_mate/providers/aggregate_search_provider.dart';
 import 'package:pt_mate/services/aggregate_search_service.dart';
 import 'package:pt_mate/services/settings/display_settings_manager.dart';
 import 'package:pt_mate/services/storage/storage_service.dart';
+import 'package:pt_mate/services/theme/app_tokens.dart';
 import 'package:pt_mate/widgets/pigeon.dart';
+import 'package:pt_mate/widgets/pigeon_filter_capsule.dart';
 import 'package:pt_mate/widgets/tag_filter_bar.dart';
 import 'package:pt_mate/widgets/torrent_list_item.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -94,7 +96,14 @@ void main() {
       find.ancestor(of: categoryText, matching: categoryTooltip),
       findsOneWidget,
     );
-    expect(find.widgetWithText(OutlinedButton, '收藏'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-feed-favorites')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-feed-favorites')),
+        matching: find.text('收藏'),
+      ),
+      findsOneWidget,
+    );
     expect(
       tester.getTopLeft(inCard('Blu-ray')).dy,
       greaterThan(tester.getTopLeft(inCard('官方')).dy),
@@ -766,22 +775,48 @@ void main() {
     await tester.pumpAndSettle();
 
     final category = find.byKey(const ValueKey('home-feed-category'));
-    final favorite = find.widgetWithText(OutlinedButton, '收藏');
+    final favorite = find.byKey(const ValueKey('home-feed-favorites'));
     final trigger = find.byKey(const ValueKey('tag-filter-trigger'));
     expect(category, findsOneWidget);
     expect(favorite, findsOneWidget);
     expect(trigger, findsOneWidget);
     expect(find.text('标签'), findsOneWidget);
-    // 首页不再平铺标签胶囊；触发器与「综合」「收藏」位于同一行。
+    expect(find.byType(PigeonFilterCapsule), findsNWidgets(3));
+    // 首页不再平铺标签胶囊；三个按钮共用同一套信鸽胶囊尺寸与配色。
     expect(find.byKey(const ValueKey('tag-filter-hot')), findsNothing);
-    expect(tester.getSize(trigger).height, 44, reason: '触发器高度与收藏胶囊协调一致');
-    final triggerMaterial = tester.widget<Material>(
-      find.descendant(of: trigger, matching: find.byType(Material)).first,
+    Material materialOf(Finder finder) => tester.widget<Material>(
+      find.descendant(of: finder, matching: find.byType(Material)).first,
     );
-    expect(triggerMaterial.shape, isA<StadiumBorder>());
+    StadiumBorder shapeOf(Finder finder) =>
+        materialOf(finder).shape! as StadiumBorder;
+    final scheme = Theme.of(tester.element(category)).colorScheme;
+    for (final button in [category, favorite, trigger]) {
+      expect(tester.getSize(button).height, 44);
+      final material = materialOf(button);
+      expect(material.shape, isA<StadiumBorder>());
+      final label = tester.widget<Text>(
+        find.descendant(of: button, matching: find.byType(Text)),
+      );
+      expect(label.style?.fontSize, 14);
+      expect(label.style?.fontWeight, FontWeight.w700);
+    }
+    // 综合为当前分类（金色高亮）；收藏与标签未选中时为基础态。
+    expect(materialOf(category).color, PigeonPalette.gold);
     expect(
-      (tester.getCenter(trigger).dy - tester.getCenter(favorite).dy).abs(),
-      lessThan(1),
+      shapeOf(category).side.color,
+      PigeonPalette.ink.withValues(alpha: 0.28),
+    );
+    for (final baseButton in [favorite, trigger]) {
+      expect(materialOf(baseButton).color, scheme.surfaceContainerHighest);
+      expect(shapeOf(baseButton).side.color, scheme.outlineVariant);
+    }
+    expect(
+      tester.getCenter(category).dy,
+      closeTo(tester.getCenter(favorite).dy, 1),
+    );
+    expect(
+      tester.getCenter(trigger).dy,
+      closeTo(tester.getCenter(favorite).dy, 1),
     );
     expect(
       tester.getBottomLeft(trigger).dy -
@@ -819,6 +854,10 @@ void main() {
       find.descendant(of: trigger, matching: find.text('标签 (1)')),
       findsOneWidget,
     );
+    // 多选后「标签」触发器切换为与「综合」相同的金色高亮。
+    expect(materialOf(trigger).color, PigeonPalette.gold);
+    expect(materialOf(trigger).color, materialOf(category).color);
+    expect(shapeOf(trigger).side.color, shapeOf(category).side.color);
 
     await tester.tap(find.byKey(const ValueKey('tag-filter-chinese')));
     await tester.pumpAndSettle();
@@ -866,13 +905,24 @@ void main() {
       search.invocations.single.complete(items: [_item('a', '资源')]);
       await tester.pumpAndSettle();
 
+      final category = find.byKey(const ValueKey('home-feed-category'));
+      final favorite = find.byKey(const ValueKey('home-feed-favorites'));
       final trigger = find.byKey(const ValueKey('tag-filter-trigger'));
       expect(find.byType(TagFilterBar), findsOneWidget);
+      expect(category, findsOneWidget);
+      expect(favorite, findsOneWidget);
       expect(trigger, findsOneWidget);
       expect(tester.getSize(trigger).height, 44);
+      final categoryRect = tester.getRect(category);
+      final favoriteRect = tester.getRect(favorite);
       final triggerRect = tester.getRect(trigger);
-      expect(triggerRect.left, greaterThanOrEqualTo(0));
-      expect(triggerRect.right, lessThanOrEqualTo(width));
+      for (final rect in [categoryRect, favoriteRect, triggerRect]) {
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(width));
+        expect(rect.height, 44);
+      }
+      expect(categoryRect.right, lessThanOrEqualTo(favoriteRect.left + 0.01));
+      expect(favoriteRect.right, lessThanOrEqualTo(triggerRect.left + 0.01));
       expect(tester.takeException(), isNull);
 
       await tester.tap(trigger);
@@ -890,9 +940,80 @@ void main() {
         find.descendant(of: trigger, matching: find.text('标签 (2)')),
         findsOneWidget,
       );
+      // 已选数量变长后三个按钮仍在同一行且不挤出屏幕。
+      final selectedTriggerRect = tester.getRect(trigger);
+      expect(selectedTriggerRect.right, lessThanOrEqualTo(width));
+      expect(categoryRect.left, greaterThanOrEqualTo(0));
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('首页收藏选中时使用与综合/标签相同的金色高亮', (tester) async {
+    final appState = _FakeAppState(_site('site-a', '站点 A'));
+    final search = _FakeHomeSearchExecutor();
+    await _pumpHome(tester, appState, search, width: 393);
+    search.invocations.single.complete(items: [_item('a', '资源')]);
+    await tester.pumpAndSettle();
+
+    final category = find.byKey(const ValueKey('home-feed-category'));
+    final favorite = find.byKey(const ValueKey('home-feed-favorites'));
+    final trigger = find.byKey(const ValueKey('tag-filter-trigger'));
+    Material materialOf(Finder finder) => tester.widget<Material>(
+      find.descendant(of: finder, matching: find.byType(Material)).first,
+    );
+    StadiumBorder shapeOf(Finder finder) =>
+        materialOf(finder).shape! as StadiumBorder;
+    expect(materialOf(favorite).color, materialOf(trigger).color);
+    expect(shapeOf(favorite).side.color, shapeOf(trigger).side.color);
+    expect(
+      find.descendant(
+        of: favorite,
+        matching: find.byIcon(Icons.favorite_border),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(favorite);
+    await _pumpUntil(tester, () => search.invocations.length == 2);
+    search.invocations.last.complete(items: [_item('a', '资源')]);
+    await tester.pumpAndSettle();
+    final activeFavorite = materialOf(favorite);
+    expect(activeFavorite.color, PigeonPalette.gold);
+    expect(activeFavorite.color, materialOf(category).color);
+    expect(
+      (activeFavorite.shape! as StadiumBorder).side.color,
+      PigeonPalette.ink.withValues(alpha: 0.28),
+    );
+    expect(
+      (activeFavorite.shape! as StadiumBorder).side.color,
+      shapeOf(category).side.color,
+    );
+    expect(tester.getSize(favorite).height, 44);
+    expect(tester.getSize(category).height, 44);
+    expect(
+      find.descendant(of: favorite, matching: find.byIcon(Icons.favorite)),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<Text>(
+            find.descendant(of: favorite, matching: find.text('收藏')),
+          )
+          .style
+          ?.color,
+      PigeonPalette.ink,
+    );
+
+    await tester.tap(favorite);
+    await _pumpUntil(tester, () => search.invocations.length == 3);
+    search.invocations.last.complete(items: []);
+    await tester.pumpAndSettle();
+    expect(
+      materialOf(favorite).color,
+      Theme.of(tester.element(favorite)).colorScheme.surfaceContainerHighest,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('当前站点列表多选时顶栏显示已选种子数', (tester) async {
     final site = _site('site-a', '站点 A');
