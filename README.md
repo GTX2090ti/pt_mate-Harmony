@@ -2,7 +2,7 @@
 
 基于 [JustLookAtNow/pt_mate](https://github.com/JustLookAtNow/pt_mate) 适配的 **HarmonyOS 鸿蒙原生版本**，Flutter 3.50.0+ohos-1.4.3（Dart 3.14.0）构建，仅供个人自用，在原版基础上添加了多项下载管理与使用体验增强功能。
 
-📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v2.1**（应用版本 `3.0.0+281`）。
+📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v2.2**（应用版本 `3.0.0+281`）。
 
 ## 界面预览
 
@@ -65,6 +65,7 @@ flutter build hap --release
 - [ohos-v1.2.21 下载失败修复](./docs/changelog/fixes/ohos-v1.2.21-下载失败修复.md)
 - [ohos-v2.0 发布说明](./docs/changelog/release-notes/ohos-v2.0.md)
 - [ohos-v2.1 发布说明](./docs/changelog/release-notes/ohos-v2.1.md)
+- [ohos-v2.2 发布说明](./docs/changelog/release-notes/ohos-v2.2.md)
 - [修改记录（2026-09）](./docs/changelog/monthly/pt_mate_修改记录_2026-09.md)
 - [英文原版介绍（归档）](./docs/archive/readme/README-EN.md) · [旧中文介绍（归档）](./docs/archive/readme/README-zh-CN.md)
 

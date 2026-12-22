@@ -63,6 +63,7 @@ docs/
 - [ohos-v1.2.21](./changelog/release-notes/ohos-v1.2.21.md)：下载链路修复摘要（2.29.10+273）。
 - [ohos-v2.0](./changelog/release-notes/ohos-v2.0.md)：同步上游 v3.0.0 信鸽视觉并完成鸿蒙适配（3.0.0+275）。
 - [ohos-v2.1](./changelog/release-notes/ohos-v2.1.md)：下载管理筛选栏改版、U2 封面与取消收藏回归修复（3.0.0+281）。
+- [ohos-v2.2](./changelog/release-notes/ohos-v2.2.md)：筛选栏胶囊缩小与下拉菜单修复、qB 分类改名（3.0.0+281）。
 
 根 README 的[「已修复的问题」](../README.md#已修复的问题)指向上述[已修复的问题清单](./changelog/FIXED_ISSUES.md)；早期发布说明保留在以上目录，不再逐版搬运到首页。
 
