@@ -118,6 +118,7 @@ void main() {
       await tester.tap(find.byTooltip('列表视图'));
       await tester.pumpAndSettle();
       expect(find.byType(ListView), findsOneWidget);
+      expect(await StorageService.instance.loadSiteSwitchGridView(), isFalse);
       expect(
         find.text('current.example'),
         size.width > 768 ? findsOneWidget : findsNothing,
@@ -134,4 +135,70 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('切换后立即持久化，重新打开恢复列表视图', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => SiteSelectionDialog.show(
+              context,
+              sites: sites,
+              activeSiteId: 'current',
+            ),
+            child: const Text('打开'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.byType(GridView), findsOneWidget);
+
+    await tester.tap(find.byTooltip('列表视图'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ListView), findsOneWidget);
+    expect(await StorageService.instance.loadSiteSwitchGridView(), isFalse);
+
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.byType(GridView), findsNothing);
+
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ListView), findsOneWidget);
+    expect(find.byType(GridView), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('旧版视图偏好键迁移到新键', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      StorageKeys.legacySiteSwitchGridView: false,
+    });
+    StorageService.instance.resetForTest();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => SiteSelectionDialog.show(
+              context,
+              sites: sites,
+              activeSiteId: 'current',
+            ),
+            child: const Text('打开'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ListView), findsOneWidget);
+    expect(find.byType(GridView), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(StorageKeys.siteSwitchGridView), isFalse);
+    expect(tester.takeException(), isNull);
+  });
 }

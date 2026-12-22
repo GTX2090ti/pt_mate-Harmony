@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -13,21 +15,30 @@ import 'site_appearance.dart';
 class SiteSelectionDialog extends StatefulWidget {
   final List<SiteConfig> sites;
   final String activeSiteId;
+  final bool initialGridView;
 
   const SiteSelectionDialog({
     super.key,
     required this.sites,
     required this.activeSiteId,
+    this.initialGridView = true,
   });
 
   static Future<String?> show(
     BuildContext context, {
     required List<SiteConfig> sites,
     required String activeSiteId,
-  }) {
+  }) async {
+    // 恢复上次选择的视图模式（网格 / 列表）；读取失败不影响弹窗打开。
+    var initialGridView = true;
+    try {
+      initialGridView = await StorageService.instance.loadSiteSwitchGridView();
+    } catch (_) {}
+    if (!context.mounted) return null;
     final picker = SiteSelectionDialog(
       sites: sites,
       activeSiteId: activeSiteId,
+      initialGridView: initialGridView,
     );
     if (ScreenUtils.isLargeScreen(context)) {
       return showDialog<String>(context: context, builder: (_) => picker);
@@ -54,7 +65,7 @@ class _SiteSelectionDialogState extends State<SiteSelectionDialog> {
   String get _selectedSiteId => widget.activeSiteId;
   late TextEditingController _searchController;
   late List<SiteConfig> _filteredSites;
-  bool _isGridView = true;
+  late bool _isGridView;
 
   static const _gridSpacing = 10.0;
   static const _listSpacing = 1.0;
@@ -114,6 +125,7 @@ class _SiteSelectionDialogState extends State<SiteSelectionDialog> {
   @override
   void initState() {
     super.initState();
+    _isGridView = widget.initialGridView;
     _searchController = TextEditingController();
     _filteredSites = widget.sites;
     _scrollController = ScrollController();
@@ -209,6 +221,7 @@ class _SiteSelectionDialogState extends State<SiteSelectionDialog> {
   void _handleViewModeChanged(bool nextGridView) {
     if (_isGridView == nextGridView) return;
     setState(() => _isGridView = nextGridView);
+    unawaited(StorageService.instance.saveSiteSwitchGridView(nextGridView));
     _scheduleScrollToActiveSite();
   }
 

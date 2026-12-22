@@ -22,6 +22,10 @@ class StorageKeys {
   // 多站点配置
   static const String siteConfigs = 'app.sites'; // 存储所有站点配置
   static const String activeSiteId = 'app.activeSiteId'; // 当前活跃站点ID
+  // 切换站点弹窗的视图偏好（true=网格，false=列表）
+  static const String siteSwitchGridView = 'app.siteSwitchGridView';
+  // 2.x 的旧偏好键；v3.0.0 重写弹窗时丢失，读取时兼容迁移
+  static const String legacySiteSwitchGridView = 'ptmate.site_switch.grid_view';
 
   // 兼容性：旧的单站点配置（用于迁移）
   static const String siteConfig = 'app.site';
@@ -4228,6 +4232,23 @@ class StorageService {
   Future<String?> getActiveSiteId() async {
     final prefs = await _prefs;
     return prefs.getString(StorageKeys.activeSiteId);
+  }
+
+  Future<void> saveSiteSwitchGridView(bool grid) async {
+    final prefs = await _prefs;
+    await prefs.setBool(StorageKeys.siteSwitchGridView, grid);
+  }
+
+  Future<bool> loadSiteSwitchGridView() async {
+    final prefs = await _prefs;
+    final current = prefs.getBool(StorageKeys.siteSwitchGridView);
+    if (current != null) return current;
+    final legacy = prefs.getBool(StorageKeys.legacySiteSwitchGridView);
+    if (legacy != null) {
+      await prefs.setBool(StorageKeys.siteSwitchGridView, legacy);
+      return legacy;
+    }
+    return true;
   }
 
   Future<SiteConfig?> getActiveSiteConfig() =>
