@@ -9,6 +9,7 @@ import 'package:pt_mate/models/app_models.dart';
 import 'package:pt_mate/pages/torrent_detail_page.dart';
 import 'package:pt_mate/services/api/api_service.dart';
 import 'package:pt_mate/services/storage/storage_service.dart';
+import 'package:pt_mate/widgets/torrent_detail_skeleton.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -243,11 +244,27 @@ void main() {
     expect(find.text('收藏'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets('iOS 详情请求未完成时仍可侧滑退出', (tester) async {
+  Future<void> withPendingDetail(
+    WidgetTester tester,
+    Future<void> Function() body,
+  ) async {
     final client = _PendingHttpClient();
     final previousOverrides = HttpOverrides.current;
     HttpOverrides.global = _PendingHttpOverrides(client);
     try {
+      await body();
+    } finally {
+      client.request.completeError(const SocketException('测试请求结束'));
+      // Dio 的错误拦截器通过事件队列逐层传播，清空其零延时任务。
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+      HttpOverrides.global = previousOverrides;
+    }
+  }
+
+  testWidgets('iOS 详情请求未完成时仍可侧滑退出', (tester) async {
+    await withPendingDetail(tester, () async {
       await openDetail(
         tester,
         siteConfig: SiteConfig(
@@ -258,32 +275,66 @@ void main() {
         ),
       );
       expect(find.byKey(const ValueKey('detail-skeleton')), findsOneWidget);
+      expect(find.byType(TorrentDetailSkeleton), findsOneWidget);
 
-      // 骨架卡必须等宽：曾经因为 Card 按最宽灰条收缩，两张卡右边缘错位。
-      final skeletonCards = find.descendant(
-        of: find.byKey(const ValueKey('detail-skeleton')),
-        matching: find.byType(Card),
-      );
-      expect(skeletonCards, findsNWidgets(2));
-      expect(
-        tester.getSize(skeletonCards.at(0)).width,
-        closeTo(tester.getSize(skeletonCards.at(1)).width, 0.5),
-      );
+      // 全屏骨架屏：内容卡撑到正文区域底部，不再只在顶部露出两张小卡。
+      final skeleton = find.byKey(const ValueKey('detail-skeleton'));
+      final skeletonRect = tester.getRect(skeleton);
+      final screenHeight =
+          tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      expect(skeletonRect.width, greaterThan(0));
+      expect(skeletonRect.bottom, closeTo(screenHeight, 1));
+      expect(tester.takeException(), isNull);
 
       await swipeBack(tester);
 
       expect(find.byType(TorrentDetailPage), findsNothing);
       expect(find.text('种子列表'), findsOneWidget);
-    } finally {
-      client.request.completeError(const SocketException('测试请求结束'));
-      // Dio 的错误拦截器通过事件队列逐层传播，清空其零延时任务。
-      for (var i = 0; i < 5; i++) {
-        await tester.pump(const Duration(milliseconds: 1));
-      }
-      HttpOverrides.global = previousOverrides;
-    }
+    });
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  for (final width in [320.0, 360.0, 393.0, 769.0, 1280.0]) {
+    testWidgets('详情加载骨架在 ${width.toInt()}dp 铺满且不溢出', (tester) async {
+      const height = 800.0;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, height);
+      addTearDown(tester.view.reset);
+      await withPendingDetail(tester, () async {
+        await openDetail(
+          tester,
+          siteConfig: SiteConfig(
+            id: 'loading-$width',
+            name: '加载中站点',
+            baseUrl: 'https://example.invalid',
+            siteType: SiteType.nexusphp,
+          ),
+        );
+        final skeletonFinder = find.byKey(const ValueKey('detail-skeleton'));
+        expect(skeletonFinder, findsOneWidget);
+        final rect = tester.getRect(skeletonFinder);
+        // 小屏正文占满屏宽；大屏减去固定侧边栏宽度。
+        final expectedLeft = width > 768
+            ? (width >= 1120 ? 188.0 : 166.0)
+            : 0.0;
+        expect(rect.left, closeTo(expectedLeft, 1));
+        expect(rect.right, closeTo(width, 1));
+        expect(rect.bottom, closeTo(height, 1));
+        // 骨架内容卡一直铺到页面底部附近。
+        final cards = find.descendant(
+          of: skeletonFinder,
+          matching: find.byType(Card),
+        );
+        expect(cards, findsNWidgets(2));
+        final verticalPadding = width > 768 ? 16.0 : 8.0;
+        expect(
+          tester.getRect(cards.at(1)).bottom,
+          closeTo(height - verticalPadding, 1),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    });
+  }
 }
 
 class _TestWebViewPlatform extends InAppWebViewPlatform {

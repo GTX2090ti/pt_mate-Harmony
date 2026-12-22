@@ -26,6 +26,7 @@ import '../widgets/pigeon.dart';
 import '../widgets/pigeon_notice.dart';
 import '../widgets/responsive_layout.dart';
 import '../widgets/torrent_download_dialog.dart';
+import '../widgets/torrent_detail_skeleton.dart';
 import '../widgets/cached_network_image.dart';
 import '../widgets/full_screen_image_viewer.dart';
 
@@ -2349,84 +2350,6 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
     return 'content';
   }
 
-  /// 加载中的骨架屏：版式与真实内容一致（信息卡 + 正文卡），
-  /// 避免「空屏 + 突然出现内容」造成的跳变与闪烁。
-  Widget _buildDetailSkeleton() {
-    final scheme = Theme.of(context).colorScheme;
-    Widget bar(double widthFactor, {double height = 10}) {
-      return FractionallySizedBox(
-        widthFactor: widthFactor,
-        alignment: Alignment.centerLeft,
-        child: Container(
-          height: height,
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(4),
-          ),
-        ),
-      );
-    }
-
-    // 版式对齐真实内容：padding 4 + 居中 + maxWidth 900；卡片必须撑满宽度，
-    // 否则 Card 会被最宽的那根灰条拉出不同宽度，两张卡右边缘对不齐（错位）。
-    return SingleChildScrollView(
-      key: const ValueKey('detail-skeleton'),
-      padding: const EdgeInsets.all(4),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900),
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        bar(0.42, height: 14),
-                        const SizedBox(height: 16),
-                        bar(0.95),
-                        const SizedBox(height: 10),
-                        bar(0.88),
-                        const SizedBox(height: 10),
-                        bar(0.66),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        bar(0.3, height: 12),
-                        const SizedBox(height: 14),
-                        bar(0.92),
-                        const SizedBox(height: 10),
-                        bar(0.8),
-                        const SizedBox(height: 10),
-                        bar(0.86),
-                        const SizedBox(height: 10),
-                        bar(0.7),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   /// 正文只做重绘隔离，不再承载遮罩：气泡已经移到 Overlay 图层。
   Widget _isolateBody(Widget child) {
     return RepaintBoundary(child: child);
@@ -2925,7 +2848,11 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
   }
 
   Widget _buildDetailState() {
-    if (_loading) return _buildDetailSkeleton();
+    if (_loading) {
+      return const TorrentDetailSkeleton(
+        key: ValueKey('detail-skeleton'),
+      );
+    }
     if (_error != null) {
       return Center(
         child: Column(
