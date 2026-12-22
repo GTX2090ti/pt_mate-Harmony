@@ -106,6 +106,11 @@ class FreeCenterService {
 
   FreeCenterCache? get cachedResult => _cache;
 
+  /// 仅用于测试：注入或清空内存缓存，避免测试访问持久化与网络。
+  void debugSeedCache(FreeCenterCache? cache) {
+    _cache = cache;
+  }
+
   /// 从磁盘加载上次缓存（冷启动后仍可用）。
   ///
   /// 站点配置按 siteId 重新解析；站点已删除的条目直接丢弃。
