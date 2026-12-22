@@ -95,15 +95,15 @@ void main() {
         final item = find.byType(TorrentListItem);
         final originalElement = tester.element(item);
 
-        expect(find.text('4K'), findsNWidgets(2));
-        expect(find.text('H265'), findsNWidgets(2));
+        expect(find.text('4K'), findsOneWidget);
+        expect(find.text('H265'), findsOneWidget);
 
         await settings.setVisibleTags({TagType.webDl.name, TagType.fourK.name});
         await tester.pumpAndSettle();
 
         expect(tester.element(item), same(originalElement));
-        expect(find.text('4K'), findsNWidgets(2));
-        expect(find.text('WEB-DL'), findsNWidgets(2));
+        expect(find.text('4K'), findsOneWidget);
+        expect(find.text('WEB-DL'), findsOneWidget);
         expect(find.text('H265'), findsNothing);
         expect(
           tester
@@ -127,10 +127,31 @@ void main() {
           TagType.values.map((tag) => tag.name).toSet(),
         );
         await tester.pumpAndSettle();
-        expect(find.text('H265'), findsNWidgets(2));
+        expect(find.text('H265'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('可见标签设置同步到标签下拉菜单选项：width=$width', (tester) async {
+      tester.view.physicalSize = Size(width, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final settings = DisplaySettingsManager(StorageService.instance);
+      addTearDown(settings.dispose);
+      await tester.pumpWidget(_harness(settings, [_torrent()]));
+      await tester.pumpAndSettle();
+
+      await settings.setVisibleTags({TagType.webDl.name, TagType.fourK.name});
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tag-filter-trigger')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('tag-filter-fourK')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tag-filter-webDl')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tag-filter-h265')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('隐藏全部标签后与无标签项布局相同：width=$width', (tester) async {
       tester.view.physicalSize = Size(width, 800);

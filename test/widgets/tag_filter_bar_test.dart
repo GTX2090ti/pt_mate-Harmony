@@ -9,6 +9,7 @@ import 'package:pt_mate/services/settings/display_settings_manager.dart';
 import 'package:pt_mate/services/storage/storage_service.dart';
 import 'package:pt_mate/services/theme/app_tokens.dart';
 import 'package:pt_mate/services/theme/theme_manager.dart';
+import 'package:pt_mate/widgets/pigeon.dart';
 import 'package:pt_mate/widgets/tag_filter_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -99,27 +100,25 @@ Future<GlobalKey<_BarHarnessState>> _pumpBar(
   return key;
 }
 
-Finder _pill(TagType tag) => find.byKey(ValueKey('tag-filter-${tag.name}'));
+Finder _trigger() => find.byKey(const ValueKey('tag-filter-trigger'));
 
-Material _materialOf(WidgetTester tester, TagType tag) {
+Finder _option(TagType tag) => find.byKey(ValueKey('tag-filter-${tag.name}'));
+
+Material _triggerMaterial(WidgetTester tester) {
   return tester.widget<Material>(
-    find.descendant(of: _pill(tag), matching: find.byType(Material)).first,
+    find.descendant(of: _trigger(), matching: find.byType(Material)).first,
   );
 }
 
-StadiumBorder _shapeOf(WidgetTester tester, TagType tag) {
-  return _materialOf(tester, tag).shape! as StadiumBorder;
+Future<void> _openMenu(WidgetTester tester) async {
+  await tester.tap(_trigger());
+  await tester.pumpAndSettle();
 }
 
-Color? _foregroundOf(WidgetTester tester, TagType tag) {
-  final button = tester.widget<OutlinedButton>(_pill(tag));
-  return button.style?.foregroundColor?.resolve({});
-}
-
-ThemeData _pigeonTheme(WidgetTester tester, {bool dark = false}) {
+ThemeData _pigeonTheme(WidgetTester tester) {
   final manager = ThemeManager(StorageService.instance);
   addTearDown(manager.dispose);
-  return dark ? manager.darkTheme : manager.lightTheme;
+  return manager.lightTheme;
 }
 
 void main() {
@@ -132,68 +131,91 @@ void main() {
     StorageService.instance.resetForTest();
   });
 
-  testWidgets('标签渲染为与收藏一致的描边胶囊并保留各自颜色', (tester) async {
+  testWidgets('收起态为排序式胶囊触发器，展开菜单保留各标签颜色', (tester) async {
     final theme = _pigeonTheme(tester);
     await _pumpBar(tester, width: 393, theme: theme);
     final scheme = theme.colorScheme;
 
-    for (final tag in TagType.values) {
-      expect(_pill(tag), findsOneWidget, reason: '${tag.name} 胶囊应可见');
-      final material = _materialOf(tester, tag);
-      final shape = material.shape! as StadiumBorder;
-      expect(shape, isA<StadiumBorder>(), reason: '${tag.name} 应为胶囊');
-      // 未选中态与「收藏」按钮一致：纸面底色 + outlineVariant 描边。
-      expect(material.color, scheme.surfaceContainerLow);
-      expect(shape.side.color, scheme.outlineVariant);
-      expect(shape.side.width, 1);
-      final foreground = _foregroundOf(tester, tag)!;
-      expect(foreground, isNot(PigeonPalette.gold));
-      expect(foreground, isNot(scheme.onSurface));
-    }
+    // 收起状态：只有「标签」触发器，不再平铺一排标签胶囊。
+    expect(_trigger(), findsOneWidget);
+    expect(
+      find.descendant(of: _trigger(), matching: find.text('标签')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('tag-filter-hot')), findsNothing);
+    expect(tester.getSize(_trigger()).height, 44);
+    final inactiveMaterial = _triggerMaterial(tester);
+    final shape = inactiveMaterial.shape! as StadiumBorder;
+    expect(shape, isA<StadiumBorder>());
+    expect(inactiveMaterial.color, scheme.surfaceContainerHighest);
+    expect(shape.side.color, scheme.outlineVariant);
+    expect(shape.side.width, 1);
+    expect(tester.takeException(), isNull);
 
-    // 每个标签保留自己的颜色倾向，而不是统一成同一种颜色。
-    final hotFg = _foregroundOf(tester, TagType.hot)!;
-    final officialFg = _foregroundOf(tester, TagType.official)!;
-    final chineseFg = _foregroundOf(tester, TagType.chinese)!;
-    expect(hotFg, isNot(officialFg));
-    expect(hotFg.r, greaterThan(hotFg.b), reason: 'HOT 保留暖橙色');
-    expect(officialFg.b, greaterThan(officialFg.r), reason: '官方保留蓝色');
-    expect(chineseFg.g, greaterThan(chineseFg.r), reason: '中字保留绿色');
-    expect(chineseFg.g, greaterThan(chineseFg.b), reason: '中字保留绿色');
+    await _openMenu(tester);
+    expect(find.byKey(const ValueKey('tag-filter-menu-hint')), findsOneWidget);
+    for (final tag in TagType.values) {
+      expect(_option(tag), findsOneWidget, reason: '${tag.name} 应出现在菜单中');
+    }
+    // 菜单项保留每个标签自己的颜色标识。
+    for (final tag in [
+      TagType.hot,
+      TagType.official,
+      TagType.chinese,
+      TagType.mandarin,
+    ]) {
+      final dot = tester.widget<Icon>(
+        find.descendant(of: _option(tag), matching: find.byIcon(Icons.circle)),
+      );
+      expect(dot.color, tag.color, reason: '${tag.name} 颜色标识应保留');
+    }
+    // 未选中时没有勾选标记。
+    expect(
+      find.descendant(
+        of: _option(TagType.hot),
+        matching: find.byType(PigeonCheck),
+      ),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('短按可同时多选多个包含标签并分别显示勾选', (tester) async {
+  testWidgets('菜单内同时多选多个包含标签，选中态金色高亮并带勾选', (tester) async {
     final theme = _pigeonTheme(tester);
     final key = await _pumpBar(tester, width: 393, theme: theme);
     final scheme = theme.colorScheme;
+    await _openMenu(tester);
 
-    await tester.tap(_pill(TagType.hot));
+    await tester.tap(_option(TagType.hot));
     await tester.pumpAndSettle();
     expect(key.currentState!.included, {TagType.hot});
-    expect(key.currentState!.excluded, isEmpty);
+    // 点多选后菜单保持展开。
+    expect(_option(TagType.official), findsOneWidget);
     expect(
-      find.descendant(
-        of: _pill(TagType.hot),
-        matching: find.byIcon(Icons.check_rounded),
-      ),
+      find.descendant(of: _trigger(), matching: find.text('标签 (1)')),
       findsOneWidget,
     );
+    final activeMaterial = _triggerMaterial(tester);
+    expect(activeMaterial.color, PigeonPalette.gold);
     expect(
-      _shapeOf(tester, TagType.hot).side.color,
-      isNot(scheme.outlineVariant),
+      (activeMaterial.shape! as StadiumBorder).side.color,
+      PigeonPalette.ink.withValues(alpha: 0.28),
     );
-    final selectedColor = _materialOf(tester, TagType.hot).color!;
-    expect(selectedColor, isNot(PigeonPalette.gold));
-    expect(selectedColor, isNot(scheme.surfaceContainerLow));
-    expect(selectedColor.r, greaterThan(selectedColor.b));
+    expect(
+      tester
+          .widget<Text>(
+            find.descendant(of: _trigger(), matching: find.text('标签 (1)')),
+          )
+          .style
+          ?.color,
+      PigeonPalette.ink,
+    );
 
-    await tester.tap(_pill(TagType.official));
+    await tester.tap(_option(TagType.official));
     await tester.pumpAndSettle();
-    await tester.tap(_pill(TagType.chinese));
+    await tester.tap(_option(TagType.chinese));
     await tester.pumpAndSettle();
 
-    // 多选：三个标签同时保持包含状态。
     expect(key.currentState!.included, {
       TagType.hot,
       TagType.official,
@@ -204,48 +226,66 @@ void main() {
       {TagType.hot, TagType.official},
       {TagType.hot, TagType.official, TagType.chinese},
     ]);
+    expect(
+      find.descendant(of: _trigger(), matching: find.text('标签 (3)')),
+      findsOneWidget,
+    );
+
+    final selectedTint = Color.lerp(
+      scheme.surfaceContainerLow,
+      PigeonPalette.gold,
+      0.23,
+    );
     for (final tag in [TagType.hot, TagType.official, TagType.chinese]) {
+      final item = _option(tag);
       expect(
-        find.descendant(
-          of: _pill(tag),
-          matching: find.byIcon(Icons.check_rounded),
-        ),
+        find.descendant(of: item, matching: find.byType(PigeonCheck)),
         findsOneWidget,
-        reason: '${tag.name} 应显示勾选',
+        reason: '${tag.name} 应显示金色勾选',
       );
+      expect(
+        tester.widget<MenuItemButton>(item).style?.backgroundColor?.resolve({}),
+        selectedTint,
+      );
+      final dot = tester.widget<Icon>(
+        find.descendant(of: item, matching: find.byIcon(Icons.circle)),
+      );
+      expect(dot.color, tag.color);
     }
-    // 未选中的标签保持纸面底色且没有勾选。
-    expect(_materialOf(tester, TagType.diy).color, scheme.surfaceContainerLow);
     expect(
       find.descendant(
-        of: _pill(TagType.diy),
-        matching: find.byIcon(Icons.check_rounded),
+        of: _option(TagType.diy),
+        matching: find.byType(PigeonCheck),
       ),
       findsNothing,
     );
 
     // 再次点击只取消当前标签，其他已选标签保留。
-    await tester.tap(_pill(TagType.hot));
+    await tester.tap(_option(TagType.hot));
     await tester.pumpAndSettle();
     expect(key.currentState!.included, {TagType.official, TagType.chinese});
     expect(
       find.descendant(
-        of: _pill(TagType.hot),
-        matching: find.byIcon(Icons.check_rounded),
+        of: _option(TagType.hot),
+        matching: find.byType(PigeonCheck),
       ),
       findsNothing,
     );
     expect(
       find.descendant(
-        of: _pill(TagType.official),
-        matching: find.byIcon(Icons.check_rounded),
+        of: _option(TagType.official),
+        matching: find.byType(PigeonCheck),
       ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: _trigger(), matching: find.text('标签 (2)')),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('长按与右键切换排除状态同时保留其他多选', (tester) async {
+  testWidgets('长按与右键菜单项切换排除状态并保留其他多选', (tester) async {
     final theme = _pigeonTheme(tester);
     final key = await _pumpBar(
       tester,
@@ -253,28 +293,47 @@ void main() {
       theme: theme,
       initialIncluded: const {TagType.hot, TagType.chinese},
     );
+    await _openMenu(tester);
+    expect(
+      find.descendant(of: _trigger(), matching: find.text('标签 (2)')),
+      findsOneWidget,
+    );
 
-    await tester.longPress(_pill(TagType.official));
+    await tester.longPress(_option(TagType.official));
     await tester.pumpAndSettle();
     expect(key.currentState!.included, {TagType.hot, TagType.chinese});
     expect(key.currentState!.excluded, {TagType.official});
+    // 长按后菜单保持展开，方便继续多选。
+    expect(_option(TagType.hot), findsOneWidget);
     expect(
       find.descendant(
-        of: _pill(TagType.official),
+        of: _option(TagType.official),
         matching: find.byIcon(Icons.cancel_outlined),
       ),
       findsOneWidget,
     );
+    expect(
+      tester
+          .widget<MenuItemButton>(_option(TagType.official))
+          .style
+          ?.foregroundColor
+          ?.resolve({}),
+      theme.colorScheme.error,
+    );
+    expect(
+      find.descendant(of: _trigger(), matching: find.text('标签 (3)')),
+      findsOneWidget,
+    );
 
     // 已包含标签被长按时移入排除，其他包含标签不受影响。
-    await tester.longPress(_pill(TagType.hot));
+    await tester.longPress(_option(TagType.hot));
     await tester.pumpAndSettle();
     expect(key.currentState!.included, {TagType.chinese});
     expect(key.currentState!.excluded, {TagType.official, TagType.hot});
 
     // 右键再次切换排除，取消排除。
     await tester.tap(
-      _pill(TagType.official),
+      _option(TagType.official),
       buttons: kSecondaryButton,
       kind: PointerDeviceKind.mouse,
     );
@@ -282,47 +341,48 @@ void main() {
     expect(key.currentState!.excluded, {TagType.hot});
 
     // 短按被排除的标签会移出排除而不加入包含。
-    await tester.tap(_pill(TagType.hot));
+    await tester.tap(_option(TagType.hot));
     await tester.pumpAndSettle();
     expect(key.currentState!.included, {TagType.chinese});
     expect(key.currentState!.excluded, isEmpty);
+    expect(
+      find.descendant(of: _trigger(), matching: find.text('标签 (1)')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
   for (final width in [320.0, 360.0, 393.0]) {
-    testWidgets('窄屏 ${width.toInt()}dp 横向滚动、不挤压不溢出', (tester) async {
+    testWidgets('窄屏 ${width.toInt()}dp 触发器与展开菜单均不溢出', (tester) async {
       final theme = _pigeonTheme(tester);
-      await _pumpBar(tester, width: width, theme: theme, compact: true);
-
-      expect(tester.takeException(), isNull);
-      final scroll = find.byType(SingleChildScrollView);
-      expect(scroll, findsOneWidget);
-      expect(
-        tester.widget<SingleChildScrollView>(scroll).scrollDirection,
-        Axis.horizontal,
+      await _pumpBar(
+        tester,
+        width: width,
+        theme: theme,
+        compact: true,
+        initialIncluded: const {TagType.hot, TagType.chinese},
       );
 
-      // 所有胶囊保持同样的高度且不被压扁。
-      final heights = <double>{};
-      for (final tag in TagType.values) {
-        final size = tester.getSize(_pill(tag));
-        heights.add(size.height);
-        expect(
-          size.width,
-          greaterThanOrEqualTo(56),
-          reason: '${tag.name} 不被压缩',
-        );
-      }
-      expect(heights, hasLength(1));
-      expect(heights.single, greaterThanOrEqualTo(44));
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(_trigger()).height, 44);
+      final triggerRect = tester.getRect(_trigger());
+      expect(triggerRect.left, greaterThanOrEqualTo(0));
+      expect(triggerRect.right, lessThanOrEqualTo(width));
 
-      // 横向滚动后最后一个标签完整落在视口内。
-      await tester.drag(scroll, const Offset(-4000, 0));
+      await _openMenu(tester);
+      expect(tester.takeException(), isNull);
+      final hotRect = tester.getRect(_option(TagType.hot));
+      expect(hotRect.left, greaterThanOrEqualTo(0));
+      expect(hotRect.right, lessThanOrEqualTo(width));
+
+      // 20 个标签时菜单内部滚动，滚到底部最后一项仍完整可见。
+      await tester.drag(_option(TagType.hot), const Offset(0, -1400));
       await tester.pumpAndSettle();
-      final last = _pill(TagType.blueRay);
-      expect(last, findsOneWidget);
-      expect(tester.getTopLeft(last).dx, greaterThanOrEqualTo(0));
-      expect(tester.getTopRight(last).dx, lessThanOrEqualTo(width + 0.01));
+      final lastRect = tester.getRect(_option(TagType.blueRay));
+      expect(lastRect.left, greaterThanOrEqualTo(0));
+      expect(lastRect.right, lessThanOrEqualTo(width));
+      expect(lastRect.top, greaterThanOrEqualTo(0));
+      expect(lastRect.bottom, lessThanOrEqualTo(800));
       expect(tester.takeException(), isNull);
     });
   }

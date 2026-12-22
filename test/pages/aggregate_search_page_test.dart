@@ -11,6 +11,7 @@ import 'package:pt_mate/providers/aggregate_search_provider.dart';
 import 'package:pt_mate/services/aggregate_search_service.dart';
 import 'package:pt_mate/services/settings/display_settings_manager.dart';
 import 'package:pt_mate/services/storage/storage_service.dart';
+import 'package:pt_mate/widgets/pigeon.dart';
 import 'package:pt_mate/widgets/torrent_list_item.dart';
 import 'package:pt_mate/widgets/torrent_swipe_actions.dart';
 import 'package:pt_mate/widgets/tag_filter_bar.dart';
@@ -382,7 +383,7 @@ void main() {
     expect(harness.currentState!.searchAvailable, isTrue);
   });
 
-  testWidgets('标签胶囊与收藏同样式并支持多选包含筛选', (tester) async {
+  testWidgets('聚合搜索标签筛选为排序式下拉菜单并支持多选包含筛选', (tester) async {
     final provider = AggregateSearchProvider();
     final service = _FakeAggregateSearchService();
     await _pumpView(tester, provider, service, keyword: '电影');
@@ -408,61 +409,67 @@ void main() {
     await _finishNotifications(tester);
     await tester.pump();
 
+    final trigger = find.byKey(const ValueKey('tag-filter-trigger'));
+    expect(provider.searchResults, hasLength(3));
+    expect(trigger, findsOneWidget);
+    expect(find.text('标签'), findsOneWidget);
+    expect(find.byKey(const ValueKey('tag-filter-hot')), findsNothing);
+    expect(tester.getSize(trigger).height, 44);
+
+    Material materialOf(Finder finder) => tester.widget<Material>(
+      find.descendant(of: finder, matching: find.byType(Material)).first,
+    );
+    final context = tester.element(trigger);
+    final scheme = Theme.of(context).colorScheme;
+    final triggerMaterial = materialOf(trigger);
+    expect(triggerMaterial.shape, isA<StadiumBorder>());
+    expect(
+      (triggerMaterial.shape! as StadiumBorder).side.color,
+      scheme.outlineVariant,
+    );
+    expect(triggerMaterial.color, scheme.surfaceContainerHighest);
+
+    await tester.tap(trigger);
+    await tester.pumpAndSettle();
     final hotPill = find.byKey(const ValueKey('tag-filter-hot'));
     final officialPill = find.byKey(const ValueKey('tag-filter-official'));
     final chinesePill = find.byKey(const ValueKey('tag-filter-chinese'));
-    expect(provider.searchResults, hasLength(3));
     expect(hotPill, findsOneWidget);
     expect(officialPill, findsOneWidget);
     expect(chinesePill, findsOneWidget);
-
-    Material materialOf(Finder pill) => tester.widget<Material>(
-      find.descendant(of: pill, matching: find.byType(Material)).first,
-    );
-    final context = tester.element(hotPill);
-    final scheme = Theme.of(context).colorScheme;
-    for (final pill in [hotPill, officialPill, chinesePill]) {
-      final material = materialOf(pill);
-      expect(material.shape! as StadiumBorder, isA<StadiumBorder>());
-      expect(
-        (material.shape! as StadiumBorder).side.color,
-        scheme.outlineVariant,
-      );
-      expect(
-        material.color == null ||
-            material.color == Colors.transparent ||
-            material.color == scheme.surfaceContainerLow,
-        isTrue,
-      );
-    }
-    Color? foregroundOf(Finder pill) =>
-        tester.widget<OutlinedButton>(pill).style?.foregroundColor?.resolve({});
-    expect(foregroundOf(hotPill), isNot(foregroundOf(officialPill)));
-    expect(foregroundOf(hotPill)!.r, greaterThan(foregroundOf(hotPill)!.b));
-    expect(
-      foregroundOf(officialPill)!.b,
-      greaterThan(foregroundOf(officialPill)!.r),
-    );
+    Color dotColor(Finder option) => tester
+        .widget<Icon>(
+          find.descendant(of: option, matching: find.byIcon(Icons.circle)),
+        )
+        .color!;
+    final hotDot = dotColor(hotPill);
+    final officialDot = dotColor(officialPill);
+    expect(hotDot, TagType.hot.color);
+    expect(officialDot, TagType.official.color);
+    expect(hotDot.r, greaterThan(hotDot.b));
+    expect(officialDot.b, greaterThan(officialDot.r));
 
     await tester.tap(hotPill);
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(provider.includedTags, {TagType.hot});
     expect(find.text('HOT 中字资源'), findsOneWidget);
     expect(find.text('仅 HOT 资源'), findsOneWidget);
     expect(find.text('仅中字资源'), findsNothing);
+    expect(chinesePill, findsOneWidget);
 
     await tester.tap(chinesePill);
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(provider.includedTags, {TagType.hot, TagType.chinese});
     expect(
-      find.descendant(of: hotPill, matching: find.byIcon(Icons.check_rounded)),
+      find.descendant(of: hotPill, matching: find.byType(PigeonCheck)),
       findsOneWidget,
     );
     expect(
-      find.descendant(
-        of: chinesePill,
-        matching: find.byIcon(Icons.check_rounded),
-      ),
+      find.descendant(of: chinesePill, matching: find.byType(PigeonCheck)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: trigger, matching: find.text('标签 (2)')),
       findsOneWidget,
     );
     expect(find.text('HOT 中字资源'), findsOneWidget);
@@ -472,7 +479,7 @@ void main() {
   });
 
   for (final width in [320.0, 360.0, 393.0]) {
-    testWidgets('聚合搜索标签栏在 ${width.toInt()}dp 宽下不溢出', (tester) async {
+    testWidgets('聚合搜索标签菜单在 ${width.toInt()}dp 宽下不溢出', (tester) async {
       final provider = AggregateSearchProvider();
       final service = _FakeAggregateSearchService();
       await _pumpView(tester, provider, service, keyword: '电影', width: width);
@@ -482,26 +489,27 @@ void main() {
 
       expect(find.byType(TagFilterBar), findsOneWidget);
       expect(tester.takeException(), isNull);
-      final scroll = find.descendant(
-        of: find.byType(TagFilterBar),
-        matching: find.byType(SingleChildScrollView),
-      );
-      expect(scroll, findsOneWidget);
-      expect(
-        tester.widget<SingleChildScrollView>(scroll).scrollDirection,
-        Axis.horizontal,
-      );
+      final trigger = find.byKey(const ValueKey('tag-filter-trigger'));
+      expect(trigger, findsOneWidget);
+      final triggerRect = tester.getRect(trigger);
+      expect(triggerRect.left, greaterThanOrEqualTo(0));
+      expect(triggerRect.right, lessThanOrEqualTo(width));
       expect(find.byTooltip('排序'), findsOneWidget);
 
-      await tester.drag(scroll, const Offset(-4000, 0));
+      await tester.tap(trigger);
       await tester.pumpAndSettle();
-      final last = find.byKey(const ValueKey('tag-filter-blueRay'));
-      expect(last, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('tag-filter-hot')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tag-filter-chinese')));
+      await tester.pumpAndSettle();
+      final optionRect = tester.getRect(
+        find.byKey(const ValueKey('tag-filter-chinese')),
+      );
+      expect(optionRect.left, greaterThanOrEqualTo(0));
+      expect(optionRect.right, lessThanOrEqualTo(width));
       expect(
-        tester.getTopRight(last).dx,
-        lessThanOrEqualTo(
-          tester.getTopRight(find.byType(TagFilterBar)).dx + 0.01,
-        ),
+        find.descendant(of: trigger, matching: find.text('标签 (2)')),
+        findsOneWidget,
       );
       expect(tester.takeException(), isNull);
     });

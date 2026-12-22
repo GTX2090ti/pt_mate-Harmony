@@ -1566,20 +1566,12 @@ class _HomePageState extends State<HomePage> {
                 Expanded(child: tags),
               ],
             )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          : Row(
               children: [
-                if (showCategory || showFavorites) ...[
-                  Row(
-                    children: [
-                      if (showCategory) Flexible(child: category),
-                      if (showCategory && showFavorites)
-                        const SizedBox(width: 6),
-                      if (showFavorites) favorites,
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                ],
+                if (showCategory) Flexible(child: category),
+                if (showCategory && showFavorites) const SizedBox(width: 6),
+                if (showFavorites) favorites,
+                if (showCategory || showFavorites) const SizedBox(width: 6),
                 tags,
               ],
             ),

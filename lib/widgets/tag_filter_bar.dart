@@ -4,16 +4,17 @@ import 'package:provider/provider.dart';
 
 import '../models/app_models.dart';
 import '../services/settings/display_settings_manager.dart';
+import '../services/theme/app_tokens.dart';
+import 'pigeon.dart';
+import 'pigeon_dropdown.dart';
 
 /// 标签过滤栏 Widget
 ///
-/// 提供标签的包含/排除筛选功能:
-/// - 短按: 在"未选择 ↔ 包含"之间切换，可同时选中多个标签
-/// - 长按/右键: 切换到"排除"状态，可同时排除多个标签
-///
-/// 每个标签都渲染成与首页「收藏」按钮一致的描边胶囊：纸面底色、
-/// outlineVariant 描边和 StadiumBorder 形状，标签自身的颜色保留在
-/// 文字与选中态上。标签较多时整行横向滚动，不挤压、不换行。
+/// 与「排序」/下载管理筛选栏一致的下拉菜单形态：
+/// - 收起时显示「标签」或「标签 (N)」胶囊触发器，已选标签时金色高亮
+/// - 展开后菜单内列出可见标签，保留每个标签自己的颜色标识
+/// - 短按菜单项：在"未选择 ↔ 包含"之间切换，可同时选中多个标签
+/// - 长按/右键菜单项：切换到"排除"状态，可同时排除多个标签
 class TagFilterBar extends StatelessWidget {
   /// 包含的标签集合
   final Set<TagType> includedTags;
@@ -53,25 +54,159 @@ class TagFilterBar extends StatelessWidget {
         .toList();
     if (allTags.isEmpty) return const SizedBox.shrink();
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    final selectedCount = includedTags.length + excludedTags.length;
+    final active = selectedCount > 0;
+    final label = active ? '标签 ($selectedCount)' : '标签';
+
+    return Padding(
       padding: padding ?? const EdgeInsets.fromLTRB(12.0, 0, 12.0, 8.0),
-      child: Row(
-        children: [
-          for (var i = 0; i < allTags.length; i++) ...[
-            if (i > 0) SizedBox(width: compact ? 6 : 8),
-            _TagFilterCapsule(
-              tag: allTags[i],
-              isIncluded: includedTags.contains(allTags[i]),
-              isExcluded: excludedTags.contains(allTags[i]),
-              compact: compact,
-              onTap: () => _handleTap(allTags[i]),
-              onLongPressExclude: () =>
-                  _handleExclude(allTags[i], haptic: true),
-              onSecondaryTapExclude: () => _handleExclude(allTags[i]),
-            ),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: MenuAnchor(
+          key: const ValueKey('tag-filter-menu-anchor'),
+          alignmentOffset: const Offset(0, 6),
+          consumeOutsideTap: true,
+          crossAxisUnconstrained: false,
+          style: _menuStyle(context),
+          menuChildren: [
+            _TagMenuHint(key: const ValueKey('tag-filter-menu-hint')),
+            for (final tag in allTags) _buildMenuItem(context, tag),
           ],
-        ],
+          builder: (context, controller, _) => _buildTrigger(
+            context,
+            controller: controller,
+            label: label,
+            active: active,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 下拉菜单共用样式：圆角 16、内边距 6、信鸽纸面底色，
+  /// 与下载管理筛选栏菜单保持一致。
+  MenuStyle _menuStyle(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final maxWidth = (screenWidth - 32).clamp(132.0, 280.0).toDouble();
+    return MenuStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(132, 0)),
+      maximumSize: WidgetStatePropertyAll(Size(maxWidth, 520)),
+      padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+      backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerLow),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
+      ),
+    );
+  }
+
+  /// 收起状态的胶囊触发器：高度与首页「收藏」按钮一致，
+  /// 未选中用纸面/容器底色和 outlineVariant 描边，选中后用金色高亮。
+  Widget _buildTrigger(
+    BuildContext context, {
+    required MenuController controller,
+    required String label,
+    required bool active,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final foreground = active ? PigeonPalette.ink : scheme.onSurface;
+    final pill = SizedBox(
+      key: const ValueKey('tag-filter-trigger'),
+      height: 44,
+      child: Material(
+        color: active ? PigeonPalette.gold : scheme.surfaceContainerHighest,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: active
+                ? PigeonPalette.ink.withValues(alpha: 0.28)
+                : scheme.outlineVariant,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.label_outlined, size: 16, color: foreground),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 14,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 3),
+                Icon(Icons.expand_more, size: 16, color: foreground),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return Tooltip(message: '标签筛选', child: pill);
+  }
+
+  Widget _buildMenuItem(BuildContext context, TagType tag) {
+    final scheme = Theme.of(context).colorScheme;
+    final isIncluded = includedTags.contains(tag);
+    final isExcluded = excludedTags.contains(tag);
+    final style = isExcluded
+        ? MenuItemButton.styleFrom(
+            visualDensity: VisualDensity.standard,
+            minimumSize: const Size(0, 48),
+            foregroundColor: scheme.error,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            backgroundColor: scheme.errorContainer.withValues(alpha: 0.45),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          )
+        : pigeonMenuStyle(context, isIncluded);
+
+    final item = MenuItemButton(
+      key: ValueKey('tag-filter-${tag.name}'),
+      onPressed: () => _handleTap(tag),
+      // 标签是多选，点选项后保持菜单展开，方便连续勾选。
+      closeOnActivate: false,
+      style: style,
+      leadingIcon: Icon(Icons.circle, size: 10, color: tag.color),
+      trailingIcon: isExcluded
+          ? Icon(Icons.cancel_outlined, size: 18, color: scheme.error)
+          : isIncluded
+          ? const PigeonCheck()
+          : null,
+      child: Text(
+        tag.content,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontWeight: isIncluded || isExcluded
+              ? FontWeight.w600
+              : FontWeight.w500,
+        ),
+      ),
+    );
+
+    return Semantics(
+      selected: isIncluded,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onLongPress: () => _handleExclude(tag, haptic: true),
+        onSecondaryTap: () => _handleExclude(tag),
+        child: item,
       ),
     );
   }
@@ -109,94 +244,19 @@ class TagFilterBar extends StatelessWidget {
   }
 }
 
-/// 单个标签的描边胶囊，尺寸、圆角、底色和描边与首页「收藏」
-/// OutlinedButton 保持一致，颜色沿用每个标签自己的强调色。
-class _TagFilterCapsule extends StatelessWidget {
-  const _TagFilterCapsule({
-    required this.tag,
-    required this.isIncluded,
-    required this.isExcluded,
-    required this.compact,
-    required this.onTap,
-    required this.onLongPressExclude,
-    required this.onSecondaryTapExclude,
-  });
-
-  final TagType tag;
-  final bool isIncluded;
-  final bool isExcluded;
-  final bool compact;
-  final VoidCallback onTap;
-  final VoidCallback onLongPressExclude;
-  final VoidCallback onSecondaryTapExclude;
+class _TagMenuHint extends StatelessWidget {
+  const _TagMenuHint({super.key});
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final isDark = scheme.brightness == Brightness.dark;
-    final tagColor = tag.color;
-
-    final Color foreground;
-    final Color? background;
-    final Color borderColor;
-    final IconData? icon;
-
-    if (isExcluded) {
-      background = scheme.errorContainer.withValues(alpha: 0.55);
-      foreground = scheme.error;
-      borderColor = scheme.error.withValues(alpha: 0.6);
-      icon = Icons.cancel_outlined;
-    } else if (isIncluded) {
-      // 选中态：标签色淡底 + 加深描边 + 勾选，不单靠底色区分状态。
-      background = Color.lerp(
-        scheme.surfaceContainerLow,
-        tagColor,
-        isDark ? 0.32 : 0.24,
-      );
-      foreground = Color.lerp(scheme.onSurface, tagColor, 0.5)!;
-      borderColor = tagColor.withValues(alpha: isDark ? 0.85 : 0.72);
-      icon = Icons.check_rounded;
-    } else {
-      // 未选中：与「收藏」按钮一致的纸面底色和 outlineVariant 描边。
-      background = null;
-      foreground = Color.lerp(
-        scheme.onSurface,
-        tagColor,
-        isDark ? 0.45 : 0.38,
-      )!;
-      borderColor = scheme.outlineVariant;
-      icon = null;
-    }
-
-    final button = OutlinedButton(
-      key: ValueKey('tag-filter-${tag.name}'),
-      onPressed: onTap,
-      onLongPress: onLongPressExclude,
-      style: OutlinedButton.styleFrom(
-        padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
-        backgroundColor: background,
-        foregroundColor: foreground,
-        side: BorderSide(color: borderColor),
-        shape: const StadiumBorder(),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 17, color: foreground),
-            const SizedBox(width: 6),
-          ],
-          Text(tag.content, maxLines: 1, softWrap: false),
-        ],
-      ),
-    );
-
-    return Semantics(
-      selected: isIncluded,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onSecondaryTap: onSecondaryTapExclude,
-        child: button,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      child: Text(
+        '点击多选包含 · 长按排除',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
       ),
     );
   }
