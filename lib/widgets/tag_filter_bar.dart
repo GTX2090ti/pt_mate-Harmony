@@ -8,8 +8,12 @@ import '../services/settings/display_settings_manager.dart';
 /// 标签过滤栏 Widget
 ///
 /// 提供标签的包含/排除筛选功能:
-/// - 短按: 在"未选择 ↔ 包含"之间切换
-/// - 长按/右键: 切换到"排除"状态
+/// - 短按: 在"未选择 ↔ 包含"之间切换，可同时选中多个标签
+/// - 长按/右键: 切换到"排除"状态，可同时排除多个标签
+///
+/// 每个标签都渲染成与首页「收藏」按钮一致的描边胶囊：纸面底色、
+/// outlineVariant 描边和 StadiumBorder 形状，标签自身的颜色保留在
+/// 文字与选中态上。标签较多时整行横向滚动，不挤压、不换行。
 class TagFilterBar extends StatelessWidget {
   /// 包含的标签集合
   final Set<TagType> includedTags;
@@ -53,163 +57,146 @@ class TagFilterBar extends StatelessWidget {
       scrollDirection: Axis.horizontal,
       padding: padding ?? const EdgeInsets.fromLTRB(12.0, 0, 12.0, 8.0),
       child: Row(
-        children: allTags.map((tag) {
-          final isIncluded = includedTags.contains(tag);
-          final isExcluded = excludedTags.contains(tag);
-
-          Color backgroundColor;
-          Color foregroundColor;
-          Color borderColor;
-          IconData? icon;
-
-          if (isIncluded) {
-            // 包含状态: 使用标签颜色的加深版本
-            backgroundColor = tag.color.withValues(alpha: 0.2);
-            foregroundColor = tag.color;
-            borderColor = tag.color.withValues(alpha: 0.6);
-            icon = Icons.check_circle_outline;
-          } else if (isExcluded) {
-            // 排除状态: 红色背景
-            backgroundColor = Theme.of(context).colorScheme.errorContainer
-                .withValues(alpha: 0.5);
-            foregroundColor = Theme.of(context).colorScheme.error;
-            borderColor = Theme.of(context).colorScheme.error
-                .withValues(alpha: 0.6);
-            icon = Icons.cancel_outlined;
-          } else {
-            // 未选中状态: 使用标签原本的颜色
-            backgroundColor = tag.color.withValues(alpha: 0.15);
-            foregroundColor = tag.color;
-            borderColor = tag.color.withValues(alpha: 0.3);
-          }
-
-          if (!isExcluded) {
-            final dark = Theme.of(context).brightness == Brightness.dark;
-            backgroundColor = Color.lerp(
-              Colors.white,
-              tag.color,
-              isIncluded ? .56 : .32,
-            )!;
-            foregroundColor = Color.lerp(
-              const Color(0xff071128),
-              tag.color,
-              .26,
-            )!;
-            borderColor = isIncluded
-                ? foregroundColor
-                : dark
-                ? Colors.transparent
-                : Colors.white60;
-          }
-          final chip = AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 8 : 12,
-              vertical: compact ? 4 : 6,
+        children: [
+          for (var i = 0; i < allTags.length; i++) ...[
+            if (i > 0) SizedBox(width: compact ? 6 : 8),
+            _TagFilterCapsule(
+              tag: allTags[i],
+              isIncluded: includedTags.contains(allTags[i]),
+              isExcluded: excludedTags.contains(allTags[i]),
+              compact: compact,
+              onTap: () => _handleTap(allTags[i]),
+              onLongPressExclude: () =>
+                  _handleExclude(allTags[i], haptic: true),
+              onSecondaryTapExclude: () => _handleExclude(allTags[i]),
             ),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color.lerp(
-                    backgroundColor,
-                    Colors.white,
-                    isExcluded ? 0 : .22,
-                  )!,
-                  backgroundColor,
-                ],
-              ),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x22101e46),
-                  blurRadius: 3,
-                  offset: Offset(0, 2),
-                ),
-              ],
-              borderRadius: BorderRadius.circular(compact ? 7 : 8),
-              border: Border.all(color: borderColor, width: compact ? 1 : 1.5),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: compact ? 14 : 16, color: foregroundColor),
-                  SizedBox(width: compact ? 3 : 4),
-                ],
-                Text(
-                  tag.content,
-                  style: TextStyle(
-                    color: foregroundColor,
-                    fontSize: compact ? 12 : 13,
-                    fontWeight: (isIncluded || isExcluded)
-                        ? FontWeight.bold
-                        : FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          );
-          return Padding(
-            padding: EdgeInsets.only(right: compact ? 5 : 8),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              // 短按: 在未选择↔包含之间切换
-              onTap: () {
-                final newIncluded = Set<TagType>.from(includedTags);
-                final newExcluded = Set<TagType>.from(excludedTags);
+          ],
+        ],
+      ),
+    );
+  }
 
-                if (isIncluded) {
-                  newIncluded.remove(tag);
-                } else if (isExcluded) {
-                  newExcluded.remove(tag);
-                } else {
-                  newIncluded.add(tag);
-                }
+  /// 短按: 在未选择 ↔ 包含之间切换，不会清空其他已选标签。
+  void _handleTap(TagType tag) {
+    final newIncluded = Set<TagType>.from(includedTags);
+    final newExcluded = Set<TagType>.from(excludedTags);
 
-                onIncludedChanged(newIncluded);
-                onExcludedChanged(newExcluded);
-              },
-              // 长按: 切换到排除状态
-              onLongPress: () {
-                HapticFeedback.mediumImpact();
-                final newIncluded = Set<TagType>.from(includedTags);
-                final newExcluded = Set<TagType>.from(excludedTags);
+    if (newIncluded.contains(tag)) {
+      newIncluded.remove(tag);
+    } else if (newExcluded.contains(tag)) {
+      newExcluded.remove(tag);
+    } else {
+      newIncluded.add(tag);
+    }
 
-                newIncluded.remove(tag);
-                if (isExcluded) {
-                  newExcluded.remove(tag);
-                } else {
-                  newExcluded.add(tag);
-                }
+    onIncludedChanged(newIncluded);
+    onExcludedChanged(newExcluded);
+  }
 
-                onIncludedChanged(newIncluded);
-                onExcludedChanged(newExcluded);
-              },
-              // 鼠标右键: 切换到排除状态
-              onSecondaryTap: () {
-                final newIncluded = Set<TagType>.from(includedTags);
-                final newExcluded = Set<TagType>.from(excludedTags);
+  /// 长按/右键: 切换到排除状态，不会清空其他已选或已排除标签。
+  void _handleExclude(TagType tag, {bool haptic = false}) {
+    if (haptic) {
+      HapticFeedback.mediumImpact();
+    }
+    final newIncluded = Set<TagType>.from(includedTags)..remove(tag);
+    final newExcluded = Set<TagType>.from(excludedTags);
+    if (!newExcluded.remove(tag)) {
+      newExcluded.add(tag);
+    }
 
-                newIncluded.remove(tag);
-                if (isExcluded) {
-                  newExcluded.remove(tag);
-                } else {
-                  newExcluded.add(tag);
-                }
+    onIncludedChanged(newIncluded);
+    onExcludedChanged(newExcluded);
+  }
+}
 
-                onIncludedChanged(newIncluded);
-                onExcludedChanged(newExcluded);
-              },
-              child: compact
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: chip,
-                    )
-                  : chip,
-            ),
-          );
-        }).toList(),
+/// 单个标签的描边胶囊，尺寸、圆角、底色和描边与首页「收藏」
+/// OutlinedButton 保持一致，颜色沿用每个标签自己的强调色。
+class _TagFilterCapsule extends StatelessWidget {
+  const _TagFilterCapsule({
+    required this.tag,
+    required this.isIncluded,
+    required this.isExcluded,
+    required this.compact,
+    required this.onTap,
+    required this.onLongPressExclude,
+    required this.onSecondaryTapExclude,
+  });
+
+  final TagType tag;
+  final bool isIncluded;
+  final bool isExcluded;
+  final bool compact;
+  final VoidCallback onTap;
+  final VoidCallback onLongPressExclude;
+  final VoidCallback onSecondaryTapExclude;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = scheme.brightness == Brightness.dark;
+    final tagColor = tag.color;
+
+    final Color foreground;
+    final Color? background;
+    final Color borderColor;
+    final IconData? icon;
+
+    if (isExcluded) {
+      background = scheme.errorContainer.withValues(alpha: 0.55);
+      foreground = scheme.error;
+      borderColor = scheme.error.withValues(alpha: 0.6);
+      icon = Icons.cancel_outlined;
+    } else if (isIncluded) {
+      // 选中态：标签色淡底 + 加深描边 + 勾选，不单靠底色区分状态。
+      background = Color.lerp(
+        scheme.surfaceContainerLow,
+        tagColor,
+        isDark ? 0.32 : 0.24,
+      );
+      foreground = Color.lerp(scheme.onSurface, tagColor, 0.5)!;
+      borderColor = tagColor.withValues(alpha: isDark ? 0.85 : 0.72);
+      icon = Icons.check_rounded;
+    } else {
+      // 未选中：与「收藏」按钮一致的纸面底色和 outlineVariant 描边。
+      background = null;
+      foreground = Color.lerp(
+        scheme.onSurface,
+        tagColor,
+        isDark ? 0.45 : 0.38,
+      )!;
+      borderColor = scheme.outlineVariant;
+      icon = null;
+    }
+
+    final button = OutlinedButton(
+      key: ValueKey('tag-filter-${tag.name}'),
+      onPressed: onTap,
+      onLongPress: onLongPressExclude,
+      style: OutlinedButton.styleFrom(
+        padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
+        backgroundColor: background,
+        foregroundColor: foreground,
+        side: BorderSide(color: borderColor),
+        shape: const StadiumBorder(),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 17, color: foreground),
+            const SizedBox(width: 6),
+          ],
+          Text(tag.content, maxLines: 1, softWrap: false),
+        ],
+      ),
+    );
+
+    return Semantics(
+      selected: isIncluded,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onSecondaryTap: onSecondaryTapExclude,
+        child: button,
       ),
     );
   }

@@ -751,16 +751,116 @@ void main() {
     expect(search.invocations, isEmpty);
   });
 
+  testWidgets('首页标签栏与收藏按钮同为描边胶囊且可多选筛选', (tester) async {
+    final appState = _FakeAppState(_site('site-a', '站点 A'));
+    final search = _FakeHomeSearchExecutor();
+    await _pumpHome(tester, appState, search, width: 393);
+    final both = _item(
+      'both',
+      '双标签资源',
+      tags: const [TagType.hot, TagType.chinese],
+    );
+    final hotOnly = _item('hot', '仅HOT资源', tags: const [TagType.hot]);
+    final official = _item('official', '仅官方资源', tags: const [TagType.official]);
+    search.invocations.single.complete(items: [both, hotOnly, official]);
+    await tester.pumpAndSettle();
+
+    final favorite = find.widgetWithText(OutlinedButton, '收藏');
+    final hot = find.byKey(const ValueKey('tag-filter-hot'));
+    final chinese = find.byKey(const ValueKey('tag-filter-chinese'));
+    final officialPill = find.byKey(const ValueKey('tag-filter-official'));
+    expect(favorite, findsOneWidget);
+    expect(hot, findsOneWidget);
+    expect(chinese, findsOneWidget);
+
+    Material materialOf(Finder button) => tester.widget<Material>(
+      find.descendant(of: button, matching: find.byType(Material)).first,
+    );
+    final favoriteMaterial = materialOf(favorite);
+    final hotMaterial = materialOf(hot);
+    expect(favoriteMaterial.shape, isA<StadiumBorder>());
+    expect(hotMaterial.shape, isA<StadiumBorder>());
+    expect(
+      (hotMaterial.shape! as StadiumBorder).side,
+      (favoriteMaterial.shape! as StadiumBorder).side,
+    );
+    expect(hotMaterial.color, favoriteMaterial.color);
+    expect(tester.getSize(hot).height, tester.getSize(favorite).height);
+
+    // 各标签保留自己的颜色：HOT 偏暖、官方偏冷。
+    Color? foregroundOf(Finder pill) =>
+        tester.widget<OutlinedButton>(pill).style?.foregroundColor?.resolve({});
+    final hotForeground = foregroundOf(hot)!;
+    final officialForeground = foregroundOf(officialPill)!;
+    expect(hotForeground, isNot(officialForeground));
+    expect(hotForeground.r, greaterThan(hotForeground.b));
+    expect(officialForeground.b, greaterThan(officialForeground.r));
+
+    await tester.tap(hot);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: hot, matching: find.byIcon(Icons.check_rounded)),
+      findsOneWidget,
+    );
+    expect(find.text('双标签资源'), findsOneWidget);
+    expect(find.text('仅HOT资源'), findsOneWidget);
+    expect(find.text('仅官方资源'), findsNothing);
+
+    await tester.tap(chinese);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: chinese, matching: find.byIcon(Icons.check_rounded)),
+      findsOneWidget,
+    );
+    // 多选同时生效：同时包含 HOT 和中字的资源才保留。
+    expect(find.text('双标签资源'), findsOneWidget);
+    expect(find.text('仅HOT资源'), findsNothing);
+    expect(find.text('仅官方资源'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [320.0, 360.0, 393.0]) {
+    testWidgets('首页标签胶囊在 ${width.toInt()}dp 宽下不挤压不溢出', (tester) async {
+      final appState = _FakeAppState(_site('site-a', '站点 A'));
+      final search = _FakeHomeSearchExecutor();
+      await _pumpHome(tester, appState, search, width: width);
+      search.invocations.single.complete(items: [_item('a', '资源')]);
+      await tester.pumpAndSettle();
+
+      final bar = find.byType(TagFilterBar);
+      final scroll = find.descendant(
+        of: bar,
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(scroll, findsOneWidget);
+      expect(
+        tester.widget<SingleChildScrollView>(scroll).scrollDirection,
+        Axis.horizontal,
+      );
+      expect(
+        tester.getSize(find.byKey(const ValueKey('tag-filter-hot'))).height,
+        greaterThanOrEqualTo(40),
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.drag(scroll, const Offset(-4000, 0));
+      await tester.pumpAndSettle();
+      final last = find.byKey(const ValueKey('tag-filter-blueRay'));
+      expect(last, findsOneWidget);
+      expect(tester.getTopLeft(last).dx, greaterThanOrEqualTo(0));
+      expect(tester.getTopRight(last).dx, lessThanOrEqualTo(width + 0.01));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('当前站点列表多选时顶栏显示已选种子数', (tester) async {
     final site = _site('site-a', '站点 A');
     final appState = _FakeAppState(site);
     final search = _FakeHomeSearchExecutor();
     await _pumpHome(tester, appState, search);
-    search.invocations.single.complete(items: [
-      _item('t1', '种子一'),
-      _item('t2', '种子二'),
-      _item('t3', '种子三'),
-    ]);
+    search.invocations.single.complete(
+      items: [_item('t1', '种子一'), _item('t2', '种子二'), _item('t3', '种子三')],
+    );
     await tester.pumpAndSettle();
 
     // 平时顶栏显示站点名
@@ -876,7 +976,13 @@ SiteConfig _site(String id, String name, {String firstCategory = '第一分类'}
   );
 }
 
-TorrentItem _item(String id, String name, {String? imdb, String? douban}) {
+TorrentItem _item(
+  String id,
+  String name, {
+  String? imdb,
+  String? douban,
+  List<TagType> tags = const [],
+}) {
   return TorrentItem(
     id: id,
     name: name,
@@ -891,6 +997,7 @@ TorrentItem _item(String id, String name, {String? imdb, String? douban}) {
     cover: '',
     imdbRating: imdb,
     doubanRating: douban,
+    tags: tags,
   );
 }
 

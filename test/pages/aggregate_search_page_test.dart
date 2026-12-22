@@ -381,6 +381,131 @@ void main() {
     expect(provider.searchErrors, {'site-b': '超时'});
     expect(harness.currentState!.searchAvailable, isTrue);
   });
+
+  testWidgets('标签胶囊与收藏同样式并支持多选包含筛选', (tester) async {
+    final provider = AggregateSearchProvider();
+    final service = _FakeAggregateSearchService();
+    await _pumpView(tester, provider, service, keyword: '电影');
+    final both = _resultItem(
+      siteId: 'site-a',
+      torrentId: '1',
+      name: 'HOT 中字资源',
+      tags: const [TagType.hot, TagType.chinese],
+    );
+    final hotOnly = _resultItem(
+      siteId: 'site-a',
+      torrentId: '2',
+      name: '仅 HOT 资源',
+      tags: const [TagType.hot],
+    );
+    final chineseOnly = _resultItem(
+      siteId: 'site-b',
+      torrentId: '3',
+      name: '仅中字资源',
+      tags: const [TagType.chinese],
+    );
+    service.invocations.single.complete(items: [both, hotOnly, chineseOnly]);
+    await _finishNotifications(tester);
+    await tester.pump();
+
+    final hotPill = find.byKey(const ValueKey('tag-filter-hot'));
+    final officialPill = find.byKey(const ValueKey('tag-filter-official'));
+    final chinesePill = find.byKey(const ValueKey('tag-filter-chinese'));
+    expect(provider.searchResults, hasLength(3));
+    expect(hotPill, findsOneWidget);
+    expect(officialPill, findsOneWidget);
+    expect(chinesePill, findsOneWidget);
+
+    Material materialOf(Finder pill) => tester.widget<Material>(
+      find.descendant(of: pill, matching: find.byType(Material)).first,
+    );
+    final context = tester.element(hotPill);
+    final scheme = Theme.of(context).colorScheme;
+    for (final pill in [hotPill, officialPill, chinesePill]) {
+      final material = materialOf(pill);
+      expect(material.shape! as StadiumBorder, isA<StadiumBorder>());
+      expect(
+        (material.shape! as StadiumBorder).side.color,
+        scheme.outlineVariant,
+      );
+      expect(
+        material.color == null ||
+            material.color == Colors.transparent ||
+            material.color == scheme.surfaceContainerLow,
+        isTrue,
+      );
+    }
+    Color? foregroundOf(Finder pill) =>
+        tester.widget<OutlinedButton>(pill).style?.foregroundColor?.resolve({});
+    expect(foregroundOf(hotPill), isNot(foregroundOf(officialPill)));
+    expect(foregroundOf(hotPill)!.r, greaterThan(foregroundOf(hotPill)!.b));
+    expect(
+      foregroundOf(officialPill)!.b,
+      greaterThan(foregroundOf(officialPill)!.r),
+    );
+
+    await tester.tap(hotPill);
+    await tester.pump();
+    expect(provider.includedTags, {TagType.hot});
+    expect(find.text('HOT 中字资源'), findsOneWidget);
+    expect(find.text('仅 HOT 资源'), findsOneWidget);
+    expect(find.text('仅中字资源'), findsNothing);
+
+    await tester.tap(chinesePill);
+    await tester.pump();
+    expect(provider.includedTags, {TagType.hot, TagType.chinese});
+    expect(
+      find.descendant(of: hotPill, matching: find.byIcon(Icons.check_rounded)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: chinesePill,
+        matching: find.byIcon(Icons.check_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('HOT 中字资源'), findsOneWidget);
+    expect(find.text('仅 HOT 资源'), findsNothing);
+    expect(find.text('仅中字资源'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [320.0, 360.0, 393.0]) {
+    testWidgets('聚合搜索标签栏在 ${width.toInt()}dp 宽下不溢出', (tester) async {
+      final provider = AggregateSearchProvider();
+      final service = _FakeAggregateSearchService();
+      await _pumpView(tester, provider, service, keyword: '电影', width: width);
+      // 空结果只验证筛选区在窄屏下的布局，不引入列表项自身的宽度约束。
+      service.invocations.single.complete();
+      await _finishNotifications(tester);
+
+      expect(find.byType(TagFilterBar), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final scroll = find.descendant(
+        of: find.byType(TagFilterBar),
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(scroll, findsOneWidget);
+      expect(
+        tester.widget<SingleChildScrollView>(scroll).scrollDirection,
+        Axis.horizontal,
+      );
+      expect(find.byTooltip('排序'), findsOneWidget);
+
+      await tester.drag(scroll, const Offset(-4000, 0));
+      await tester.pumpAndSettle();
+      final last = find.byKey(const ValueKey('tag-filter-blueRay'));
+      expect(last, findsOneWidget);
+      expect(
+        tester.getTopRight(last).dx,
+        lessThanOrEqualTo(
+          tester.getTopRight(find.byType(TagFilterBar)).dx + 0.01,
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
 
 Future<GlobalKey<_HarnessState>> _pumpView(
@@ -389,8 +514,9 @@ Future<GlobalKey<_HarnessState>> _pumpView(
   AggregateSearchService service, {
   String keyword = '',
   StorageService? storage,
+  double width = 393,
 }) async {
-  tester.view.physicalSize = const Size(393, 852);
+  tester.view.physicalSize = Size(width, 852);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -495,6 +621,7 @@ AggregateSearchResultItem _resultItem({
   required String torrentId,
   required String name,
   int sizeBytes = 1024,
+  List<TagType> tags = const [],
 }) => AggregateSearchResultItem(
   siteId: siteId,
   siteName: siteId,
@@ -510,6 +637,7 @@ AggregateSearchResultItem _resultItem({
     createdDate: DateTime(2026),
     imageList: const [],
     cover: '',
+    tags: tags,
   ),
 );
 
