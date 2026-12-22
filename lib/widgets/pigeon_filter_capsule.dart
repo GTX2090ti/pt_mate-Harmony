@@ -32,15 +32,15 @@ class PigeonFilterCapsule extends StatelessWidget {
   final double? width;
 
   static const double height = 44;
-  static const double iconSize = 16;
-  static const double trailingIconSize = 14;
-  static const double horizontalPadding = 8;
-  static const double contentGap = 4;
+  static const double iconSize = 14;
+  static const double trailingIconSize = 12;
+  static const double horizontalPadding = 6;
+  static const double contentGap = 3;
   static const double trailingGap = 2;
-  static const double fontSize = 14;
+  static const double fontSize = 12;
 
-  /// 等宽筛选按钮的统一基准宽度，可容纳「标签 (10)」。
-  static const double preferredWidth = 118;
+  /// 等宽筛选按钮的统一基准宽度，紧凑并可容纳「标签 (10)」。
+  static const double preferredWidth = 94;
 
   static Color foregroundColor(BuildContext context, bool active) =>
       active ? PigeonPalette.ink : Theme.of(context).colorScheme.onSurface;
@@ -109,6 +109,7 @@ class PigeonFilterCapsule extends StatelessWidget {
         color: foreground,
         fontSize: fontSize,
         fontWeight: FontWeight.w700,
+        letterSpacing: 0,
       ),
     );
     return Material(

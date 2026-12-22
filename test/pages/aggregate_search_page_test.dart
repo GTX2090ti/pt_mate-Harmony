@@ -527,6 +527,7 @@ void main() {
     final scheme = Theme.of(tester.element(trigger)).colorScheme;
     final expectedWidth = tester.getSize(trigger).width;
     expect(expectedWidth, PigeonFilterCapsule.preferredWidth);
+    expect(expectedWidth, inInclusiveRange(84, 96));
     for (final capsule in [trigger, free, sort]) {
       expect(tester.getSize(capsule).height, 44);
       expect(tester.getSize(capsule).width, expectedWidth);
@@ -534,7 +535,7 @@ void main() {
       final label = tester.widget<Text>(
         find.descendant(of: capsule, matching: find.byType(Text)),
       );
-      expect(label.style?.fontSize, 14);
+      expect(label.style?.fontSize, PigeonFilterCapsule.fontSize);
       expect(label.style?.fontWeight, FontWeight.w700);
       expect(materialOf(capsule).color, scheme.surfaceContainerHighest);
       expect(shapeOf(capsule).side.color, scheme.outlineVariant);

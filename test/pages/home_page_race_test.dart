@@ -796,6 +796,7 @@ void main() {
       expectedWidth,
       greaterThanOrEqualTo(PigeonFilterCapsule.preferredWidth),
     );
+    expect(expectedWidth, inInclusiveRange(84, 96));
     for (final button in [category, favorite, trigger]) {
       expect(tester.getSize(button).height, 44);
       expect(tester.getSize(button).width, expectedWidth);
@@ -806,7 +807,7 @@ void main() {
       final label = tester.widget<Text>(
         find.descendant(of: button, matching: find.byType(Text)),
       );
-      expect(label.style?.fontSize, 14);
+      expect(label.style?.fontSize, PigeonFilterCapsule.fontSize);
       expect(label.style?.fontWeight, FontWeight.w700);
       expect(label.style?.color, scheme.onSurface);
     }
