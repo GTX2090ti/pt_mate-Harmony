@@ -234,22 +234,40 @@ class _QbCategoryTagSectionState extends State<_QbCategoryTagSection> {
     }
   }
 
-  Future<void> _editCategoryPath(String category, String currentPath) async {
-    final newPath = await _promptText(
-      '「$category」的保存路径',
-      initial: currentPath,
-      hint: '留空表示使用默认保存路径',
-      allowEmpty: true,
+  Future<void> _editCategory(String category, String currentPath) async {
+    final result = await showDialog<CategoryEditResult>(
+      context: context,
+      builder: (_) => CategoryEditDialog(
+        initialName: category,
+        initialPath: currentPath,
+        existingNames: _categories.keys.toSet(),
+      ),
     );
-    if (newPath == null || newPath == currentPath) return;
+    if (result == null) return;
+    final newName = result.name;
+    final newPath = result.savePath;
+    if (newName == category && newPath == currentPath) return;
+    if (newName == category) {
+      await _run(
+        () => DownloaderService.instance.setCategorySavePath(
+          config: widget.config,
+          password: widget.password,
+          category: category,
+          savePath: newPath,
+        ),
+        newPath.isEmpty ? '已恢复默认保存路径' : '保存路径已更新',
+      );
+      return;
+    }
     await _run(
-      () => DownloaderService.instance.setCategorySavePath(
+      () => DownloaderService.instance.renameCategory(
         config: widget.config,
         password: widget.password,
-        category: category,
+        oldName: category,
+        newName: newName,
         savePath: newPath,
       ),
-      newPath.isEmpty ? '已恢复默认保存路径' : '保存路径已更新',
+      '分类已重命名为「$newName」',
     );
   }
 
@@ -361,8 +379,8 @@ class _QbCategoryTagSectionState extends State<_QbCategoryTagSection> {
               children: [
                 IconButton(
                   icon: const Icon(Icons.edit_outlined, size: 20),
-                  tooltip: '修改保存路径',
-                  onPressed: () => _editCategoryPath(entry.key, entry.value),
+                  tooltip: '编辑分类',
+                  onPressed: () => _editCategory(entry.key, entry.value),
                 ),
                 IconButton(
                   icon: const Icon(
@@ -375,7 +393,7 @@ class _QbCategoryTagSectionState extends State<_QbCategoryTagSection> {
                 ),
               ],
             ),
-            onTap: () => _editCategoryPath(entry.key, entry.value),
+            onTap: () => _editCategory(entry.key, entry.value),
           ),
         if (_tags.isNotEmpty)
           const Padding(
@@ -408,6 +426,114 @@ class _QbCategoryTagSectionState extends State<_QbCategoryTagSection> {
           onTap: _addAction,
         ),
         const SizedBox(height: 4),
+      ],
+    );
+  }
+}
+
+/// 分类编辑对话框的返回值：新名称与保存路径（均已 trim）。
+class CategoryEditResult {
+  const CategoryEditResult({required this.name, required this.savePath});
+
+  final String name;
+  final String savePath;
+}
+
+/// 分类编辑对话框：同时修改分类名称与保存路径。
+class CategoryEditDialog extends StatefulWidget {
+  const CategoryEditDialog({
+    super.key,
+    required this.initialName,
+    required this.initialPath,
+    this.existingNames = const <String>{},
+  });
+
+  final String initialName;
+  final String initialPath;
+
+  /// 当前已存在的分类名，用于拦截重名（原名除外）。
+  final Set<String> existingNames;
+
+  @override
+  State<CategoryEditDialog> createState() => _CategoryEditDialogState();
+}
+
+class _CategoryEditDialogState extends State<CategoryEditDialog> {
+  late final TextEditingController _nameController;
+  late final TextEditingController _pathController;
+  String? _nameError;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialName);
+    _pathController = TextEditingController(text: widget.initialPath);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _pathController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      setState(() => _nameError = '分类名称不能为空');
+      return;
+    }
+    if (name != widget.initialName && widget.existingNames.contains(name)) {
+      setState(() => _nameError = '已存在同名分类');
+      return;
+    }
+    Navigator.pop(
+      context,
+      CategoryEditResult(
+        name: name,
+        savePath: _pathController.text.trim(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('编辑分类'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('category-edit-name'),
+            controller: _nameController,
+            autofocus: true,
+            onChanged: (_) {
+              if (_nameError != null) setState(() => _nameError = null);
+            },
+            decoration: InputDecoration(
+              border: const OutlineInputBorder(),
+              labelText: '分类名称',
+              errorText: _nameError,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('category-edit-path'),
+            controller: _pathController,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              labelText: '保存路径',
+              hintText: '留空表示使用默认保存路径',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('保存')),
       ],
     );
   }

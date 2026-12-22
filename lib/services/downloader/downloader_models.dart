@@ -715,6 +715,23 @@ class RssRule {
     );
   }
 
+  RssRule copyWith({String? assignedCategory}) {
+    return RssRule(
+      name: name,
+      enabled: enabled,
+      mustContain: mustContain,
+      mustNotContain: mustNotContain,
+      useRegex: useRegex,
+      affectedFeeds: affectedFeeds,
+      ignoreDays: ignoreDays,
+      lastMatch: lastMatch,
+      savePath: savePath,
+      assignedCategory: assignedCategory ?? this.assignedCategory,
+      assignedTags: assignedTags,
+      episodeFilter: episodeFilter,
+    );
+  }
+
   Map<String, dynamic> toRuleJson() {
     return {
       'enabled': enabled,

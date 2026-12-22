@@ -1023,13 +1023,125 @@ class QbittorrentClient
   ///
   /// qBittorrent 的 WebAPI 从未支持重命名分类（`editCategory` 只接受
   /// `category` + `savePath`，4.6/5.0 还强制要求 `savePath`），
-  /// 因此这里只做保存路径的修改。
+  /// 改名走 [renameCategory] 的迁移流程。
   @override
   Future<void> setCategorySavePath(String category, String savePath) async {
     await _request('POST', '/torrents/editCategory', body: {
       'category': category,
       'savePath': savePath,
     });
+  }
+
+  /// 修改分类名称（可选同时更新保存路径）。
+  ///
+  /// qBittorrent WebAPI 没有重命名端点，只能按「新建新分类 → 把旧分类下的任务
+  /// 批量改到新分类 → 迁移引用旧名的 RSS 规则 → 删除旧分类」模拟；任一步失败
+  /// 都按相反顺序回滚，避免留下半改名状态。
+  Future<void> renameCategory(
+    String oldName,
+    String newName, {
+    String? savePath,
+  }) async {
+    final oldCategory = oldName.trim();
+    final newCategory = newName.trim();
+    if (newCategory.isEmpty) {
+      throw Exception('分类名称不能为空');
+    }
+    if (oldCategory == newCategory) {
+      if (savePath != null) {
+        await setCategorySavePath(oldCategory, savePath);
+      }
+      return;
+    }
+
+    // 先完成所有只读检查，确认可行后再开始写入，失败时不留下半成品
+    final categories = await getCategoryDetails();
+    if (!categories.containsKey(oldCategory)) {
+      throw Exception('分类「$oldCategory」不存在');
+    }
+    if (categories.containsKey(newCategory)) {
+      throw Exception('分类「$newCategory」已存在');
+    }
+    final targetPath = savePath ?? categories[oldCategory] ?? '';
+    final hashes = await _getCategoryHashes(oldCategory);
+    final rssRules = await getRssRules();
+    final affectedRules = rssRules
+        .where((rule) => rule.assignedCategory == oldCategory)
+        .toList();
+
+    var created = false;
+    var movedTasks = false;
+    final updatedRules = <RssRule>[];
+    try {
+      await createCategory(newCategory, savePath: targetPath);
+      created = true;
+      if (hashes.isNotEmpty) {
+        // setCategory 可能只生效了一部分，先标记需要回滚再发请求
+        movedTasks = true;
+        await setCategory(hashes, newCategory);
+      }
+      for (final rule in affectedRules) {
+        updatedRules.add(rule);
+        await setRssRule(
+          rule.name,
+          rule.copyWith(assignedCategory: newCategory),
+        );
+      }
+      await deleteCategory(oldCategory);
+    } catch (e) {
+      final rollbackErrors = <String>[];
+      for (final rule in updatedRules.reversed) {
+        try {
+          await setRssRule(rule.name, rule);
+        } catch (_) {
+          rollbackErrors.add('恢复 RSS 规则「${rule.name}」失败');
+        }
+      }
+      if (movedTasks) {
+        try {
+          await setCategory(hashes, oldCategory);
+        } catch (_) {
+          rollbackErrors.add('任务分类回滚失败');
+        }
+      }
+      if (created) {
+        try {
+          await deleteCategory(newCategory);
+        } catch (_) {
+          rollbackErrors.add('删除新分类「$newCategory」失败');
+        }
+      }
+      final detail = _readableError(e);
+      if (rollbackErrors.isEmpty) {
+        throw Exception('分类改名失败，已回滚：$detail');
+      }
+      throw Exception(
+        '分类改名失败：$detail（回滚未完全成功：${rollbackErrors.join('；')}）',
+      );
+    }
+  }
+
+  Future<List<String>> _getCategoryHashes(String category) async {
+    final response = await _request(
+      'GET',
+      '/torrents/info',
+      body: {'category': category},
+    );
+    final data = response.data;
+    if (data is! List) return const [];
+    return [
+      for (final item in data)
+        if (item is Map &&
+            item['hash'] is String &&
+            (item['hash'] as String).isNotEmpty)
+          item['hash'] as String,
+    ];
+  }
+
+  String _readableError(Object e) {
+    final text = e.toString();
+    const prefix = 'Exception: ';
+    return text.startsWith(prefix) ? text.substring(prefix.length) : text;
   }
 
   /// 获取任务的连接节点（Peers）列表

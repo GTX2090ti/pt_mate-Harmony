@@ -176,6 +176,125 @@ class _FakeHttpClientAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// 有状态的分类 / RSS 假服务端：按请求维护分类、任务分类与 RSS 规则。
+class _CategoryStateAdapter implements HttpClientAdapter {
+  _CategoryStateAdapter({
+    Map<String, String>? categories,
+    List<Map<String, dynamic>>? torrents,
+    Map<String, Map<String, dynamic>>? rssRules,
+  }) : categories = {...?categories},
+       torrents = [...?torrents],
+       rssRules = {...?rssRules};
+
+  final Map<String, String> categories;
+  final List<Map<String, dynamic>> torrents;
+  final Map<String, Map<String, dynamic>> rssRules;
+  final List<_RecordedRequest> requests = [];
+
+  /// 命中的端点只失败一次，方便回滚路径继续正常执行。
+  final Set<String> failOnce = {};
+
+  ResponseBody _json(Object body) => ResponseBody.fromString(
+        jsonEncode(body),
+        200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(
+      _RecordedRequest(
+        options.method,
+        options.path,
+        Map<String, dynamic>.from(options.headers),
+        options.data,
+        Map<String, dynamic>.from(options.queryParameters),
+      ),
+    );
+    final path = options.path;
+    if (path.endsWith('/auth/login')) {
+      return ResponseBody.fromString(
+        'Ok.',
+        200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.formUrlEncodedContentType],
+          'set-cookie': ['cookie_id=cat; HttpOnly; path=/'],
+        },
+      );
+    }
+    for (final suffix in failOnce) {
+      if (path.endsWith(suffix)) {
+        failOnce.remove(suffix);
+        return ResponseBody.fromString('Internal Server Error', 500);
+      }
+    }
+
+    final data = options.data;
+    final form = data is Map ? data : const <dynamic, dynamic>{};
+
+    if (path.endsWith('/torrents/categories')) {
+      return _json({
+        for (final entry in categories.entries)
+          entry.key: {'name': entry.key, 'savePath': entry.value},
+      });
+    }
+    if (path.endsWith('/torrents/info')) {
+      final category = options.queryParameters['category'] as String?;
+      final list = category == null
+          ? torrents
+          : torrents.where((t) => t['category'] == category).toList();
+      return _json(list);
+    }
+    if (path.endsWith('/torrents/createCategory')) {
+      final name = form['category'] as String;
+      categories[name] = (form['savePath'] as String?) ?? '';
+      return ResponseBody.fromString('', 204);
+    }
+    if (path.endsWith('/torrents/editCategory')) {
+      categories[form['category'] as String] = form['savePath'] as String;
+      return ResponseBody.fromString('', 204);
+    }
+    if (path.endsWith('/torrents/setCategory')) {
+      final hashes = (form['hashes'] as String).split('|').toSet();
+      final category = form['category'] as String;
+      for (final torrent in torrents) {
+        if (hashes.contains(torrent['hash'])) {
+          torrent['category'] = category;
+        }
+      }
+      return ResponseBody.fromString('', 204);
+    }
+    if (path.endsWith('/torrents/removeCategories')) {
+      for (final name in (form['categories'] as String).split('|')) {
+        categories.remove(name);
+      }
+      return ResponseBody.fromString('', 204);
+    }
+    if (path.endsWith('/rss/rules')) {
+      return _json(rssRules);
+    }
+    if (path.endsWith('/rss/setRule')) {
+      final name = form['ruleName'] as String;
+      rssRules[name] =
+          jsonDecode(form['ruleDef'] as String) as Map<String, dynamic>;
+      return ResponseBody.fromString('', 204);
+    }
+    if (options.method == 'POST') {
+      return ResponseBody.fromString('', 204);
+    }
+    throw UnsupportedError('Unexpected request: ${options.method} $path');
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 /// 业务接口恒 403、登录恒成功：用来验证 403 重登不会无限递归。
 class _AlwaysForbiddenAdapter implements HttpClientAdapter {
   int loginCount = 0;
@@ -391,6 +510,175 @@ void main() {
       expect(adapter.requests.last.form['category'], 'tv');
       expect(adapter.requests.last.form.containsKey('savePath'), isTrue);
       expect(adapter.requests.last.form['savePath'], '');
+    });
+
+    test(
+        'renames category by migrating torrents and rss rules then removing old',
+        () async {
+      final adapter = _CategoryStateAdapter(
+        categories: {'movies': '/data/movies', 'keep': '/data/keep'},
+        torrents: [
+          {'hash': 'h1', 'category': 'movies'},
+          {'hash': 'h2', 'category': 'movies'},
+          {'hash': 'h3', 'category': 'keep'},
+        ],
+        rssRules: {
+          'mv-rule': {
+            'enabled': true,
+            'mustContain': '1080p',
+            'assignedCategory': 'movies',
+          },
+          'keep-rule': {
+            'enabled': true,
+            'mustContain': '4k',
+            'assignedCategory': 'keep',
+          },
+        },
+      );
+      final dio = Dio()..httpClientAdapter = adapter;
+      final client = QbittorrentClient(
+        config: buildConfig(),
+        password: 'secret',
+        dio: dio,
+      );
+
+      await client.renameCategory('movies', 'films', savePath: '/data/films');
+
+      expect(adapter.categories, {
+        'keep': '/data/keep',
+        'films': '/data/films',
+      });
+      expect(
+        adapter.torrents.map((t) => '${t['hash']}:${t['category']}'),
+        ['h1:films', 'h2:films', 'h3:keep'],
+      );
+      expect(adapter.rssRules['mv-rule']!['assignedCategory'], 'films');
+      expect(adapter.rssRules['mv-rule']!['mustContain'], '1080p');
+      expect(adapter.rssRules['keep-rule']!['assignedCategory'], 'keep');
+
+      final writes = adapter.requests
+          .where((r) => r.method == 'POST')
+          .map((r) => r.path.split('/').last)
+          .where((p) => p != 'login')
+          .toList();
+      expect(writes, [
+        'createCategory',
+        'setCategory',
+        'setRule',
+        'removeCategories',
+      ]);
+      final create = adapter.requests.firstWhere(
+        (r) => r.path.endsWith('/torrents/createCategory'),
+      );
+      expect(create.form['category'], 'films');
+      expect(create.form['savePath'], '/data/films');
+      final setCategory = adapter.requests.firstWhere(
+        (r) => r.path.endsWith('/torrents/setCategory'),
+      );
+      expect(setCategory.form['hashes'], 'h1|h2');
+      expect(setCategory.form['category'], 'films');
+    });
+
+    test('rolls back category rename when migrating torrents fails', () async {
+      final adapter = _CategoryStateAdapter(
+        categories: {'movies': '/data/movies', 'keep': '/data/keep'},
+        torrents: [
+          {'hash': 'h1', 'category': 'movies'},
+          {'hash': 'h2', 'category': 'movies'},
+        ],
+        rssRules: {
+          'mv-rule': {'assignedCategory': 'movies'},
+        },
+      )..failOnce.add('/torrents/setCategory');
+      final dio = Dio()..httpClientAdapter = adapter;
+      final client = QbittorrentClient(
+        config: buildConfig(),
+        password: 'secret',
+        dio: dio,
+      );
+
+      await expectLater(
+        client.renameCategory('movies', 'films'),
+        throwsA(
+          predicate(
+            (e) => e.toString().contains('分类改名失败，已回滚'),
+          ),
+        ),
+      );
+
+      expect(adapter.categories, {
+        'movies': '/data/movies',
+        'keep': '/data/keep',
+      });
+      expect(adapter.torrents.map((t) => t['category']), ['movies', 'movies']);
+      expect(adapter.rssRules['mv-rule']!['assignedCategory'], 'movies');
+    });
+
+    test(
+        'rolls back migrated torrents and rss rules when removing old category fails',
+        () async {
+      final adapter = _CategoryStateAdapter(
+        categories: {'movies': '/data/movies'},
+        torrents: [
+          {'hash': 'h1', 'category': 'movies'},
+        ],
+        rssRules: {
+          'mv-rule': {'assignedCategory': 'movies'},
+        },
+      )..failOnce.add('/torrents/removeCategories');
+      final dio = Dio()..httpClientAdapter = adapter;
+      final client = QbittorrentClient(
+        config: buildConfig(),
+        password: 'secret',
+        dio: dio,
+      );
+
+      await expectLater(
+        client.renameCategory('movies', 'films'),
+        throwsA(
+          predicate((e) => e.toString().contains('已回滚')),
+        ),
+      );
+
+      expect(adapter.categories, {'movies': '/data/movies'});
+      expect(adapter.torrents.single['category'], 'movies');
+      expect(adapter.rssRules['mv-rule']!['assignedCategory'], 'movies');
+    });
+
+    test('rejects invalid category rename before writing anything', () async {
+      final adapter = _CategoryStateAdapter(
+        categories: {'movies': '/data/movies', 'tv': '/data/tv'},
+        torrents: const [],
+        rssRules: const {},
+      );
+      final dio = Dio()..httpClientAdapter = adapter;
+      final client = QbittorrentClient(
+        config: buildConfig(),
+        password: 'secret',
+        dio: dio,
+      );
+
+      await expectLater(
+        client.renameCategory('movies', 'tv'),
+        throwsA(predicate((e) => e.toString().contains('已存在'))),
+      );
+      await expectLater(
+        client.renameCategory('nope', 'films'),
+        throwsA(predicate((e) => e.toString().contains('不存在'))),
+      );
+      await expectLater(
+        client.renameCategory('movies', '   '),
+        throwsA(predicate((e) => e.toString().contains('不能为空'))),
+      );
+      expect(
+        adapter.requests
+            .where((r) => r.method == 'POST' && !r.path.endsWith('/auth/login')),
+        isEmpty,
+      );
+
+      // 名称没变时只走 editCategory 更新保存路径
+      await client.renameCategory('movies', 'movies', savePath: '/data/new');
+      expect(adapter.categories['movies'], '/data/new');
     });
 
     test('reads single-torrent raw info for the overview tab', () async {

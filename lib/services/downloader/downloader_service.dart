@@ -419,6 +419,37 @@ class DownloaderService {
     ).setCategorySavePath(category, savePath);
   }
 
+  /// 编辑分类：改名（可选同时改保存路径）。目前只有 qBittorrent 支持。
+  ///
+  /// 名称变化时由客户端执行迁移流程并在失败时回滚；成功后通过配置变更流
+  /// 通知下载任务页刷新，使任务上的分类与筛选栏分类选项同步更新。
+  Future<void> renameCategory({
+    required DownloaderConfig config,
+    required String password,
+    required String oldName,
+    required String newName,
+    required String savePath,
+  }) async {
+    final client = DownloaderFactory.getClient(
+      config: config,
+      password: password,
+    );
+    if (client is! QbittorrentClient) {
+      throw Exception('当前下载器（${config.type.displayName}）不支持修改分类名称');
+    }
+    if (oldName.trim() == newName.trim()) {
+      await _managementClient(
+        config,
+        password,
+        feature: DownloaderFeature.categorySavePath,
+        featureLabel: '分类保存路径',
+      ).setCategorySavePath(oldName, savePath);
+      return;
+    }
+    await client.renameCategory(oldName, newName, savePath: savePath);
+    notifyConfigChanged(config.id);
+  }
+
   /// 新建标签
   Future<void> createTags({
     required DownloaderConfig config,
