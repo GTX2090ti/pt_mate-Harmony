@@ -61,13 +61,8 @@ flutter build hap --release
 - [网站配置指南](./docs/sites/SITE_CONFIGURATION_GUIDE.md)
 - [支持网站清单](./docs/sites/SUPPORTED_SITES.md)
 - [Server 后端说明](./server/README.md)
-- [ohos-v1.2.1 备份导出修复](./docs/changelog/fixes/ohos-v1.2.1-备份导出修复.md)
-- [ohos-v1.2.21 下载失败修复](./docs/changelog/fixes/ohos-v1.2.21-下载失败修复.md)
-- [ohos-v2.0 发布说明](./docs/changelog/release-notes/ohos-v2.0.md)
-- [ohos-v2.1 发布说明](./docs/changelog/release-notes/ohos-v2.1.md)
-- [ohos-v2.3 发布说明](./docs/changelog/release-notes/ohos-v2.3.md)
-- [修改记录（2026-09）](./docs/changelog/monthly/pt_mate_修改记录_2026-09.md)
-- [英文原版介绍（归档）](./docs/archive/readme/README-EN.md) · [旧中文介绍（归档）](./docs/archive/readme/README-zh-CN.md)
+- [已修复的问题清单](./docs/changelog/FIXED_ISSUES.md)
+- 近期发布说明：[ohos-v2.3（当前）](./docs/changelog/release-notes/ohos-v2.3.md) · [ohos-v2.1](./docs/changelog/release-notes/ohos-v2.1.md) · [ohos-v2.0](./docs/changelog/release-notes/ohos-v2.0.md)
 
 ## 许可
 

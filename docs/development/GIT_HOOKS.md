@@ -111,13 +111,13 @@ hook 用的是裸命令 `dart format`。在本次复核所在的 Qoder Bash 会�
 
 ## 6. 文档漂移复核
 
-> 下表记录 2026-10-17 的复核结果；2026-12-15 整理文档时已修正开发指南和归档 README 的位置。保留此节用于说明两类 hook 配置的区别。
+> 下表记录 2026-10-17 的复核结果；2026-12-15 整理文档时已修正开发指南；旧版归档 README 已在后续文档清理中删除。保留此节用于说明两类 hook 配置的区别。
 
 同一个 hook，当时仓库里有三套互相不一致的说法：
 
 | 位置 | 内容 | 状态 |
 | --- | --- | --- |
-| [旧版中文 README：开发 Hooks](../archive/readme/README-zh-CN.md#开发-hooks)、[旧版英文 README：Development Hooks](../archive/readme/README-EN.md#development-hooks) | 「本仓库使用版本化的 Git hook…克隆后执行一次 `git config core.hooksPath .githooks`」 | 由 `fcffadb` 写入，但所在 README 现已移至 `docs/archive/readme/`，不再出现在主文档路径上 |
+| 旧版中文 / 英文 README：开发 Hooks（归档稿已删除，见 Git 历史） | 「本仓库使用版本化的 Git hook…克隆后执行一次 `git config core.hooksPath .githooks`」 | 由 `fcffadb` 写入，但所在的旧版 README 已不在主文档路径上，相关归档文件也已在文档整理中删除 |
 | `README.md`（仓库根） | `grep -i hook` 无任何命中 | 2026-12-15 复核时，根 README 仍未直接介绍 hook；统一入口在文档中心和开发指南 |
 | [开发指南](DEVELOPMENT_GUIDE.md) | 曾写「可选：在 `.git/hooks/pre-commit` 添加自动更新脚本」 | **已修正**：2026-12 整理后改为说明 `.githooks/` + `core.hooksPath`；旧写法指本地、不版本化的 `.git/hooks/`，两者不是同一套机制 |
 

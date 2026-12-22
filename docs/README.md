@@ -14,8 +14,7 @@ docs/
 ├── changelog/
 │   ├── monthly/              # 按月修改记录及导出副本
 │   ├── fixes/                # 专项问题复盘与修复记录
-│   └── release-notes/        # 版本发布说明
-└── archive/                  # 旧 README、历史报告与替代原稿
+│   └── release-notes/        # 版本发布说明（近期 3.0.0 系列）
 ```
 
 `server/` 的后端文档仍随代码放在 [`server/README.md`](../server/README.md) 和 [`server/migrations/`](../server/migrations/README.md)；早期 Conductor 规划保留在 [`conductor/`](../conductor/index.md)。
@@ -58,29 +57,24 @@ docs/
 
 ### 发布说明
 
-- [ohos-v1.2.0](./changelog/release-notes/ohos-v1.2.0.md)：种子详情四标签、文件管理、qBittorrent 与筛选改进。
-- [ohos-v1.2.1](./changelog/release-notes/ohos-v1.2.1.md)：备份导出修复的发布摘要。
-- [ohos-v1.2.21](./changelog/release-notes/ohos-v1.2.21.md)：下载链路修复摘要（2.29.10+273）。
 - [ohos-v2.0](./changelog/release-notes/ohos-v2.0.md)：同步上游 v3.0.0 信鸽视觉并完成鸿蒙适配（3.0.0+275）。
 - [ohos-v2.1](./changelog/release-notes/ohos-v2.1.md)：下载管理筛选栏改版、U2 封面与取消收藏回归修复（3.0.0+281）。
-- [ohos-v2.3](./changelog/release-notes/ohos-v2.3.md)：免费中心同步信鸽样式、种子详情页全屏骨架屏（3.0.0+283）。
+- [ohos-v2.3](./changelog/release-notes/ohos-v2.3.md)：免费中心同步信鸽样式、种子详情页全屏骨架屏（3.0.0+283，当前版本）。
 
-根 README 的[「已修复的问题」](../README.md#已修复的问题)指向上述[已修复的问题清单](./changelog/FIXED_ISSUES.md)；早期发布说明保留在以上目录，不再逐版搬运到首页。
+更早的 ohos-v1.2.x 发布说明已清理，其修复内容见[已修复的问题清单](./changelog/FIXED_ISSUES.md)与对应修复专题。根 README 的[「已修复的问题」](../README.md#已修复的问题)指向[已修复的问题清单](./changelog/FIXED_ISSUES.md)；早期发布说明不再搬运到首页。
 
 ## 归档
 
 归档内容只用于追溯，不再随现行功能更新，其中的平台、数量、路径和命令可能已经过时。
 
-- [旧版英文 README](./archive/readme/README-EN.md)
-- [旧版中文 README](./archive/readme/README-zh-CN.md)
-- [docs 整理报告（2026-11）](./archive/DOCS_MAINTENANCE_REPORT.md)
-- [ohos-v1.2.1 修复说明原稿](./archive/ohos-v1.2.1-修复说明-原稿.md)：与修复专题同源的早期长文，含当时的产物校验信息。
 - [Conductor 早期规划资料](../conductor/index.md)：2026 年初的产品、工作流与任务计划快照，非当前执行规范。
+
+早期版本的归档 README、docs 整理报告和修复说明原稿已删除，如需追溯可查阅 Git 历史。
 
 ## 维护约定
 
 - 新用户文档放入 `user/`，开发与工程实践放入 `development/`，站点适配和单站说明放入 `sites/`，接口协议放入 `api/`。
-- 按月汇总放入 `changelog/monthly/`，专项复盘放入 `changelog/fixes/`，单版本发布说明放入 `changelog/release-notes/`；被替代的原稿和一次性整理报告放入 `archive/`。
+- 按月汇总放入 `changelog/monthly/`，专项复盘放入 `changelog/fixes/`，单版本发布说明放入 `changelog/release-notes/`；过时的旧版说明与一次性报告直接删除，需要追溯时查 Git 历史。
 - 新增或移动文档后，同步更新本索引、根 README、应用内文档链接及受影响的相对路径。
 - 新增 / 删除 `assets/sites/*.json` 后运行 `./generate_sites_manifest.sh`，并同步更新 [支持网站清单](./sites/SUPPORTED_SITES.md)。
 - 发布新版本时，按根 [AGENTS.md](../AGENTS.md) 的要求同步根 README 版本与修复摘要、`docs/user/FEATURES.md`、`pubspec.yaml` 和 `ohos/local.properties`。
