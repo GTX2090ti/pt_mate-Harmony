@@ -6,7 +6,13 @@ import 'package:flutter/material.dart';
 class FullScreenImageViewer extends StatefulWidget {
   final Uint8List imageData;
 
-  const FullScreenImageViewer.memory({super.key, required this.imageData});
+  final Widget? caption;
+
+  const FullScreenImageViewer.memory({
+    super.key,
+    required this.imageData,
+    this.caption,
+  });
 
   @override
   State<FullScreenImageViewer> createState() => _FullScreenImageViewerState();
@@ -74,24 +80,37 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
 
   @override
   Widget build(BuildContext context) {
+    final image = Center(
+      child: GestureDetector(
+        onDoubleTapDown: (details) => _onDoubleTapAt(details.localPosition),
+        child: InteractiveViewer(
+          transformationController: _transformationController,
+          minScale: 0.5,
+          maxScale: 5.0,
+          boundaryMargin: const EdgeInsets.all(double.infinity),
+          constrained: true,
+          clipBehavior: Clip.none,
+          child: _buildImage(),
+        ),
+      ),
+    );
     return GestureDetector(
       onTap: () => Navigator.of(context).pop(),
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: Center(
-          child: GestureDetector(
-            onDoubleTapDown: (details) => _onDoubleTapAt(details.localPosition),
-            child: InteractiveViewer(
-              transformationController: _transformationController,
-              minScale: 0.5,
-              maxScale: 5.0,
-              boundaryMargin: const EdgeInsets.all(double.infinity),
-              constrained: true,
-              clipBehavior: Clip.none,
-              child: _buildImage(),
-            ),
-          ),
-        ),
+        body: widget.caption == null
+            ? image
+            : Stack(
+                alignment: Alignment.bottomCenter,
+                children: [
+                  ClipRect(child: image),
+                  SafeArea(
+                    top: false,
+                    minimum: const EdgeInsets.only(bottom: 24),
+                    child: widget.caption!,
+                  ),
+                ],
+              ),
       ),
     );
   }
