@@ -189,6 +189,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('应用图标选项紧凑展示且两选项对齐', (tester) async {
+    mockAppIcon((call) async => <String, Object>{'current': 'pigeon'});
+    await pumpSettings(tester);
+    await scrollToAppIcon(tester);
+
+    final legacyPreview = find.byKey(const ValueKey('app-icon-preview-legacy'));
+    final pigeonPreview = find.byKey(const ValueKey('app-icon-preview-pigeon'));
+    expect(tester.getSize(legacyPreview), const Size(44, 44));
+    expect(tester.getSize(pigeonPreview), const Size(44, 44));
+    expect(
+      tester.getTopLeft(legacyPreview).dy,
+      tester.getTopLeft(pigeonPreview).dy,
+    );
+
+    final legacyTile = find.byKey(const ValueKey('app-icon-choice-legacy'));
+    final pigeonTile = find.byKey(const ValueKey('app-icon-choice-pigeon'));
+    expect(tester.getSize(legacyTile).height, lessThanOrEqualTo(64));
+    expect(
+      tester.getSize(legacyTile).height,
+      tester.getSize(pigeonTile).height,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('原生读取状态失败时展示可读错误并使用默认新图标', (tester) async {
     mockAppIcon((call) async {
       if (call.method == 'getState') {

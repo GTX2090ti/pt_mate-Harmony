@@ -519,7 +519,7 @@ class _AppIconCardState extends State<_AppIconCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final hintStyle = theme.textTheme.bodySmall?.copyWith(
-      fontSize: 12,
+      fontSize: 11,
       color: theme.colorScheme.onSurfaceVariant,
     );
     return Card(
@@ -527,15 +527,15 @@ class _AppIconCardState extends State<_AppIconCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Row(
               children: [
                 Icon(
                   Icons.apps_outlined,
-                  size: 22,
+                  size: 20,
                   color: theme.colorScheme.onSurface,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -543,56 +543,56 @@ class _AppIconCardState extends State<_AppIconCard> {
                       Text(
                         '应用图标',
                         style: theme.textTheme.titleMedium?.copyWith(
-                          fontSize: 15,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 1),
                       Text('切换桌面显示的应用图标', style: hintStyle),
                     ],
                   ),
                 ),
                 if (_loading || _busy)
                   const SizedBox(
-                    width: 18,
-                    height: 18,
+                    width: 16,
+                    height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
               ],
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                for (final choice in AppIconChoice.values)
+                for (var i = 0; i < AppIconChoice.values.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
                   Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: _AppIconChoiceTile(
-                        choice: choice,
-                        selected: _current == choice,
-                        onTap: (_busy || _loading)
-                            ? null
-                            : () => _select(choice),
-                      ),
+                    child: _AppIconChoiceTile(
+                      choice: AppIconChoice.values[i],
+                      selected: _current == AppIconChoice.values[i],
+                      onTap: (_busy || _loading)
+                          ? null
+                          : () => _select(AppIconChoice.values[i]),
                     ),
                   ),
+                ],
               ],
             ),
           ),
-          const Divider(indent: 16, endIndent: 16),
+          const Divider(height: 1, indent: 16, endIndent: 16),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
                   Icons.info_outline,
-                  size: 16,
+                  size: 14,
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     '切换后桌面图标立即变更；若系统未刷新，请重启应用或返回桌面查看。',
@@ -604,22 +604,22 @@ class _AppIconCardState extends State<_AppIconCard> {
           ),
           if (_error != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
                     Icons.error_outline,
-                    size: 16,
+                    size: 14,
                     color: theme.colorScheme.error,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       _error!,
                       key: const ValueKey('app-icon-error'),
                       style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12,
+                        fontSize: 11,
                         color: theme.colorScheme.error,
                       ),
                     ),
@@ -647,7 +647,7 @@ class _AppIconChoiceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final radius = BorderRadius.circular(16);
+    final radius = BorderRadius.circular(12);
     return Semantics(
       selected: selected,
       button: true,
@@ -657,11 +657,14 @@ class _AppIconChoiceTile extends StatelessWidget {
         key: ValueKey('app-icon-choice-${choice.id}'),
         borderRadius: radius,
         onTap: onTap,
-        child: Column(
-          children: [
-            AspectRatio(
-              aspectRatio: 1,
-              child: Container(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          child: Row(
+            children: [
+              Container(
+                key: ValueKey('app-icon-preview-${choice.id}'),
+                width: 44,
+                height: 44,
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   borderRadius: radius,
@@ -673,7 +676,7 @@ class _AppIconChoiceTile extends StatelessWidget {
                     color: selected
                         ? PigeonPalette.gold
                         : theme.colorScheme.outlineVariant,
-                    width: selected ? 3 : .7,
+                    width: selected ? 2.5 : .7,
                   ),
                 ),
                 child: Stack(
@@ -687,33 +690,51 @@ class _AppIconChoiceTile extends StatelessWidget {
                         choice == AppIconChoice.legacy
                             ? Icons.text_fields
                             : Icons.flutter_dash,
-                        size: 36,
+                        size: 24,
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                     if (selected)
                       const Positioned(
-                        top: 7,
-                        right: 7,
-                        child: PigeonCheck(size: 22),
+                        top: 2,
+                        right: 2,
+                        child: PigeonCheck(size: 16),
                       ),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              choice.label,
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-            ),
-            Text(
-              choice.subtitle,
-              style: TextStyle(
-                fontSize: 12,
-                color: theme.colorScheme.onSurfaceVariant,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      choice.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        height: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      choice.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.2,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
