@@ -1619,20 +1619,34 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
   }
 
   /// 筛选栏下拉菜单共用样式：圆角 16、内边距 6、信鸽纸面底色。
-  MenuStyle _filterMenuStyle(ColorScheme scheme) => MenuStyle(
-    minimumSize: const WidgetStatePropertyAll(Size(132, 0)),
-    maximumSize: const WidgetStatePropertyAll(Size(160, 520)),
-    padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
-    backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerLow),
-    shape: WidgetStatePropertyAll(
-      RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: scheme.outlineVariant),
+  /// 宽度下限让状态/排序等短菜单保持一致，上限随屏幕放宽以容纳较长的
+  /// 分类/标签名；配合 [crossAxisUnconstrained] 关闭，尺寸才会真正生效，
+  /// 超出上限的选项文字在 [_filterMenuOptionText] 里单行省略。
+  MenuStyle _filterMenuStyle(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final maxWidth = (screenWidth - 32).clamp(132.0, 280.0).toDouble();
+    return MenuStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(132, 0)),
+      maximumSize: WidgetStatePropertyAll(Size(maxWidth, 520)),
+      padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+      backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerLow),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
-  /// 筛选栏里的下拉胶囊控件：状态筛选和排序共用同一套触发器与菜单样式。
+  /// 下拉菜单选项文字：单行显示，超长时以省略号收尾，避免被面板边缘硬裁切。
+  Widget _filterMenuOptionText(String label) =>
+      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis);
+
+  /// 筛选栏里的下拉胶囊控件：分类、标签、状态筛选和排序共用同一套触发器
+  /// 与菜单样式。关闭 crossAxisUnconstrained，让 MenuStyle 的 min/max
+  /// 尺寸作用于整个菜单面板，而不是把超宽内容在 160dp 处硬裁掉。
   Widget _buildFilterMenuPill({
     required Key key,
     required IconData icon,
@@ -1645,7 +1659,8 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
     return MenuAnchor(
       alignmentOffset: const Offset(0, 6),
       consumeOutsideTap: true,
-      style: _filterMenuStyle(Theme.of(context).colorScheme),
+      crossAxisUnconstrained: false,
+      style: _filterMenuStyle(context),
       menuChildren: menuChildren,
       builder: (context, controller, _) => _buildFilterPill(
         key: key,
@@ -1677,7 +1692,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
           onPressed: () => _applyCategoryFilter(const []),
           style: pigeonMenuStyle(context, _categoryFilter.isEmpty),
           trailingIcon: _categoryFilter.isEmpty ? const PigeonCheck() : null,
-          child: const Text('全部'),
+          child: _filterMenuOptionText('全部'),
         ),
         for (final entry in counts.entries)
           MenuItemButton(
@@ -1692,7 +1707,9 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
             trailingIcon: _categoryFilter.contains(entry.key)
                 ? const PigeonCheck()
                 : null,
-            child: Text('${_optionLabel(entry.key)} (${entry.value})'),
+            child: _filterMenuOptionText(
+              '${_optionLabel(entry.key)} (${entry.value})',
+            ),
           ),
       ],
     );
@@ -1719,7 +1736,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
             },
             style: pigeonMenuStyle(context, _statusFilter == filter),
             trailingIcon: _statusFilter == filter ? const PigeonCheck() : null,
-            child: Text(filter.label),
+            child: _filterMenuOptionText(filter.label),
           ),
       ],
     );
@@ -1752,7 +1769,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
             onPressed: () => setState(() => _sortField = field),
             style: pigeonMenuStyle(context, _sortField == field),
             trailingIcon: _sortField == field ? const PigeonCheck() : null,
-            child: Text(field.label),
+            child: _filterMenuOptionText(field.label),
           ),
         const Divider(),
         for (final ascending in [true, false])
@@ -1763,7 +1780,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
             trailingIcon: _sortAscending == ascending
                 ? const PigeonCheck()
                 : null,
-            child: Text(ascending ? '升序' : '降序'),
+            child: _filterMenuOptionText(ascending ? '升序' : '降序'),
           ),
       ],
     );
@@ -1788,7 +1805,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
           onPressed: () => _applyTagFilter(const []),
           style: pigeonMenuStyle(context, _tagFilter.isEmpty),
           trailingIcon: _tagFilter.isEmpty ? const PigeonCheck() : null,
-          child: const Text('全部'),
+          child: _filterMenuOptionText('全部'),
         ),
         for (final entry in counts.entries)
           MenuItemButton(
@@ -1800,7 +1817,7 @@ class _DownloadTasksPageState extends State<DownloadTasksPage> {
             trailingIcon: _tagFilter.contains(entry.key)
                 ? const PigeonCheck()
                 : null,
-            child: Text('${entry.key} (${entry.value})'),
+            child: _filterMenuOptionText('${entry.key} (${entry.value})'),
           ),
       ],
     );

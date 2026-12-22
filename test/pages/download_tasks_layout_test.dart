@@ -634,4 +634,194 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  for (final width in [320.0, 360.0, 393.0]) {
+    testWidgets('分类/标签下拉不被 160dp 上限硬裁切，长名称完整显示或单行省略 $width', (tester) async {
+      const longCategory = '动画电影高清收藏';
+      const longTag = '这是一个很长的标签名字测试';
+      const overlongTag = 'a-very-long-tag-name-that-should-ellipsize';
+      await _pumpPage(
+        tester,
+        width: width,
+        tasks: [
+          _task(
+            hash: 'a',
+            name: '长名称任务',
+            category: longCategory,
+            tags: [longTag, '短标签', overlongTag],
+          ),
+          _task(hash: 'b', name: '普通任务', category: '本子', tags: ['短标签']),
+        ],
+      );
+
+      // 四个筛选菜单都必须关闭横向无约束，MenuStyle 的最小/最大宽度
+      // 才会作用在面板本身，而不是把超宽内容在面板边缘直接裁掉。
+      final anchors = <MenuAnchor>[];
+      for (final key in _filterKeys) {
+        final pill = find.byKey(ValueKey(key));
+        final anchor = find.ancestor(
+          of: pill,
+          matching: find.byType(MenuAnchor),
+        );
+        expect(anchor, findsOneWidget);
+        anchors.add(tester.widget<MenuAnchor>(anchor));
+      }
+      for (final anchor in anchors) {
+        expect(anchor.crossAxisUnconstrained, isFalse);
+        expect(
+          anchor.style!.minimumSize!.resolve({})!.width,
+          closeTo(132, .01),
+        );
+        expect(
+          anchor.style!.maximumSize!.resolve({})!.width,
+          greaterThanOrEqualTo(160),
+        );
+      }
+
+      Finder itemOf(String key) => find.byKey(ValueKey(key));
+
+      void expectItemInsideScreen(Finder item) {
+        final rect = tester.getRect(item);
+        expect(rect.left, greaterThanOrEqualTo(0), reason: '$item 越出左侧');
+        expect(rect.right, lessThanOrEqualTo(width), reason: '$item 越出右侧');
+        expect(rect.height, closeTo(48, .5));
+      }
+
+      void expectSingleLineEllipsis(Text textWidget, String label) {
+        expect(textWidget.maxLines, 1);
+        expect(textWidget.overflow, TextOverflow.ellipsis);
+        expect(textWidget.data, label);
+      }
+
+      Map<String, double> optionWidths(Iterable<String> keys) => {
+        for (final key in keys) key: tester.getRect(itemOf(key)).width,
+      };
+
+      // —— 分类：最长分类名完整显示，面板可超过旧的 160dp 上限，且不越屏 ——
+      await tester.tap(find.byKey(const ValueKey('download-category-filter')));
+      await tester.pumpAndSettle();
+      const categoryKeys = [
+        'download-category-option-all',
+        'download-category-option-$longCategory',
+        'download-category-option-本子',
+        'download-category-option-uncategorized',
+      ];
+      for (final key in categoryKeys) {
+        expectItemInsideScreen(itemOf(key));
+      }
+      final categoryWidths = optionWidths(categoryKeys);
+      // 同一面板里所有选项等宽，且比旧 160dp 上限下的可用宽度更宽
+      expect(categoryWidths.values.toSet().length, 1);
+      expect(categoryWidths.values.first, greaterThan(160 - 12));
+      final longCategoryText = tester.widget<Text>(
+        find.descendant(
+          of: itemOf('download-category-option-$longCategory'),
+          matching: find.text('$longCategory (1)'),
+        ),
+      );
+      expectSingleLineEllipsis(longCategoryText, '$longCategory (1)');
+      final longCategoryParagraph = tester.renderObject<RenderParagraph>(
+        find.text('$longCategory (1)'),
+      );
+      expect(
+        longCategoryParagraph.didExceedMaxLines,
+        isFalse,
+        reason: '长分类名不应被截断',
+      );
+      final longCategoryTextRect = tester.getRect(
+        find.text('$longCategory (1)'),
+      );
+      final longCategoryItemRect = tester.getRect(
+        itemOf('download-category-option-$longCategory'),
+      );
+      expect(
+        longCategoryTextRect.left,
+        greaterThanOrEqualTo(longCategoryItemRect.left),
+      );
+      expect(
+        longCategoryTextRect.right,
+        lessThanOrEqualTo(longCategoryItemRect.right),
+      );
+      await tester.tapAt(Offset(width / 2, 820));
+      await tester.pumpAndSettle();
+
+      // —— 标签：长标签名完整显示，超长标签单行省略，不硬裁切、不越屏 ——
+      await tester.tap(find.byKey(const ValueKey('download-tag-filter')));
+      await tester.pumpAndSettle();
+      final tagKeys = [
+        'download-tag-option-all',
+        'download-tag-option-$longTag',
+        'download-tag-option-短标签',
+        'download-tag-option-$overlongTag',
+      ];
+      for (final key in tagKeys) {
+        expectItemInsideScreen(itemOf(key));
+      }
+      final tagWidths = optionWidths(tagKeys);
+      expect(tagWidths.values.toSet().length, 1);
+      expect(tagWidths.values.first, greaterThan(160 - 12));
+      // 超长标签受屏幕宽度限制（不超过 最大宽度），且不会把菜单撑出屏幕
+      final maxMenuWidth = (width - 32).clamp(132.0, 280.0).toDouble();
+      expect(tagWidths.values.first, lessThanOrEqualTo(maxMenuWidth - 12 + .5));
+      final longTagText = tester.widget<Text>(
+        find.descendant(
+          of: itemOf('download-tag-option-$longTag'),
+          matching: find.text('$longTag (1)'),
+        ),
+      );
+      expectSingleLineEllipsis(longTagText, '$longTag (1)');
+      expect(
+        tester
+            .renderObject<RenderParagraph>(find.text('$longTag (1)'))
+            .didExceedMaxLines,
+        isFalse,
+        reason: '长标签名不应被截断',
+      );
+      final overlongText = tester.widget<Text>(
+        find.descendant(
+          of: itemOf('download-tag-option-$overlongTag'),
+          matching: find.text('$overlongTag (1)'),
+        ),
+      );
+      expectSingleLineEllipsis(overlongText, '$overlongTag (1)');
+      final overlongParagraph = tester.renderObject<RenderParagraph>(
+        find.text('$overlongTag (1)'),
+      );
+      expect(
+        overlongParagraph.didExceedMaxLines,
+        isTrue,
+        reason: '超长标签应单行省略而不是硬裁切',
+      );
+      final overlongTextRect = tester.getRect(find.text('$overlongTag (1)'));
+      final overlongItemRect = tester.getRect(
+        itemOf('download-tag-option-$overlongTag'),
+      );
+      expect(
+        overlongTextRect.left,
+        greaterThanOrEqualTo(overlongItemRect.left),
+      );
+      expect(overlongTextRect.right, lessThanOrEqualTo(overlongItemRect.right));
+      await tester.tapAt(Offset(width / 2, 820));
+      await tester.pumpAndSettle();
+
+      // —— 状态/排序短菜单也统一到 132dp 面板宽度，四个下拉视觉一致 ——
+      for (final (pillKey, itemKey) in [
+        ('download-status-filter', 'download-status-option-all'),
+        ('download-sort-filter', 'download-sort-field-addedOn'),
+      ]) {
+        await tester.tap(find.byKey(ValueKey(pillKey)));
+        await tester.pumpAndSettle();
+        expectItemInsideScreen(itemOf(itemKey));
+        expect(
+          tester.getRect(itemOf(itemKey)).width,
+          closeTo(132 - 12, .5),
+          reason: '$pillKey 下拉宽度应统一为最小宽度 132',
+        );
+        await tester.tapAt(Offset(width / 2, 820));
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 }
