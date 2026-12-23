@@ -60,7 +60,8 @@ docs/
 - [ohos-v2.0](./changelog/release-notes/ohos-v2.0.md)：同步上游 v3.0.0 信鸽视觉并完成鸿蒙适配（3.0.0+275）。
 - [ohos-v2.1](./changelog/release-notes/ohos-v2.1.md)：下载管理筛选栏改版、U2 封面与取消收藏回归修复（3.0.0+281）。
 - [ohos-v2.3](./changelog/release-notes/ohos-v2.3.md)：免费中心同步信鸽样式、种子详情页全屏骨架屏（3.0.0+283）。
-- [ohos-v2.4](./changelog/release-notes/ohos-v2.4.md)：同步上游 v3.0.1 与设置页应用图标切换（3.0.1+284，当前版本）。
+- [ohos-v2.4](./changelog/release-notes/ohos-v2.4.md)：同步上游 v3.0.1 与设置页应用图标切换（3.0.1+284）。
+- [ohos-v2.5](./changelog/release-notes/ohos-v2.5.md)：鸿蒙 App 内网页登录获取 Cookie、首页筛选栏改版与站点切换偏好修复（3.0.1+285，当前版本）。
 
 更早的 ohos-v1.2.x 发布说明已清理，其修复内容见[已修复的问题清单](./changelog/FIXED_ISSUES.md)与对应修复专题。根 README 的[「已修复的问题」](../README.md#已修复的问题)指向[已修复的问题清单](./changelog/FIXED_ISSUES.md)；早期发布说明不再搬运到首页。
 
