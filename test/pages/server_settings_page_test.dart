@@ -8,6 +8,7 @@ import 'package:pt_mate/models/app_models.dart';
 import 'package:pt_mate/pages/server_settings_page.dart';
 import 'package:pt_mate/services/settings/display_settings_manager.dart';
 import 'package:pt_mate/services/storage/storage_service.dart';
+import 'package:pt_mate/utils/web_login_support.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -70,6 +71,7 @@ void main() {
   });
 
   tearDown(() async {
+    debugSupportsInAppWebLoginOverride = null;
     await storage.waitForPendingSecureStorageCleanup();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(secureStorageChannel, null);
@@ -252,6 +254,56 @@ void main() {
     await tester.drag(find.text('基本信息'), const Offset(0, -420));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(save), top);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Cookie 站点在鸿蒙等移动平台显示网页登录入口并保留手动输入', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    debugSupportsInAppWebLoginOverride = true;
+    final site = SiteConfig(
+      id: 'cookie-site',
+      name: 'Cookie 站点',
+      baseUrl: 'https://cookie.example/',
+      siteType: SiteType.nexusphpweb,
+    );
+    await tester.pumpWidget(MaterialApp(home: SiteEditPage(site: site)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开登录页面'), findsOneWidget);
+    expect(find.text('我要手动输入cookie'), findsOneWidget);
+    expect(find.text('请手动输入从浏览器获取的Cookie字符串'), findsNothing);
+
+    final manualToggle = find.text('我要手动输入cookie');
+    await tester.ensureVisible(manualToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(manualToggle);
+    await tester.pump();
+    expect(find.text('请手动输入从浏览器获取的Cookie字符串'), findsOneWidget);
+    expect(find.text('收起手动输入'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('非移动平台 Cookie 站点不显示网页登录入口，只能手动输入', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    debugSupportsInAppWebLoginOverride = false;
+    final site = SiteConfig(
+      id: 'cookie-site',
+      name: 'Cookie 站点',
+      baseUrl: 'https://cookie.example/',
+      siteType: SiteType.nexusphpweb,
+    );
+    await tester.pumpWidget(MaterialApp(home: SiteEditPage(site: site)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开登录页面'), findsNothing);
+    expect(find.text('我要手动输入cookie'), findsNothing);
+    expect(find.text('请手动输入从浏览器获取的Cookie字符串'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

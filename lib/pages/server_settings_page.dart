@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
 
-import 'dart:io';
 import 'dart:math';
 
 import '../models/app_models.dart';
@@ -26,6 +25,7 @@ import '../widgets/responsive_layout.dart';
 import '../widgets/site_appearance.dart';
 
 import '../utils/format.dart';
+import '../utils/web_login_support.dart';
 import '../utils/reorder_haptic_feedback.dart';
 import '../app.dart';
 
@@ -1824,7 +1824,7 @@ class _SiteEditPageState extends State<SiteEditPage> {
 
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (widget.openLogin &&
-            (Platform.isAndroid || Platform.isIOS) &&
+            supportsInAppWebLogin() &&
             _selectedSiteType?.usesCookieAuthentication == true) {
           await presets;
           if (mounted) await _openWebLogin();
@@ -2156,7 +2156,7 @@ class _SiteEditPageState extends State<SiteEditPage> {
           NotificationHelper.showWarning(
             context,
             '请先完成登录获取Cookie',
-            action: Platform.isAndroid || Platform.isIOS
+            action: supportsInAppWebLogin()
                 ? (label: '去登录', onPressed: _openWebLogin)
                 : null,
           );
@@ -2977,7 +2977,7 @@ class _SiteEditPageState extends State<SiteEditPage> {
                           const SizedBox(height: 8),
 
                           // 根据平台显示不同的认证方式
-                          if (Platform.isAndroid || Platform.isIOS) ...[
+                          if (supportsInAppWebLogin()) ...[
                             const Text(
                               '此类型站点需要通过网页登录获取认证信息',
                               style: TextStyle(color: Colors.grey),
@@ -3010,7 +3010,7 @@ class _SiteEditPageState extends State<SiteEditPage> {
                               ),
                             ),
                           ],
-                          if (!Platform.isAndroid && !Platform.isIOS ||
+                          if (!supportsInAppWebLogin() ||
                               _showManualCookieInput) ...[
                             const SizedBox(height: 16),
                             const Text(

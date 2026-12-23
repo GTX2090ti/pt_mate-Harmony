@@ -165,8 +165,20 @@ export default class MyCookieManager extends ChannelDelegateImpl {
   public async getCookies(url: string): Promise<List<Map<string, Any>>> {
     let cookieListMap: List<Map<string, Any>> = new List<Map<string, Any>>()
 
-    // fetchCookieSync may throw BusinessError; callers must catch (onMethodCall does).
-    let cookiesString: string = web_webview.WebCookieManager.fetchCookieSync(url)
+    // fetchCookieSync throws BusinessError 17100002 when no cookie matches the URL.
+    // Android/iOS getCookies return an empty list in that case, so keep the same
+    // contract instead of surfacing a PlatformException to Dart callers.
+    let cookiesString: string = ""
+    try {
+      cookiesString = web_webview.WebCookieManager.fetchCookieSync(url)
+    } catch (e) {
+      let businessError = e as business_error.BusinessError
+      if (businessError != null && businessError.code === 17100002) {
+        return cookieListMap
+      }
+      throw new Error(businessError != null && businessError.message != null
+        ? businessError.message : 'getCookies failed')
+    }
     if (cookiesString == null || cookiesString == "") return cookieListMap
 
     /// Android中同样只获取了setCookies中“name=value”这一段，因此目前先这样写着
