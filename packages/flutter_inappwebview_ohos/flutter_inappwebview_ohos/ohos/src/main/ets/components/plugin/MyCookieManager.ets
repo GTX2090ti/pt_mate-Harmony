@@ -183,7 +183,7 @@ export default class MyCookieManager extends ChannelDelegateImpl {
         return cookieListMap
       }
       // 保留原始 BusinessError 的 code 与调用栈，避免上层丢失错误码。
-      throw e;
+      throw e as Error;
     }
     if (cookiesString == null || cookiesString == "") return cookieListMap
 
@@ -277,7 +277,7 @@ export default class MyCookieManager extends ChannelDelegateImpl {
           result.success(true);
           return;
         }
-        throw e;
+        throw e as Error;
       }
       if (cookiesString != null) {
         for (let cookiesValue of cookiesString.split(";")) {
