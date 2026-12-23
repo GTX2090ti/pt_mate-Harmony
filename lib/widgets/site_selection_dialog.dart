@@ -221,7 +221,12 @@ class _SiteSelectionDialogState extends State<SiteSelectionDialog> {
   void _handleViewModeChanged(bool nextGridView) {
     if (_isGridView == nextGridView) return;
     setState(() => _isGridView = nextGridView);
-    unawaited(StorageService.instance.saveSiteSwitchGridView(nextGridView));
+    // 保存失败不影响本次切换；异步拒绝需就地吞掉，避免未捕获异常。
+    unawaited(
+      StorageService.instance
+          .saveSiteSwitchGridView(nextGridView)
+          .catchError((Object _) {}),
+    );
     _scheduleScrollToActiveSite();
   }
 

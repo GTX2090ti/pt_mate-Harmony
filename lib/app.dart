@@ -1486,7 +1486,6 @@ class _HomePageState extends State<HomePage> {
     );
     final tags = TagFilterBar(
       padding: EdgeInsets.zero,
-      compact: !desktop,
       includedTags: _includedTags,
       excludedTags: _excludedTags,
       onIncludedChanged: (tags) => setState(() {

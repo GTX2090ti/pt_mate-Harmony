@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pt_mate/utils/web_login_support.dart';
 
@@ -49,8 +51,14 @@ void main() {
       );
     });
 
-    test('未传参时读取当前运行平台（测试宿主机非移动端/鸿蒙）', () {
-      expect(platformSupportsInAppWebLogin(), isFalse);
+    test('未传参时与当前运行平台的移动端能力一致', () {
+      // 不假设测试宿主机一定是桌面平台：按宿主真实平台推导期望值，
+      // 在 Windows/macOS/Linux 与移动端宿主机上都能稳定通过。
+      final expected =
+          Platform.isAndroid ||
+          Platform.isIOS ||
+          Platform.operatingSystem == 'ohos';
+      expect(platformSupportsInAppWebLogin(), expected);
     });
   });
 

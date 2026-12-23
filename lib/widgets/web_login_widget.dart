@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:pt_mate/utils/notification_helper.dart';
+import 'package:pt_mate/utils/web_login_cookie_utils.dart';
 
 import 'app_accent.dart';
 
@@ -27,6 +30,7 @@ class WebLoginWidget extends StatefulWidget {
 class _WebLoginWidgetState extends State<WebLoginWidget> {
   InAppWebViewController? _controller;
   bool _isLoading = true;
+  bool _cookiesCleared = false;
   bool _loginSuccess = false;
   String? _errorMessage;
   final Logger _logger = Logger();
@@ -41,8 +45,15 @@ class _WebLoginWidgetState extends State<WebLoginWidget> {
         : widget.baseUrl;
     _initialUrl = '$baseUrl${widget.loginPath ?? '/login.php'}';
 
-    // 强制“洗大澡”：在启动时清除所有相关 Cookie
-    _clearAllCookies();
+    // 强制“洗大澡”：先清空所有相关 Cookie，完成后再挂载 WebView，
+    // 避免清理与登录页新写入的 Cookie 竞争，把刚写入的新 Cookie 清掉。
+    unawaited(_prepareLogin());
+  }
+
+  Future<void> _prepareLogin() async {
+    await _clearAllCookies();
+    if (!mounted) return;
+    setState(() => _cookiesCleared = true);
   }
 
   Future<void> _clearAllCookies() async {
@@ -127,27 +138,18 @@ class _WebLoginWidgetState extends State<WebLoginWidget> {
       final cookieManager = CookieManager.instance();
       final cookies = await cookieManager.getCookies(url: url);
 
-      final Map<String, List<Cookie>> groups = {};
-      for (var c in cookies) {
-        groups.putIfAbsent(c.name, () => []).add(c);
+      // 同名 Cookie 只在 domain/path 元数据完整时才删除旧项；
+      // 鸿蒙只回传 name/value，整组跳过，避免误删要保留的会话 Cookie。
+      final staleCookies = cookiesToDeleteForDuplicateNames(cookies);
+      for (final cookie in staleCookies) {
+        await cookieManager.deleteCookie(
+          url: url,
+          name: cookie.name,
+          domain: cookie.domain,
+          path: cookie.path ?? '/',
+        );
       }
-
-      bool hasCleaned = false;
-      for (var entry in groups.entries) {
-        if (entry.value.length > 1) {
-          // 只保留最后一项，删除之前的重复项
-          for (var i = 0; i < entry.value.length - 1; i++) {
-            await cookieManager.deleteCookie(
-              url: url,
-              name: entry.key,
-              domain: entry.value[i].domain,
-              path: entry.value[i].path ?? '/',
-            );
-          }
-          hasCleaned = true;
-        }
-      }
-      if (hasCleaned && kDebugMode) {
+      if (staleCookies.isNotEmpty && kDebugMode) {
         _logger.i('已完成同名 Cookie 清洗 (针对 Cloudflare 冗余项)');
       }
     } catch (e) {
@@ -202,65 +204,20 @@ class _WebLoginWidgetState extends State<WebLoginWidget> {
       }
 
       if (cookies.isNotEmpty) {
-        // 检查是否有c_lang_folder cookie，没有则添加，有则更新为chs
-        bool hasLangFolder = false;
-        final updatedCookies = <Cookie>[];
+        // 统一 c_lang_folder（缺失时补充），再按固定顺序去重。
+        final updatedCookies = prepareLoginCookiesForExport(
+          cookies,
+          host: Uri.parse(widget.baseUrl).host,
+        );
 
-        for (final cookie in cookies) {
-          if (cookie.name == 'c_lang_folder') {
-            hasLangFolder = true;
-            // 更新现有的c_lang_folder为chs
-            updatedCookies.add(
-              Cookie(
-                name: 'c_lang_folder',
-                value: 'chs',
-                domain: cookie.domain,
-                path: cookie.path,
-              ),
-            );
-            if (kDebugMode) {
-              _logger.i('更新c_lang_folder cookie为chs');
-            }
-          } else {
-            updatedCookies.add(cookie);
-          }
-        }
-
-        // 如果没有c_lang_folder，则添加
-        if (!hasLangFolder) {
-          final langCookie = Cookie(
-            name: 'c_lang_folder',
-            value: 'chs',
-            domain: Uri.parse(widget.baseUrl).host,
-            path: '/',
+        // 同名 Cookie 固定采用“后者覆盖前者”：getCookies 顺序中的最后一项生效，
+        // 与清洗时保留最后一项的策略一致，避免平台顺序差异导致取值漂移。
+        final cookieMap = mergeCookiesByName(updatedCookies);
+        if (kDebugMode && cookieMap.length != updatedCookies.length) {
+          _logger.w(
+            '检测到重复 Cookie，已按最后一项合并 '
+            '(${updatedCookies.length} 项 → ${cookieMap.length} 个)',
           );
-          updatedCookies.add(langCookie);
-
-          // // 设置到CookieManager
-          // final cookieManager = CookieManager.instance();
-          // await cookieManager.setCookie(
-          //   url: WebUri(widget.baseUrl),
-          //   name: 'c_lang_folder',
-          //   value: 'chs',
-          //   domain: Uri.parse(widget.baseUrl).host,
-          //   path: '/',
-          // );
-          // if (kDebugMode) {
-          //   _logger.i('添加c_lang_folder cookie为chs');
-          // }
-        }
-
-        // 将cookie转换为 Map 进行去重
-        // 解决某些站点（如带 Cloudflare）在不同域设置多个重复 name cookie 的问题
-        final Map<String, String> cookieMap = {};
-        for (final cookie in updatedCookies) {
-          final name = cookie.name;
-          final value = cookie.value.toString();
-
-          if (cookieMap.containsKey(name) && kDebugMode) {
-            _logger.w('检测到重复 Cookie [$name], 将使用新值覆盖旧值');
-          }
-          cookieMap[name] = value;
         }
 
         // 构建标准 Cookie 字符串
@@ -270,7 +227,9 @@ class _WebLoginWidgetState extends State<WebLoginWidget> {
         final cookieString = cookieStrings.join('; ');
 
         if (kDebugMode) {
-          _logger.d('导出 Cookie (去重后共 ${cookieMap.length} 个, 长度=${cookieString.length})');
+          _logger.d(
+            '导出 Cookie (去重后共 ${cookieMap.length} 个, 长度=${cookieString.length})',
+          );
         }
 
         // 创建包含所有cookie信息的JSON
@@ -414,12 +373,10 @@ class _WebLoginWidgetState extends State<WebLoginWidget> {
                       ],
                     ),
                   )
+                : !_cookiesCleared
+                ? const Center(child: CircularProgressIndicator())
                 : InAppWebView(
-                    initialUrlRequest: URLRequest(
-                      url: WebUri(
-                        '${widget.baseUrl.endsWith('/') ? widget.baseUrl.substring(0, widget.baseUrl.length - 1) : widget.baseUrl}${widget.loginPath ?? '/login.php'}',
-                      ),
-                    ),
+                    initialUrlRequest: URLRequest(url: WebUri(_initialUrl)),
                     initialSettings: InAppWebViewSettings(
                       javaScriptEnabled: true,
                       domStorageEnabled: true,

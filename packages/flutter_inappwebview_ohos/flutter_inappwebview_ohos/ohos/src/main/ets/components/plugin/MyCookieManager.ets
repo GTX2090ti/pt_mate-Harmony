@@ -28,6 +28,13 @@ const LOG_TAG = "MyCookieManager"
 const METHOD_CHANNEL_NAME = "com.pichillilorenzo/flutter_inappwebview_cookiemanager"
 
 /**
+ * ArkWeb fetchCookieSync / deleteCookies 在 URL 没有匹配 Cookie（URL error / 无 Cookie）时
+ * 抛 BusinessError 17100002。Android/iOS 此时返回空列表，因此这里按空结果处理；
+ * 其它错误码仍原样上抛，保留 code 与调用栈。
+ */
+const NO_COOKIE_URL_ERROR_CODE = 17100002
+
+/**
  * OHOS CookieManager (SEC-006): setCookie validates parameters per RFC 6265 before writing.
  * Android/iOS do not apply the same checks; identical Dart calls may return false on OHOS only.
  * Consider adding shared validation in Dart or on Android/iOS for cross-platform consistency.
@@ -95,7 +102,7 @@ export default class MyCookieManager extends ChannelDelegateImpl {
           }
           break;
         case "deleteAllCookies":
-          this.deleteAllCookies(result);
+          await this.deleteAllCookies(result);
           break;
         case "removeSessionCookies":
           this.removeSessionCookies(result);
@@ -165,19 +172,18 @@ export default class MyCookieManager extends ChannelDelegateImpl {
   public async getCookies(url: string): Promise<List<Map<string, Any>>> {
     let cookieListMap: List<Map<string, Any>> = new List<Map<string, Any>>()
 
-    // fetchCookieSync throws BusinessError 17100002 when no cookie matches the URL.
-    // Android/iOS getCookies return an empty list in that case, so keep the same
-    // contract instead of surfacing a PlatformException to Dart callers.
+    // fetchCookieSync throws BusinessError 17100002 (URL error / no cookie matches the URL)
+    // when nothing matches the URL. Android/iOS getCookies return an empty list in that case,
+    // so keep the same contract instead of surfacing a PlatformException to Dart callers.
     let cookiesString: string = ""
     try {
       cookiesString = web_webview.WebCookieManager.fetchCookieSync(url)
     } catch (e) {
-      let businessError = e as business_error.BusinessError
-      if (businessError != null && businessError.code === 17100002) {
+      if (MyCookieManager.isNoCookieUrlError(e as Object)) {
         return cookieListMap
       }
-      throw new Error(businessError != null && businessError.message != null
-        ? businessError.message : 'getCookies failed')
+      // 保留原始 BusinessError 的 code 与调用栈，避免上层丢失错误码。
+      throw e;
     }
     if (cookiesString == null || cookiesString == "") return cookieListMap
 
@@ -186,11 +192,14 @@ export default class MyCookieManager extends ChannelDelegateImpl {
 
     for (let cookie of cookies) {
       let eqIndex: number = cookie.indexOf("=");
-      if (eqIndex < 0) {
+      if (eqIndex <= 0) {
         continue;
       }
       let name: string = cookie.substring(0, eqIndex).trim();
       let value: string = cookie.substring(eqIndex + 1).trim();
+      if (name.length === 0) {
+        continue;
+      }
       let cookieMap: Map<string, Any> = new Map<string, Any>()
       cookieMap.set("name", name);
       cookieMap.set("value", value);
@@ -259,7 +268,17 @@ export default class MyCookieManager extends ChannelDelegateImpl {
       return;
     }
     try {
-      let cookiesString: string = web_webview.WebCookieManager.fetchCookieSync(url)
+      let cookiesString: string = ""
+      try {
+        cookiesString = web_webview.WebCookieManager.fetchCookieSync(url)
+      } catch (e) {
+        // 17100002 (URL error / 无 Cookie) 表示没有可删除项，按空结果处理。
+        if (MyCookieManager.isNoCookieUrlError(e as Object)) {
+          result.success(true);
+          return;
+        }
+        throw e;
+      }
       if (cookiesString != null) {
         for (let cookiesValue of cookiesString.split(";")) {
           let eqIndex: number = cookiesValue.indexOf("=");
@@ -284,7 +303,7 @@ export default class MyCookieManager extends ChannelDelegateImpl {
     }
   }
 
-  public deleteAllCookies(result: MethodResult): void {
+  public async deleteAllCookies(result: MethodResult): Promise<void> {
     if (!web_webview.WebCookieManager.isCookieAllowed()) {
       result.success(false);
       return;
@@ -292,6 +311,8 @@ export default class MyCookieManager extends ChannelDelegateImpl {
 
     try {
       web_webview.WebCookieManager.clearAllCookiesSync()
+      // 与 deleteCookie / deleteCookies 一致：同步清理后落盘，否则重启 WebView 后旧 Cookie 可能复活。
+      await web_webview.WebCookieManager.saveCookieAsync()
       result.success(true)
     } catch (e) {
       ChannelResultUtil.reportError(LOG_TAG, 'deleteAllCookies', result, e as Object);
@@ -314,6 +335,12 @@ export default class MyCookieManager extends ChannelDelegateImpl {
 
   /** RFC 6265 cookie-token separator characters (name/domain). */
   private static readonly COOKIE_TOKEN_SEPARATORS: string = '()<>@,;:\\"/[]?={} \t';
+
+  /** True when error is BusinessError 17100002: URL error / no cookie matches the URL. */
+  private static isNoCookieUrlError(error: Object): boolean {
+    let businessError = error as business_error.BusinessError;
+    return businessError != null && businessError.code === NO_COOKIE_URL_ERROR_CODE;
+  }
 
   /** Returns true if value contains control chars or cookie-token separators. */
   private static containsInvalidCookieTokenChars(value: string): boolean {

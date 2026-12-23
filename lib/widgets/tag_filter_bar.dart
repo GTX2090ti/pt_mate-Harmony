@@ -34,9 +34,6 @@ class TagFilterBar extends StatelessWidget {
   /// 自定义 padding，默认为 EdgeInsets.zero（间距由外层 Row 统一控制）。
   final EdgeInsetsGeometry? padding;
 
-  /// 首页移动端模式标记；胶囊尺寸已与桌面共用统一规格。
-  final bool compact;
-
   const TagFilterBar({
     super.key,
     required this.includedTags,
@@ -44,7 +41,6 @@ class TagFilterBar extends StatelessWidget {
     required this.onIncludedChanged,
     required this.onExcludedChanged,
     this.padding,
-    this.compact = false,
   });
 
   @override

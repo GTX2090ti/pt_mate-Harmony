@@ -88,10 +88,7 @@ void main() {
     expect(tester.widget<Text>(categoryText).overflow, TextOverflow.ellipsis);
     expect(find.text('PT Mate'), findsNothing);
     expect(find.byIcon(Icons.menu), findsOneWidget);
-    expect(
-      tester.widget<TagFilterBar>(find.byType(TagFilterBar)).compact,
-      isTrue,
-    );
+    expect(find.byType(TagFilterBar), findsOneWidget);
     expect(
       find.ancestor(of: categoryText, matching: categoryTooltip),
       findsOneWidget,
@@ -973,6 +970,107 @@ void main() {
     });
   }
 
+  testWidgets('首页仅剩单个筛选按钮时独占整行且不溢出', (tester) async {
+    await StorageService.instance.saveVisibleTags([]);
+    final appState = _FakeAppState(
+      _site(
+        'site-a',
+        '站点 A',
+        features: const SiteFeatures(supportCollection: false),
+      ),
+    );
+    final search = _FakeHomeSearchExecutor();
+    await _pumpHome(tester, appState, search, width: 320);
+    search.invocations.single.complete(items: [_item('a', '资源')]);
+    await tester.pumpAndSettle();
+
+    final category = find.byKey(const ValueKey('home-feed-category'));
+    final filterRow = find.byKey(const ValueKey('home-feed-filter-row'));
+    expect(find.byType(TagFilterBar), findsNothing);
+    expect(find.byKey(const ValueKey('tag-filter-trigger')), findsNothing);
+    expect(find.byKey(const ValueKey('home-feed-favorites')), findsNothing);
+    expect(category, findsOneWidget);
+    expect(filterRow, findsOneWidget);
+
+    final rowRect = tester.getRect(filterRow);
+    final categoryRect = tester.getRect(category);
+    expect(categoryRect.height, 44);
+    expect(categoryRect.width, closeTo(rowRect.width, 0.01));
+    expect(categoryRect.left, closeTo(rowRect.left, 0.01));
+    expect(categoryRect.right, closeTo(rowRect.right, 0.01));
+    expect(rowRect.left, closeTo(12, 0.01));
+    expect(rowRect.right, closeTo(320 - 12, 0.01));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('首页分类+标签两个筛选按钮等分且不溢出', (tester) async {
+    final appState = _FakeAppState(
+      _site(
+        'site-a',
+        '站点 A',
+        features: const SiteFeatures(supportCollection: false),
+      ),
+    );
+    final search = _FakeHomeSearchExecutor();
+    await _pumpHome(tester, appState, search, width: 320);
+    search.invocations.single.complete(items: [_item('a', '资源')]);
+    await tester.pumpAndSettle();
+
+    final category = find.byKey(const ValueKey('home-feed-category'));
+    final trigger = find.byKey(const ValueKey('tag-filter-trigger'));
+    final filterRow = find.byKey(const ValueKey('home-feed-filter-row'));
+    expect(find.byKey(const ValueKey('home-feed-favorites')), findsNothing);
+    expect(category, findsOneWidget);
+    expect(trigger, findsOneWidget);
+
+    final rowRect = tester.getRect(filterRow);
+    final categoryRect = tester.getRect(category);
+    final triggerRect = tester.getRect(trigger);
+    final equalWidth = (rowRect.width - 8) / 2;
+    expect(categoryRect.width, closeTo(equalWidth, 0.01));
+    expect(triggerRect.width, closeTo(equalWidth, 0.01));
+    expect(categoryRect.height, 44);
+    expect(triggerRect.height, 44);
+    expect(triggerRect.left - categoryRect.right, closeTo(8, 0.01));
+    expect(categoryRect.left, closeTo(rowRect.left, 0.01));
+    expect(triggerRect.right, closeTo(rowRect.right, 0.01));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('首页收藏+标签两个筛选按钮等分且不溢出', (tester) async {
+    final appState = _FakeAppState(
+      _site(
+        'site-a',
+        '站点 A',
+        features: const SiteFeatures(supportCategories: false),
+      ),
+    );
+    final search = _FakeHomeSearchExecutor();
+    await _pumpHome(tester, appState, search, width: 320);
+    search.invocations.single.complete(items: [_item('a', '资源')]);
+    await tester.pumpAndSettle();
+
+    final favorite = find.byKey(const ValueKey('home-feed-favorites'));
+    final trigger = find.byKey(const ValueKey('tag-filter-trigger'));
+    final filterRow = find.byKey(const ValueKey('home-feed-filter-row'));
+    expect(find.byKey(const ValueKey('home-feed-category')), findsNothing);
+    expect(favorite, findsOneWidget);
+    expect(trigger, findsOneWidget);
+
+    final rowRect = tester.getRect(filterRow);
+    final favoriteRect = tester.getRect(favorite);
+    final triggerRect = tester.getRect(trigger);
+    final equalWidth = (rowRect.width - 8) / 2;
+    expect(favoriteRect.width, closeTo(equalWidth, 0.01));
+    expect(triggerRect.width, closeTo(equalWidth, 0.01));
+    expect(favoriteRect.height, 44);
+    expect(triggerRect.height, 44);
+    expect(triggerRect.left - favoriteRect.right, closeTo(8, 0.01));
+    expect(favoriteRect.left, closeTo(rowRect.left, 0.01));
+    expect(triggerRect.right, closeTo(rowRect.right, 0.01));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('首页选中具体分类后分类胶囊金色高亮', (tester) async {
     final appState = _FakeAppState(_site('site-a', '站点 A'));
     final search = _FakeHomeSearchExecutor();
@@ -1206,11 +1304,17 @@ Future<void> _pumpUntil(WidgetTester tester, bool Function() condition) async {
   expect(condition(), isTrue);
 }
 
-SiteConfig _site(String id, String name, {String firstCategory = '第一分类'}) {
+SiteConfig _site(
+  String id,
+  String name, {
+  String firstCategory = '第一分类',
+  SiteFeatures features = SiteFeatures.mteamDefault,
+}) {
   return SiteConfig(
     id: id,
     name: name,
     baseUrl: 'https://$id.example',
+    features: features,
     searchCategories: [
       SearchCategoryConfig(
         id: 'first',

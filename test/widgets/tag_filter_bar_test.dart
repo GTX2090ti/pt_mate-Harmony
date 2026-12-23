@@ -17,13 +17,11 @@ class _BarHarness extends StatefulWidget {
   const _BarHarness({
     super.key,
     required this.width,
-    required this.compact,
     this.initialIncluded = const {},
     this.initialExcluded = const {},
   });
 
   final double width;
-  final bool compact;
   final Set<TagType> initialIncluded;
   final Set<TagType> initialExcluded;
 
@@ -44,7 +42,6 @@ class _BarHarnessState extends State<_BarHarness> {
       child: SizedBox(
         width: widget.width,
         child: TagFilterBar(
-          compact: widget.compact,
           includedTags: included,
           excludedTags: excluded,
           onIncludedChanged: (next) {
@@ -65,7 +62,6 @@ Future<GlobalKey<_BarHarnessState>> _pumpBar(
   WidgetTester tester, {
   required double width,
   ThemeData? theme,
-  bool compact = false,
   Set<TagType> initialIncluded = const {},
   Set<TagType> initialExcluded = const {},
 }) async {
@@ -88,7 +84,6 @@ Future<GlobalKey<_BarHarnessState>> _pumpBar(
           body: _BarHarness(
             key: key,
             width: width,
-            compact: compact,
             initialIncluded: initialIncluded,
             initialExcluded: initialExcluded,
           ),
@@ -367,7 +362,6 @@ void main() {
         tester,
         width: width,
         theme: theme,
-        compact: true,
         initialIncluded: const {TagType.hot, TagType.chinese},
       );
 

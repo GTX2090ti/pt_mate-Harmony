@@ -214,9 +214,16 @@ class WebAdapterCore {
     return resolved.toString();
   }
 
-  /// Android WebView 不会自动读取 Dio 请求头中的 Cookie，需要显式同步。
+  /// Android / 鸿蒙 WebView 不会自动读取 Dio 请求头中的 Cookie，需要显式同步。
+  ///
+  /// 鸿蒙 fork 的 `defaultTargetPlatform` 为 `TargetPlatform.ohos`（name == 'ohos'），
+  /// 不能只判断 Android。iOS 原本就是 no-op，此处保持现状以避免改变既有行为。
   static Future<void> syncCookiesToWebView(SiteConfig config) async {
-    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final platformName = defaultTargetPlatform.name;
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        platformName != 'ohos') {
+      return;
+    }
     final cookieHeader = config.cookie;
     if (cookieHeader == null || cookieHeader.isEmpty) return;
 

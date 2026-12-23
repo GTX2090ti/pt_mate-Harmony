@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:pt_mate/models/app_models.dart';
@@ -9,7 +10,10 @@ import 'package:pt_mate/pages/server_settings_page.dart';
 import 'package:pt_mate/services/settings/display_settings_manager.dart';
 import 'package:pt_mate/services/storage/storage_service.dart';
 import 'package:pt_mate/utils/web_login_support.dart';
+import 'package:pt_mate/widgets/web_login_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/fake_inappwebview_platform.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -283,6 +287,15 @@ void main() {
     await tester.pump();
     expect(find.text('请手动输入从浏览器获取的Cookie字符串'), findsOneWidget);
     expect(find.text('收起手动输入'), findsOneWidget);
+
+    // 收起分支：再点一次恢复折叠，不显示手动输入框。
+    final collapseToggle = find.text('收起手动输入');
+    await tester.ensureVisible(collapseToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(collapseToggle);
+    await tester.pump();
+    expect(find.text('请手动输入从浏览器获取的Cookie字符串'), findsNothing);
+    expect(find.text('我要手动输入cookie'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -292,6 +305,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     debugSupportsInAppWebLoginOverride = false;
+    // 明确验证 override=false 生效，而不是依赖测试宿主机恰好是非移动平台。
+    expect(supportsInAppWebLogin(), isFalse);
     final site = SiteConfig(
       id: 'cookie-site',
       name: 'Cookie 站点',
@@ -304,6 +319,96 @@ void main() {
     expect(find.text('打开登录页面'), findsNothing);
     expect(find.text('我要手动输入cookie'), findsNothing);
     expect(find.text('请手动输入从浏览器获取的Cookie字符串'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('编辑 Cookie 站点且 openLogin=true 时自动打开网页登录页', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    debugSupportsInAppWebLoginOverride = true;
+    final previousPlatform = InAppWebViewPlatform.instance;
+    FakeInAppWebViewPlatform.install();
+    addTearDown(() {
+      if (previousPlatform != null) {
+        InAppWebViewPlatform.instance = previousPlatform;
+      }
+    });
+
+    final site = SiteConfig(
+      id: 'cookie-site',
+      name: 'Cookie 站点',
+      baseUrl: 'https://cookie.example/',
+      siteType: SiteType.nexusphpweb,
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: SiteEditPage(site: site, openLogin: true)),
+    );
+    for (
+      var i = 0;
+      i < 50 && find.byType(WebLoginWidget).evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.byType(WebLoginWidget), findsOneWidget);
+    expect(find.text('网站登录'), findsOneWidget);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(InAppWebView), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('未获取 Cookie 时点获取提示「去登录」并可打开网页登录页', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    debugSupportsInAppWebLoginOverride = true;
+    final previousPlatform = InAppWebViewPlatform.instance;
+    FakeInAppWebViewPlatform.install();
+    addTearDown(() {
+      if (previousPlatform != null) {
+        InAppWebViewPlatform.instance = previousPlatform;
+      }
+    });
+
+    final site = SiteConfig(
+      id: 'cookie-site',
+      name: 'Cookie 站点',
+      baseUrl: 'https://cookie.example/',
+      siteType: SiteType.nexusphpweb,
+    );
+    await tester.pumpWidget(MaterialApp(home: SiteEditPage(site: site)));
+    await tester.pumpAndSettle();
+
+    final fetch = find.text('获取');
+    await tester.ensureVisible(fetch);
+    await tester.pumpAndSettle();
+    await tester.tap(fetch);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('请先完成登录获取Cookie'), findsOneWidget);
+    expect(find.text('去登录'), findsOneWidget);
+    await tester.tap(find.text('去登录'));
+    for (
+      var i = 0;
+      i < 20 && find.byType(WebLoginWidget).evaluate().isEmpty;
+      i++
+    ) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byType(WebLoginWidget), findsOneWidget);
+
+    // 让通知条自动收起的计时器走完，避免测试结束残留 pending timer。
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
     expect(tester.takeException(), isNull);
   });
 }
