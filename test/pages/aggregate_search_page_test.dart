@@ -79,8 +79,11 @@ void main() {
     );
     expect(sortCapsule.icon, Icons.sort);
     expect(sortCapsule.label, '排序');
-    // 聚合筛选行的标签/免费/排序共用统一信鸽胶囊且等宽等高。
+    // 聚合筛选行的标签/免费/排序等分铺满同一行。
     expect(find.byType(PigeonFilterCapsule), findsNWidgets(3));
+    final filterRowRect = tester.getRect(
+      find.byKey(const ValueKey('aggregate-search-filters')),
+    );
     final widths = <double>{};
     for (final key in [
       'tag-filter-trigger',
@@ -92,7 +95,7 @@ void main() {
       widths.add(size.width);
     }
     expect(widths, hasLength(1));
-    expect(widths.single, PigeonFilterCapsule.preferredWidth);
+    expect(widths.single, closeTo((filterRowRect.width - 16) / 3, 0.01));
 
     await tester.tap(find.byKey(const ValueKey('aggregate-search-summary')));
     await tester.pump();
@@ -525,9 +528,21 @@ void main() {
     StadiumBorder shapeOf(Finder finder) =>
         materialOf(finder).shape! as StadiumBorder;
     final scheme = Theme.of(tester.element(trigger)).colorScheme;
-    final expectedWidth = tester.getSize(trigger).width;
-    expect(expectedWidth, PigeonFilterCapsule.preferredWidth);
-    expect(expectedWidth, inInclusiveRange(84, 96));
+    // 三个胶囊按行宽等分铺满：等宽、等高、间距一致。
+    final filterRowRect = tester.getRect(
+      find.byKey(const ValueKey('aggregate-search-filters')),
+    );
+    final expectedWidth = (filterRowRect.width - 16) / 3;
+    final triggerRect = tester.getRect(trigger);
+    final freeRect = tester.getRect(free);
+    final sortRect = tester.getRect(sort);
+    expect(triggerRect.width, closeTo(expectedWidth, 0.01));
+    expect(freeRect.width, closeTo(expectedWidth, 0.01));
+    expect(sortRect.width, closeTo(expectedWidth, 0.01));
+    expect(triggerRect.left, closeTo(filterRowRect.left, 0.01));
+    expect(sortRect.right, closeTo(filterRowRect.right, 0.01));
+    expect(freeRect.left - triggerRect.right, closeTo(8, 0.01));
+    expect(sortRect.left - freeRect.right, closeTo(8, 0.01));
     for (final capsule in [trigger, free, sort]) {
       expect(tester.getSize(capsule).height, 44);
       expect(tester.getSize(capsule).width, expectedWidth);
@@ -585,26 +600,23 @@ void main() {
       expect(trigger, findsOneWidget);
       expect(free, findsOneWidget);
       expect(sort, findsOneWidget);
+      final filterRow = find.byKey(const ValueKey('aggregate-search-filters'));
+      final rowRect = tester.getRect(filterRow);
       final triggerRect = tester.getRect(trigger);
       final freeRect = tester.getRect(free);
       final sortRect = tester.getRect(sort);
+      // 三个胶囊按行宽等分铺满：等高、等宽、间距一致。
+      final equalWidth = (rowRect.width - 16) / 3;
       for (final rect in [triggerRect, freeRect, sortRect]) {
         expect(rect.height, 44);
-        expect(rect.width, PigeonFilterCapsule.preferredWidth);
+        expect(rect.width, closeTo(equalWidth, 0.01));
       }
-      expect(triggerRect.right, lessThanOrEqualTo(freeRect.left + 0.01));
-      expect(freeRect.right, lessThanOrEqualTo(sortRect.left + 0.01));
-      expect(triggerRect.left, greaterThanOrEqualTo(0));
-      expect(triggerRect.right, lessThanOrEqualTo(width));
+      expect(freeRect.left - triggerRect.right, closeTo(8, 0.01));
+      expect(sortRect.left - freeRect.right, closeTo(8, 0.01));
+      expect(triggerRect.left, closeTo(rowRect.left, 0.01));
+      expect(sortRect.right, closeTo(rowRect.right, 0.01));
+      expect(rowRect.right, lessThanOrEqualTo(width));
       expect(find.byTooltip('排序'), findsOneWidget);
-      final filterScroll = find.byKey(
-        const ValueKey('aggregate-search-filters-scroll'),
-      );
-      expect(filterScroll, findsOneWidget);
-      expect(
-        tester.widget<SingleChildScrollView>(filterScroll).scrollDirection,
-        Axis.horizontal,
-      );
 
       await tester.tap(trigger);
       await tester.pumpAndSettle();
@@ -621,10 +633,8 @@ void main() {
         find.descendant(of: trigger, matching: find.text('标签 (2)')),
         findsOneWidget,
       );
-      // 收起菜单后横向滚动可完整看到第三个「排序」按钮。
+      // 收起菜单后三个胶囊仍等分铺满、完整可见。
       await tester.tapAt(Offset(width / 2, 800));
-      await tester.pumpAndSettle();
-      await tester.drag(filterScroll, const Offset(-400, 0));
       await tester.pumpAndSettle();
       final visibleSortRect = tester.getRect(sort);
       expect(visibleSortRect.left, greaterThanOrEqualTo(0));

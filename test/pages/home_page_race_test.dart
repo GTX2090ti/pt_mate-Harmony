@@ -790,16 +790,25 @@ void main() {
     StadiumBorder shapeOf(Finder finder) =>
         materialOf(finder).shape! as StadiumBorder;
     final scheme = Theme.of(tester.element(category)).colorScheme;
-    // 三个按钮等宽等高、同一描边胶囊基础态。
-    final expectedWidth = tester.getSize(category).width;
-    expect(
-      expectedWidth,
-      greaterThanOrEqualTo(PigeonFilterCapsule.preferredWidth),
-    );
-    expect(expectedWidth, inInclusiveRange(84, 96));
+    // 三个按钮按行宽等分铺满：等宽等高、间距一致、左右与资源卡边距对齐。
+    final filterRow = find.byKey(const ValueKey('home-feed-filter-row'));
+    final rowRect = tester.getRect(filterRow);
+    final categoryRect = tester.getRect(category);
+    final favoriteRect = tester.getRect(favorite);
+    final triggerRect = tester.getRect(trigger);
+    final equalWidth = (rowRect.width - 16) / 3;
+    for (final rect in [categoryRect, favoriteRect, triggerRect]) {
+      expect(rect.width, closeTo(equalWidth, 0.01));
+      expect(rect.height, 44);
+    }
+    expect(categoryRect.left, closeTo(rowRect.left, 0.01));
+    expect(triggerRect.right, closeTo(rowRect.right, 0.01));
+    expect(favoriteRect.left - categoryRect.right, closeTo(8, 0.01));
+    expect(triggerRect.left - favoriteRect.right, closeTo(8, 0.01));
+    // 行左右边距与下方资源卡一致（手机 12dp），不再靠左留空。
+    expect(rowRect.left, closeTo(12, 0.01));
+    expect(rowRect.right, closeTo(393 - 12, 0.01));
     for (final button in [category, favorite, trigger]) {
-      expect(tester.getSize(button).height, 44);
-      expect(tester.getSize(button).width, expectedWidth);
       final material = materialOf(button);
       expect(material.shape, isA<StadiumBorder>());
       expect(material.color, scheme.surfaceContainerHighest);
@@ -924,33 +933,26 @@ void main() {
       expect(category, findsOneWidget);
       expect(favorite, findsOneWidget);
       expect(trigger, findsOneWidget);
+      final filterRow = find.byKey(const ValueKey('home-feed-filter-row'));
+      expect(filterRow, findsOneWidget);
+      final rowRect = tester.getRect(filterRow);
       final categoryRect = tester.getRect(category);
       final favoriteRect = tester.getRect(favorite);
       final triggerRect = tester.getRect(trigger);
-      expect(categoryRect.height, 44);
-      expect(favoriteRect.height, 44);
-      expect(triggerRect.height, 44);
-      expect(categoryRect.width, PigeonFilterCapsule.preferredWidth);
-      expect(favoriteRect.width, categoryRect.width);
-      expect(triggerRect.width, categoryRect.width);
-      expect(categoryRect.right, lessThanOrEqualTo(favoriteRect.left + 0.01));
-      expect(favoriteRect.right, lessThanOrEqualTo(triggerRect.left + 0.01));
+      // 三个按钮按行宽等分铺满：等高、等宽、间距一致。
+      final equalWidth = (rowRect.width - 16) / 3;
+      for (final rect in [categoryRect, favoriteRect, triggerRect]) {
+        expect(rect.height, 44);
+        expect(rect.width, closeTo(equalWidth, 0.01));
+      }
+      expect(favoriteRect.left - categoryRect.right, closeTo(8, 0.01));
+      expect(triggerRect.left - favoriteRect.right, closeTo(8, 0.01));
+      // 行左右边距与资源卡一致，第三个按钮右边缘贴齐行尾。
+      expect(rowRect.left, closeTo(12, 0.01));
+      expect(rowRect.right, closeTo(width - 12, 0.01));
+      expect(categoryRect.left, closeTo(rowRect.left, 0.01));
+      expect(triggerRect.right, closeTo(rowRect.right, 0.01));
       expect(tester.takeException(), isNull);
-
-      // 窄屏横向滚动后可见完整第三个按钮，不挤压文字。
-      final filterScroll = find.byKey(
-        const ValueKey('home-feed-filter-scroll'),
-      );
-      expect(filterScroll, findsOneWidget);
-      expect(
-        tester.widget<SingleChildScrollView>(filterScroll).scrollDirection,
-        Axis.horizontal,
-      );
-      await tester.drag(filterScroll, const Offset(-400, 0));
-      await tester.pumpAndSettle();
-      final visibleTriggerRect = tester.getRect(trigger);
-      expect(visibleTriggerRect.left, greaterThanOrEqualTo(0));
-      expect(visibleTriggerRect.right, lessThanOrEqualTo(width + 0.01));
 
       await tester.tap(trigger);
       await tester.pumpAndSettle();

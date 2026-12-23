@@ -1478,12 +1478,15 @@ class _HomePageState extends State<HomePage> {
     final site = _currentSite;
     final showCategory = site?.features.supportCategories ?? false;
     final showFavorites = site?.features.supportCollection ?? false;
-    // 三个筛选按钮等宽等高：以「综合」胶囊的规格为基准，并确保能容纳「标签 (10)」。
-    final capsuleWidth = PigeonFilterCapsule.resolveEqualWidth(context);
+    final visibleTags = context.select<DisplaySettingsManager, Set<String>>(
+      (settings) => settings.visibleTags,
+    );
+    final showTags = TagType.values.any(
+      (tag) => visibleTags.contains(tag.name),
+    );
     final tags = TagFilterBar(
       padding: EdgeInsets.zero,
       compact: !desktop,
-      triggerWidth: capsuleWidth,
       includedTags: _includedTags,
       excludedTags: _excludedTags,
       onIncludedChanged: (tags) => setState(() {
@@ -1499,7 +1502,6 @@ class _HomePageState extends State<HomePage> {
     );
     final category = PigeonFilterCapsule(
       key: const ValueKey('home-feed-category'),
-      width: capsuleWidth,
       label: _selectedCategoryDisplayName,
       icon: Icons.category_outlined,
       trailingIcon: Icons.expand_more,
@@ -1510,7 +1512,6 @@ class _HomePageState extends State<HomePage> {
     );
     final favorites = PigeonFilterCapsule(
       key: const ValueKey('home-feed-favorites'),
-      width: capsuleWidth,
       label: '收藏',
       icon: _onlyFavorites ? Icons.favorite : Icons.favorite_border,
       active: _onlyFavorites,
@@ -1522,25 +1523,33 @@ class _HomePageState extends State<HomePage> {
     );
     final filters = <Widget>[
       if (showCategory) category,
-      if (showCategory && showFavorites) const SizedBox(width: 6),
       if (showFavorites) favorites,
-      if (showCategory || showFavorites) const SizedBox(width: 6),
-      tags,
+      if (showTags) tags,
     ];
+    if (filters.isEmpty) return const SizedBox.shrink();
+    // 三个按钮按行宽等分铺满，间距一致；移动端左右边距与下方资源卡对齐。
+    final row = Row(
+      key: const ValueKey('home-feed-filter-row'),
+      children: [
+        for (var i = 0; i < filters.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: filters[i]),
+        ],
+      ],
+    );
     return Padding(
       padding: desktop
           ? const EdgeInsets.symmetric(vertical: 9)
           : const EdgeInsets.fromLTRB(12, 5, 12, 7),
       child: desktop
-          ? Row(children: filters)
-          : SizedBox(
-              width: double.infinity,
-              child: SingleChildScrollView(
-                key: const ValueKey('home-feed-filter-scroll'),
-                scrollDirection: Axis.horizontal,
-                child: Row(mainAxisSize: MainAxisSize.min, children: filters),
+          ? Align(
+              alignment: Alignment.centerLeft,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: row,
               ),
-            ),
+            )
+          : row,
     );
   }
 

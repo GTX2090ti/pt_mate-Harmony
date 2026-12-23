@@ -15,6 +15,9 @@ import 'pigeon_filter_capsule.dart';
 /// - 展开后菜单内列出可见标签，保留每个标签自己的颜色标识
 /// - 短按菜单项：在"未选择 ↔ 包含"之间切换，可同时选中多个标签
 /// - 长按/右键菜单项：切换到"排除"状态，可同时排除多个标签
+///
+/// 触发器宽度跟随父级约束：放在 Row 的 Expanded 里时铺满分到的宽度，
+/// 与「分类」「收藏」等分排满整行。
 class TagFilterBar extends StatelessWidget {
   /// 包含的标签集合
   final Set<TagType> includedTags;
@@ -28,14 +31,11 @@ class TagFilterBar extends StatelessWidget {
   /// 排除标签变化时的回调
   final ValueChanged<Set<TagType>> onExcludedChanged;
 
-  /// 自定义padding,默认为 EdgeInsets.fromLTRB(12.0, 0, 12.0, 8.0)
+  /// 自定义 padding，默认为 EdgeInsets.zero（间距由外层 Row 统一控制）。
   final EdgeInsetsGeometry? padding;
 
   /// 首页移动端模式标记；胶囊尺寸已与桌面共用统一规格。
   final bool compact;
-
-  /// 首页与聚合搜索筛选栏共用的等宽值；不传时按内容自适应。
-  final double? triggerWidth;
 
   const TagFilterBar({
     super.key,
@@ -45,7 +45,6 @@ class TagFilterBar extends StatelessWidget {
     required this.onExcludedChanged,
     this.padding,
     this.compact = false,
-    this.triggerWidth,
   });
 
   @override
@@ -63,38 +62,32 @@ class TagFilterBar extends StatelessWidget {
     final label = active ? '标签 ($selectedCount)' : '标签';
 
     return Padding(
-      padding: padding ?? const EdgeInsets.fromLTRB(12.0, 0, 12.0, 8.0),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        widthFactor: 1,
-        heightFactor: 1,
-        child: ScrollbarTheme(
-          // 菜单项较多时 MenuAnchor 会强制显示滚动条；标签菜单不需要
-          // 这条白色竖条，保留滚动能力但隐藏滚动条外观。
-          data: const ScrollbarThemeData(
-            thumbVisibility: WidgetStatePropertyAll<bool?>(false),
-            trackVisibility: WidgetStatePropertyAll<bool?>(false),
-            interactive: false,
-            thumbColor: WidgetStatePropertyAll<Color?>(Colors.transparent),
-            trackColor: WidgetStatePropertyAll<Color?>(Colors.transparent),
-            thickness: WidgetStatePropertyAll<double?>(0),
-          ),
-          child: MenuAnchor(
-            key: const ValueKey('tag-filter-menu-anchor'),
-            alignmentOffset: const Offset(0, 6),
-            consumeOutsideTap: true,
-            crossAxisUnconstrained: false,
-            style: _menuStyle(context),
-            menuChildren: [
-              _TagMenuHint(key: const ValueKey('tag-filter-menu-hint')),
-              for (final tag in allTags) _buildMenuItem(context, tag),
-            ],
-            builder: (context, controller, _) => _buildTrigger(
-              context,
-              controller: controller,
-              label: label,
-              active: active,
-            ),
+      padding: padding ?? EdgeInsets.zero,
+      child: ScrollbarTheme(
+        // 菜单项较多时 MenuAnchor 会强制显示滚动条；标签菜单不需要
+        // 这条白色竖条，保留滚动能力但隐藏滚动条外观。
+        data: const ScrollbarThemeData(
+          thumbVisibility: WidgetStatePropertyAll<bool?>(false),
+          trackVisibility: WidgetStatePropertyAll<bool?>(false),
+          interactive: false,
+          thumbColor: WidgetStatePropertyAll<Color?>(Colors.transparent),
+          trackColor: WidgetStatePropertyAll<Color?>(Colors.transparent),
+          thickness: WidgetStatePropertyAll<double?>(0),
+        ),
+        child: MenuAnchor(
+          key: const ValueKey('tag-filter-menu-anchor'),
+          alignmentOffset: const Offset(0, 6),
+          consumeOutsideTap: true,
+          crossAxisUnconstrained: false,
+          style: _menuStyle(context),
+          menuChildren: [
+            _TagMenuHint(key: const ValueKey('tag-filter-menu-hint')),
+            for (final tag in allTags) _buildMenuItem(context, tag),
+          ],
+          builder: (context, controller, _) => _buildTrigger(
+            controller: controller,
+            label: label,
+            active: active,
           ),
         ),
       ),
@@ -121,10 +114,9 @@ class TagFilterBar extends StatelessWidget {
     );
   }
 
-  /// 收起状态的胶囊触发器：与首页「综合」「收藏」共用同一套
+  /// 收起状态的胶囊触发器：与首页「分类」「收藏」共用同一套
   /// 信鸽胶囊尺寸与配色，未选中为基础态，有选中标签时金色高亮。
-  Widget _buildTrigger(
-    BuildContext context, {
+  Widget _buildTrigger({
     required MenuController controller,
     required String label,
     required bool active,
@@ -134,7 +126,6 @@ class TagFilterBar extends StatelessWidget {
       label: label,
       icon: Icons.label_outlined,
       trailingIcon: Icons.expand_more,
-      width: triggerWidth,
       active: active,
       tooltip: '标签筛选',
       onTap: () => controller.isOpen ? controller.close() : controller.open(),

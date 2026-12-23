@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../services/theme/app_tokens.dart';
@@ -7,6 +5,8 @@ import '../services/theme/app_tokens.dart';
 /// 首页与聚合搜索筛选栏共用的信鸽胶囊按钮。
 ///
 /// 统一高度、字号、内边距、图标尺寸和 StadiumBorder 圆角：
+/// - 放进 Row 的 Expanded 等分时拿到紧约束，铺满分到的宽度并居中；
+///   文字过长时单行省略，不会把按钮撑宽或换行
 /// - 基础态：容器底色 + outlineVariant 描边，文字与图标用正文色
 /// - 选中态：信鸽金色底 + 藏蓝文字/图标 + 藏蓝淡描边
 class PigeonFilterCapsule extends StatelessWidget {
@@ -18,7 +18,6 @@ class PigeonFilterCapsule extends StatelessWidget {
     this.active = false,
     this.trailingIcon,
     this.tooltip,
-    this.width,
   });
 
   final String label;
@@ -28,9 +27,6 @@ class PigeonFilterCapsule extends StatelessWidget {
   final IconData? trailingIcon;
   final String? tooltip;
 
-  /// 固定按钮宽度；不传时按内容自适应。
-  final double? width;
-
   static const double height = 44;
   static const double iconSize = 14;
   static const double trailingIconSize = 12;
@@ -38,9 +34,6 @@ class PigeonFilterCapsule extends StatelessWidget {
   static const double contentGap = 3;
   static const double trailingGap = 2;
   static const double fontSize = 12;
-
-  /// 等宽筛选按钮的统一基准宽度，紧凑并可容纳「标签 (10)」。
-  static const double preferredWidth = 94;
 
   static Color foregroundColor(BuildContext context, bool active) =>
       active ? PigeonPalette.ink : Theme.of(context).colorScheme.onSurface;
@@ -55,49 +48,21 @@ class PigeonFilterCapsule extends StatelessWidget {
         : Theme.of(context).colorScheme.outlineVariant,
   );
 
-  /// 计算筛选栏三个按钮共用的等宽值：以「综合」胶囊规格为基准的统一宽度，
-  /// 可容纳「标签 (10)」等最长文案；系统字号放大时同步放宽，避免挤压文字。
-  static double resolveEqualWidth(BuildContext context) {
-    final scaled = MediaQuery.textScalerOf(context).scale(fontSize);
-    final width = preferredWidth * scaled / fontSize;
-    return math.max(preferredWidth, width.ceilToDouble());
-  }
-
   @override
   Widget build(BuildContext context) {
-    final fixedWidth = width;
-    if (fixedWidth != null) {
-      return _wrapTooltip(
-        SizedBox(
-          height: height,
-          width: fixedWidth,
-          child: _buildMaterial(context, flexibleLabel: true, fill: true),
-        ),
-      );
-    }
     final pill = LayoutBuilder(
       builder: (context, constraints) => SizedBox(
         height: height,
-        child: _buildMaterial(
-          context,
-          flexibleLabel: constraints.hasBoundedWidth,
-          fill: false,
-        ),
+        // 放进 Row 的 Expanded 时是紧约束（等分铺满），铺满并居中；
+        // 其他场景按内容自适应，不会意外撑满父级。
+        child: _buildMaterial(context, fill: constraints.hasTightWidth),
       ),
     );
-    return _wrapTooltip(pill);
+    if (tooltip == null) return pill;
+    return Tooltip(message: tooltip!, child: pill);
   }
 
-  Widget _wrapTooltip(Widget child) {
-    if (tooltip == null) return child;
-    return Tooltip(message: tooltip!, child: child);
-  }
-
-  Widget _buildMaterial(
-    BuildContext context, {
-    required bool flexibleLabel,
-    required bool fill,
-  }) {
+  Widget _buildMaterial(BuildContext context, {required bool fill}) {
     final foreground = foregroundColor(context, active);
     final labelText = Text(
       label,
@@ -128,7 +93,7 @@ class PigeonFilterCapsule extends StatelessWidget {
             children: [
               Icon(icon, size: iconSize, color: foreground),
               const SizedBox(width: contentGap),
-              if (flexibleLabel) Flexible(child: labelText) else labelText,
+              if (fill) Flexible(child: labelText) else labelText,
               if (trailingIcon != null) ...[
                 const SizedBox(width: trailingGap),
                 Icon(trailingIcon, size: trailingIconSize, color: foreground),
