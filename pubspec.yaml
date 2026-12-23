@@ -11,7 +11,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # build by specifying --build-name and --build-number, respectively.
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 3.0.1+285
+version: 3.0.1+286
 
 environment:
   # 上游 2.29.9 要求 Dart ^3.14.0；主线已切到 Flutter 3.50.0+ohos-1.4.3（Dart 3.14.0）。
