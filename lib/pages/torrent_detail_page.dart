@@ -1897,7 +1897,9 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
   /// 「种子信息」页只保留 副标题 / 基本信息 / 种子文件 / 同伴 四项。
   Widget _buildBodyWithDetailTabs(Widget detailBody) {
     final rows = _detail?.infoRows ?? const <TorrentInfoRow>[];
-    if (_loading || _error != null || rows.isEmpty) return detailBody;
+    if (_loading || _error != null || rows.isEmpty) {
+      return SelectionArea(child: detailBody);
+    }
     // 「种子信息」页只展示这四项，其余站点属性（热度表 / 带宽 / 活力度 /
     // 活跃度 / 种子信息等）一律不显示。文件列表不同站点叫法不一，兼容几种写法。
     const visibleLabels = ['副标题', '基本信息', '种子文件', '同伴'];
@@ -1931,41 +1933,43 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
             ),
           ),
           Expanded(
-            child: TabBarView(
-              children: [
-                detailBody,
-                SingleChildScrollView(
-                  padding: const EdgeInsets.all(8),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 900),
-                      child: Card(
-                        margin: EdgeInsets.zero,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (visibleRows.isEmpty)
-                              const Padding(
-                                padding: EdgeInsets.all(16),
-                                child: Text('暂无种子信息'),
-                              )
-                            else
-                              for (
-                                var i = 0;
-                                i < visibleRows.length;
-                                i++
-                              ) ...[
-                                if (i > 0) const Divider(height: 1),
-                                _buildDetailSection(visibleRows[i]),
-                              ],
-                            const SizedBox(height: 8),
-                          ],
+            child: SelectionArea(
+              child: TabBarView(
+                children: [
+                  detailBody,
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.all(8),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 900),
+                        child: Card(
+                          margin: EdgeInsets.zero,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (visibleRows.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.all(16),
+                                  child: Text('暂无种子信息'),
+                                )
+                              else
+                                for (
+                                  var i = 0;
+                                  i < visibleRows.length;
+                                  i++
+                                ) ...[
+                                  if (i > 0) const Divider(height: 1),
+                                  _buildDetailSection(visibleRows[i]),
+                                ],
+                              const SizedBox(height: 8),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -2243,18 +2247,20 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
         if (!expanded && section.credits.length > collapsedLimit)
           Align(
             alignment: Alignment.centerLeft,
-            child: TextButton(
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                minimumSize: const Size(0, 32),
+            child: SelectionContainer.disabled(
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 32),
+                ),
+                onPressed: () {
+                  setState(() {
+                    _expandedAniDbSections.add(section.title);
+                  });
+                },
+                child: Text('展开全部（${section.credits.length}）'),
               ),
-              onPressed: () {
-                setState(() {
-                  _expandedAniDbSections.add(section.title);
-                });
-              },
-              child: Text('展开全部（${section.credits.length}）'),
             ),
           ),
       ],
@@ -2429,10 +2435,12 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: _copyDetailLink,
-              icon: const Icon(Icons.link),
-              label: const Text('复制详情链接'),
+            SelectionContainer.disabled(
+              child: FilledButton.icon(
+                onPressed: _copyDetailLink,
+                icon: const Icon(Icons.link),
+                label: const Text('复制详情链接'),
+              ),
             ),
           ],
         ),
@@ -2707,7 +2715,12 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
                 '加载评论失败: $_commentsError',
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-              ElevatedButton(onPressed: _loadComments, child: const Text('重试')),
+              SelectionContainer.disabled(
+                child: ElevatedButton(
+                  onPressed: _loadComments,
+                  child: const Text('重试'),
+                ),
+              ),
             ],
           ),
         ),
@@ -3118,15 +3131,19 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
     ];
     if (buttons.isEmpty) return const SizedBox.shrink();
     if (wide) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: buttons,
+      return SelectionContainer.disabled(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: buttons,
+        ),
       );
     }
-    return Row(
-      spacing: 8,
-      children: [for (final button in buttons) Expanded(child: button)],
+    return SelectionContainer.disabled(
+      child: Row(
+        spacing: 8,
+        children: [for (final button in buttons) Expanded(child: button)],
+      ),
     );
   }
 
@@ -3156,21 +3173,25 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
                   ),
                 ),
                 if (descLong)
-                  TextButton.icon(
-                    onPressed: () => setState(
-                      () => _descExpandedOverride = !descExpanded,
+                  SelectionContainer.disabled(
+                    child: TextButton.icon(
+                      onPressed: () => setState(
+                        () => _descExpandedOverride = !descExpanded,
+                      ),
+                      icon: Icon(
+                        descExpanded ? Icons.unfold_less : Icons.unfold_more,
+                        size: 18,
+                      ),
+                      label: Text(descExpanded ? '收起' : '展开'),
                     ),
-                    icon: Icon(
-                      descExpanded ? Icons.unfold_less : Icons.unfold_more,
-                      size: 18,
-                    ),
-                    label: Text(descExpanded ? '收起' : '展开'),
                   ),
                 if (!hasHtml && !_showImages)
-                  TextButton.icon(
-                    onPressed: () => setState(() => _showImages = true),
-                    icon: const Icon(Icons.image),
-                    label: const Text('显示图片'),
+                  SelectionContainer.disabled(
+                    child: TextButton.icon(
+                      onPressed: () => setState(() => _showImages = true),
+                      icon: const Icon(Icons.image),
+                      label: const Text('显示图片'),
+                    ),
                   ),
               ],
             ),
