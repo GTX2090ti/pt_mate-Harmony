@@ -1893,6 +1893,38 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
       );
   }
 
+  /// 复制当前种子的完整标题到剪贴板。
+  Future<void> _copyTitle() async {
+    final title = widget.torrentItem.name;
+    if (title.trim().isEmpty) {
+      NotificationHelper.showInfo(context, '暂无可复制的标题');
+      return;
+    }
+    debugPrint('PTM-DEBUG copyTitle: length=${title.length}');
+    try {
+      await Clipboard.setData(ClipboardData(text: title));
+      if (!mounted) return;
+      NotificationHelper.showSuccess(context, '已复制标题');
+    } catch (e) {
+      debugPrint('PTM-DEBUG 复制标题失败：${SensitiveDataRedactor.redactError(e)}');
+      if (!mounted) return;
+      String detail;
+      if (e is PlatformException) {
+        final message = e.message?.trim();
+        detail = message == null || message.isEmpty ? '系统剪贴板暂不可用' : message;
+      } else if (e is MissingPluginException) {
+        detail = '当前平台不支持剪贴板';
+      } else {
+        detail = SensitiveDataRedactor.redactError(e);
+      }
+      NotificationHelper.showError(
+        context,
+        '复制标题失败',
+        detail: SensitiveDataRedactor.redact(detail),
+      );
+    }
+  }
+
   /// 详情页主体：有「种子信息」数据时拆成「详情 / 种子信息」两栏；
   /// 「种子信息」页只保留 副标题 / 基本信息 / 种子文件 / 同伴 四项。
   Widget _buildBodyWithDetailTabs(Widget detailBody) {
@@ -2854,6 +2886,11 @@ class _TorrentDetailPageState extends State<TorrentDetailPage> {
               icon: const Icon(Icons.link),
               tooltip: '复制链接',
               onPressed: _copyDetailLink,
+            ),
+            IconButton(
+              icon: const Icon(Icons.copy_rounded),
+              tooltip: '复制标题',
+              onPressed: _copyTitle,
             ),
             if (_detail?.webviewUrl != null)
               IconButton(
