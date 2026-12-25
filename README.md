@@ -2,7 +2,7 @@
 
 基于 [JustLookAtNow/pt_mate](https://github.com/JustLookAtNow/pt_mate) 适配的 **HarmonyOS 鸿蒙原生版本**，Flutter 3.50.0+ohos-1.4.3（Dart 3.14.0）构建，仅供个人自用，在原版基础上添加了多项下载管理与使用体验增强功能。
 
-📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v2.5**（应用版本 `3.0.1+285`）。
+📦 安装包（未签名 HAP）见本仓库 [Releases](https://github.com/GTX2090ti/pt_mate-Harmony/releases)，当前版本 **ohos-v2.5.01**（应用版本 `3.0.1+286`）。
 
 ## 界面预览
 
@@ -62,7 +62,7 @@ flutter build hap --release
 - [支持网站清单](./docs/sites/SUPPORTED_SITES.md)
 - [Server 后端说明](./server/README.md)
 - [已修复的问题清单](./docs/changelog/FIXED_ISSUES.md)
-- 近期发布说明：[ohos-v2.5（当前）](./docs/changelog/release-notes/ohos-v2.5.md) · [ohos-v2.4](./docs/changelog/release-notes/ohos-v2.4.md) · [ohos-v2.3](./docs/changelog/release-notes/ohos-v2.3.md) · [ohos-v2.1](./docs/changelog/release-notes/ohos-v2.1.md) · [ohos-v2.0](./docs/changelog/release-notes/ohos-v2.0.md)
+- 近期发布说明：[ohos-v2.5.01（当前）](./docs/changelog/release-notes/ohos-v2.5.01.md) · [ohos-v2.5](./docs/changelog/release-notes/ohos-v2.5.md) · [ohos-v2.4](./docs/changelog/release-notes/ohos-v2.4.md) · [ohos-v2.3](./docs/changelog/release-notes/ohos-v2.3.md) · [ohos-v2.1](./docs/changelog/release-notes/ohos-v2.1.md) · [ohos-v2.0](./docs/changelog/release-notes/ohos-v2.0.md)
 
 ## 许可
 
