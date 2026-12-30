@@ -328,14 +328,16 @@ void main() {
       description: '<p>较长的简介内容，用于验证滚动之后仍可选择文字。</p>' * 16 + '<p>$marker</p>',
     );
     final markerFinder = find.text(marker, findRichText: true);
-    await tester.scrollUntilVisible(
-      markerFinder,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    final scrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(markerFinder, 200, scrollable: scrollable);
+    // 悬浮操作按钮固定在右下角，把标记再上滚一段，避免长按被按钮截获。
+    await tester.drag(scrollable, const Offset(0, -160));
     await tester.pumpAndSettle();
 
-    final gesture = await tester.startGesture(tester.getCenter(markerFinder));
+    final markerParagraph = tester.renderObject<RenderParagraph>(markerFinder);
+    final gesture = await tester.startGesture(
+      textOffsetToPosition(markerParagraph, 2),
+    );
     await tester.pump(const Duration(milliseconds: 600));
     await gesture.up();
     await tester.pumpAndSettle();

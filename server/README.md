@@ -43,7 +43,7 @@ PT-Mate 应用的 Go 后端，提供版本更新检查、使用统计、设备�
 }
 ```
 
-空的可选 URL 字段在 JSON 中会省略（`omitempty`）。
+空的可选 URL 字段在 JSON 中会省略（`omitempty`）。`windows_download_url` 和 `windows_sha256` 为可选字段，未配置时不会出现在响应中，供 Windows 客户端应用内更新使用。
 
 ### 发布版本更新
 
@@ -61,6 +61,7 @@ PT-Mate 应用的 Go 后端，提供版本更新检查、使用统计、设备�
 - 配置 `GITHUB_WEBHOOK_SECRET` 后，必须通过 `X-Webhook-Secret` 请求头、`Authorization: Bearer <token>` 或 `?token=` 提供同一密钥。
 - 版本号包含 `-`、`alpha`、`beta`、`rc`、`preview`、`pre` 时会自动标记为 beta。
 - 该接口会把目标版本设为最新，并取消其他版本的 `is_latest` 标记。
+- `windows_download_url` 和 `windows_sha256` 为可选字段；更新已存在的版本时，如果请求未携带这两个字段，将保留数据库中已有的 Windows 发布信息。
 
 ### 管理接口
 

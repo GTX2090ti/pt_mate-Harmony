@@ -49,6 +49,7 @@ import 'services/downloader/single_download_flow.dart';
 
 import 'pages/server_settings_page.dart';
 import 'widgets/pigeon.dart';
+import 'widgets/pigeon_floating_actions.dart';
 import 'widgets/pigeon_filter_capsule.dart';
 import 'widgets/qb_speed_indicator.dart';
 import 'widgets/batch_progress_card.dart';
@@ -1182,6 +1183,17 @@ class _HomePageState extends State<HomePage> {
     // 检查应用更新（异步执行，不阻塞界面）
     if (widget.searchExecutor == null) {
       unawaited(_checkForUpdates());
+      if (mounted) {
+        unawaited(maybePromptCbgReauthorization(context));
+      }
+    }
+
+    if (activeSite.requiresReauthorization) {
+      setState(() {
+        _loading = false;
+        _hasMore = false;
+      });
+      return;
     }
 
     // 仅在站点支持种子搜索功能时执行默认搜索
@@ -1677,6 +1689,15 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
+    if (requestSite.requiresReauthorization) {
+      setState(() {
+        _loading = false;
+        _hasMore = false;
+        _items.clear();
+      });
+      return;
+    }
+
     final supportTorrentSearch = requestSite.features.supportTorrentSearch;
     final supportTorrentBrowse = requestSite.features.supportTorrentBrowse;
     final trimmedKeyword = _keywordCtrl.text.trim();
@@ -1846,7 +1867,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// 打开封面画廊查看器，可左右翻页并联动滚动列表。
-  void _openCoverGallery(int listIndex, {required int columns}) {
+  void _openCoverGallery(
+    int listIndex,
+    Uint8List? initialImageData, {
+    required int columns,
+  }) {
     final items = _filteredItems;
     if (listIndex < 0 || listIndex >= items.length) return;
     if (items[listIndex].cover.isEmpty) return;
@@ -1876,6 +1901,7 @@ class _HomePageState extends State<HomePage> {
         return TorrentCoverGalleryViewer(
           itemCount: () => computeCoverIndices().length,
           initialIndex: initialPosition,
+          initialImageData: initialImageData,
           actionsFor: (position) {
             final indices = computeCoverIndices();
             if (position < 0 || position >= indices.length) return null;
@@ -2647,7 +2673,7 @@ class _HomePageState extends State<HomePage> {
   }) {
     return Column(
       children: [
-        if (_currentSite != null)
+        if (_currentSite != null && !_currentSite!.requiresReauthorization)
           ClipRect(
             child: Align(
               alignment: Alignment.bottomCenter,
@@ -2658,6 +2684,20 @@ class _HomePageState extends State<HomePage> {
                   opacity: _headerProgress,
                   child: _buildHomeFilters(context, desktop: desktop),
                 ),
+              ),
+            ),
+          ),
+        if (_currentSite case final pending?
+            when pending.requiresReauthorization)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: PigeonNotice(
+              kind: NoticeKind.warning,
+              message: SiteConfig.cbgReauthorizationMessage,
+              detail: '原站点配置已保留。重新授权前暂不访问该站点。',
+              action: (
+                label: '立即配置',
+                onPressed: () => openCbgReauthorization(context, pending),
               ),
             ),
           ),
@@ -2723,6 +2763,8 @@ class _HomePageState extends State<HomePage> {
                     ),
                   ),
                 )
+              : _currentSite!.requiresReauthorization
+              ? const Center(child: Text('重新授权后即可继续使用藏宝阁'))
               : Builder(
                   builder: (context) {
                     final filteredItems = _filteredItems;
@@ -2803,8 +2845,9 @@ class _HomePageState extends State<HomePage> {
                           batchItemState: _batchItemStateFor(item.id),
                           batchErrorMessage: _batchItemErrorFor(item.id),
                           onRetryBatchAction: _buildRetryCallbackForItem(item),
-                          onCoverTap: () => _openCoverGallery(
+                          onCoverTap: (data) => _openCoverGallery(
                             index,
+                            data,
                             columns: twoColumns ? 2 : 1,
                           ),
                           onTap: () => _isSelectionMode
@@ -2837,7 +2880,12 @@ class _HomePageState extends State<HomePage> {
                           physics: const AlwaysScrollableScrollPhysics(),
                           keyboardDismissBehavior:
                               ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: const EdgeInsets.only(bottom: 16),
+                          padding: EdgeInsets.only(
+                            bottom: PigeonFloatingActions.bottomClearance(
+                              context,
+                              2,
+                            ),
+                          ),
                           itemCount: rowCount + (_hasMore ? 1 : 0),
                           itemBuilder: (context, row) {
                             if (row == rowCount) {

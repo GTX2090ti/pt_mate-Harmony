@@ -26,6 +26,8 @@ class StorageKeys {
   static const String siteSwitchGridView = 'app.siteSwitchGridView';
   // 2.x 的旧偏好键；v3.0.0 重写弹窗时丢失，读取时兼容迁移
   static const String legacySiteSwitchGridView = 'ptmate.site_switch.grid_view';
+  static const String cbgReauthorizationNoticeIds =
+      'app.cbgReauthorizationNoticeIds';
 
   // 兼容性：旧的单站点配置（用于迁移）
   static const String siteConfig = 'app.site';
@@ -104,8 +106,7 @@ class StorageKeys {
   // 下载任务页设置
   static const String downloadTasksRefreshInterval =
       'downloader.refreshInterval'; // int 秒
-  static const String downloadTasksShowAll =
-      'downloader.showAllTasks'; // bool
+  static const String downloadTasksShowAll = 'downloader.showAllTasks'; // bool
   static const String downloadTasksCategoryFilter =
       'downloader.categoryFilter'; // List<String>
   static const String downloadTasksTagFilter =
@@ -430,6 +431,7 @@ class StorageService {
 
   bool _hasPendingConfigUpdates = false;
   Future<void> _healthStatusesWriteQueue = Future.value();
+
   /// 非敏感明文 prefs 的写队列：同一键的并发 setString 会互相覆盖，
   /// 导致「写后回读校验」拿到别的写入内容而误判为提交失败。
   Future<void> _plainPrefsWriteQueue = Future.value();
@@ -2023,10 +2025,7 @@ class StorageService {
   ///  - 串行执行，避免同一键的并发写互相覆盖导致回读校验失败；
   ///  - 失败只抛普通异常，**不会**把安全存储标记为不可用，
   ///    否则一次缓存/历史写失败就会让整个应用弹「暂时无法读取安全存储」。
-  Future<void> _writePlainPreferenceString(
-    String key,
-    String encoded,
-  ) {
+  Future<void> _writePlainPreferenceString(String key, String encoded) {
     final operation = _plainPrefsWriteQueue.then((_) async {
       final prefs = await _prefs;
       final committed = await prefs.setString(key, encoded);
@@ -3691,6 +3690,7 @@ class StorageService {
     if (str == null) return null;
     final json = jsonDecode(str) as Map<String, dynamic>;
     final base = SiteConfig.fromJson(json);
+    if (base.requiresReauthorization) return base;
 
     final apiKey = await _readSensitiveValue(
       key: StorageKeys.legacySiteApiKey,
@@ -3741,6 +3741,7 @@ class StorageService {
 
     if (isSecureStorageReady) {
       for (final config in configs) {
+        if (config.requiresReauthorization) continue;
         if (config.apiKey != null) {
           final key = StorageKeys.siteApiKey(config.id);
           mutations.add(
@@ -3791,6 +3792,7 @@ class StorageService {
     } else {
       // Linux 保留既有 keyring 不可用时的本地降级行为。
       for (final config in configs) {
+        if (config.requiresReauthorization) continue;
         if (config.apiKey != null) {
           await _saveSiteApiKeyWithoutTransaction(config.id, config.apiKey);
         }
@@ -3988,6 +3990,14 @@ class StorageService {
       final List<SiteConfig> configs = <SiteConfig>[];
       int idx = 0;
       for (final cfg in baseConfigs) {
+        if (cfg.requiresReauthorization) {
+          // The secure store is keyed by the stable site ID, not its
+          // protocol. Do not reattach old values after migration, including
+          // on Linux fallback. An explicit successful edit replaces them.
+          configs.add(cfg.copyWith(clearApiKey: true, clearCookie: true));
+          idx++;
+          continue;
+        }
         final swKey = Stopwatch()..start();
 
         String? cookie;
@@ -4090,6 +4100,10 @@ class StorageService {
       }
       final parsed = await SiteConfig.fromJsonAsync(raw);
       final base = parsed.config;
+      if (base.requiresReauthorization) {
+        result.add(base);
+        continue;
+      }
       final secureCookie = await _readSensitiveValue(
         key: StorageKeys.siteCookie(base.id),
         fallbackKey: StorageKeys.siteCookieFallback(base.id),
@@ -4262,6 +4276,7 @@ class StorageService {
     final configs = await _loadSiteConfigsUnlocked(includeApiKeys: false);
     try {
       final base = configs.firstWhere((c) => c.id == activeSiteId);
+      if (base.requiresReauthorization) return base;
       final apiKey = await _loadSiteApiKey(activeSiteId);
       final cookie = await _loadSiteCookie(activeSiteId);
       return base.copyWith(apiKey: apiKey, cookie: cookie);
@@ -4973,7 +4988,11 @@ class StorageService {
     await _saveCookieCloudSecrets(
       _CookieCloudSecrets(url: url, uuid: uuid, password: password),
       resolveLegacyConflicts: true,
-      companionConfig: config.copyWith(url: url, uuid: uuid, password: password),
+      companionConfig: config.copyWith(
+        url: url,
+        uuid: uuid,
+        password: password,
+      ),
     );
   }
 
@@ -4987,9 +5006,9 @@ class StorageService {
     if (host.isEmpty) return false;
     // 禁止空白字符与非 ASCII 之外的异常字符
     if (RegExp(r'\s').hasMatch(value)) return false;
-    final hostOk = RegExp(
-      r'^[A-Za-z0-9._~-]+$',
-    ).hasMatch(host) || RegExp(r'^\[[0-9A-Fa-f:]+\]$').hasMatch(host);
+    final hostOk =
+        RegExp(r'^[A-Za-z0-9._~-]+$').hasMatch(host) ||
+        RegExp(r'^\[[0-9A-Fa-f:]+\]$').hasMatch(host);
     if (!hostOk) return false;
     final port = uri.hasPort ? uri.port : 0;
     return port >= 0 && port <= 65535;
@@ -6242,8 +6261,9 @@ class StorageService {
     if (profile is Map) {
       final safeProfile = Map<String, dynamic>.from(profile)
         ..removeWhere(
-          (key, _) =>
-              _sensitiveHealthProfileKeys.contains(key.toString().toLowerCase()),
+          (key, _) => _sensitiveHealthProfileKeys.contains(
+            key.toString().toLowerCase(),
+          ),
         );
       sanitized['profile'] = safeProfile;
     }

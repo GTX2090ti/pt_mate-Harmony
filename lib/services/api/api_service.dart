@@ -6,6 +6,7 @@ import '../../utils/download_url_utils.dart';
 import '../network/timeout_retry.dart';
 import '../storage/storage_service.dart';
 import 'site_adapter.dart';
+import 'api_exceptions.dart';
 
 /// 统一的API服务管理器
 /// 负责管理不同站点的适配器实例
@@ -21,7 +22,10 @@ class ApiService {
   Future<void> init() async {
     final swTotal = Stopwatch()..start();
     final activeSite = await StorageService.instance.getActiveSiteConfig();
-    if (activeSite != null) {
+    if (activeSite?.requiresReauthorization == true) {
+      _activeAdapter = null;
+      removeAdapter(activeSite!.id);
+    } else if (activeSite != null) {
       final swInitAdapter = Stopwatch()..start();
       await _initAdapter(activeSite);
       swInitAdapter.stop();
@@ -43,6 +47,12 @@ class ApiService {
   /// 获取指定站点的适配器
   Future<SiteAdapter> getAdapter(SiteConfig siteConfig) async {
     final adapterId = siteConfig.id;
+    if (siteConfig.requiresReauthorization) {
+      removeAdapter(adapterId);
+      throw const SiteAuthenticationException(
+        message: SiteConfig.cbgReauthorizationMessage,
+      );
+    }
 
     if (_adapters.containsKey(adapterId)) {
       return _adapters[adapterId]!;
@@ -86,6 +96,10 @@ class ApiService {
   Future<void> setActiveSite(SiteConfig siteConfig) async {
     // 清除该站点的缓存适配器，确保使用最新配置
     removeAdapter(siteConfig.id);
+    if (siteConfig.requiresReauthorization) {
+      _activeAdapter = null;
+      return;
+    }
     _activeAdapter = await getAdapter(siteConfig);
   }
 
@@ -235,6 +249,11 @@ class ApiService {
     String? url,
     SiteConfig? siteConfig,
   }) async {
+    if (siteConfig?.requiresReauthorization == true) {
+      throw const SiteAuthenticationException(
+        message: SiteConfig.cbgReauthorizationMessage,
+      );
+    }
     final config = siteConfig ?? _activeAdapter?.siteConfig;
     final targetType = config?.siteType;
     final rawUrl = url ?? '';

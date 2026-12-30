@@ -8,10 +8,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:pt_mate/models/app_models.dart';
 import 'package:pt_mate/pages/torrent_detail_page.dart';
+import 'package:pt_mate/widgets/pigeon_floating_actions.dart';
 import 'package:pt_mate/widgets/torrent_text_contrast.dart';
 import 'package:pt_mate/services/api/api_service.dart';
 import 'package:pt_mate/services/storage/storage_service.dart';
 import 'package:pt_mate/widgets/torrent_detail_skeleton.dart';
+import 'package:pt_mate/services/theme/theme_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -42,6 +44,7 @@ void main() {
     ImageProvider? cover,
     String subtitle = '',
     String title = '测试种子',
+    bool collected = false,
     SiteFeatures features = const SiteFeatures(
       supportDownload: false,
       supportCollection: false,
@@ -70,6 +73,7 @@ void main() {
                     builder: (_) => TorrentDetailPage(
                       torrentItem: TorrentItem(
                         id: '42',
+                        collection: collected,
                         name: title,
                         smallDescr: subtitle,
                         discount: DiscountType.free,
@@ -134,6 +138,47 @@ void main() {
     expect(styled('#000080').fontWeight, FontWeight.bold);
     expect(styled('#ffff00').color, const Color(0xffffff00));
   });
+
+  for (final appearance in PigeonTheme.values) {
+    testWidgets('${appearance.label}次操作悬浮按钮与卡片底色区分，按下时降低阴影', (tester) async {
+      final manager = ThemeManager(storage);
+      addTearDown(manager.dispose);
+      await tester.pump();
+      await manager.select(appearance);
+      final theme = appearance == PigeonTheme.moon
+          ? manager.darkTheme
+          : manager.lightTheme;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            floatingActionButton: PigeonFloatingAction(
+              label: '评论',
+              icon: Icons.chat_bubble_outline,
+              onPressed: () {},
+            ),
+          ),
+        ),
+      );
+      final button = find.byType(OutlinedButton);
+      final material = find.descendant(
+        of: button,
+        matching: find.byType(Material),
+      );
+      final surface = tester.widget<Material>(material);
+      expect(surface.color, isNot(theme.colorScheme.surfaceContainerLowest));
+      expect(surface.shadowColor!.a, greaterThan(0));
+      expect(surface.elevation, greaterThan(0));
+      final gesture = await tester.startGesture(tester.getCenter(button));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        tester.widget<Material>(material).elevation,
+        lessThan(surface.elevation),
+      );
+      await gesture.up();
+    });
+  }
 
   for (final brightness in Brightness.values) {
     testWidgets('详情 HTML 文字对比度与自带背景 ${brightness.name}', (tester) async {
@@ -214,12 +259,24 @@ void main() {
         final heading = tester.getRect(find.text(title));
         expect(tester.widget<Text>(find.text(title)).maxLines, isNull);
         expect(tester.widget<Text>(find.text(subtitle)).maxLines, isNull);
-        final download = tester.getCenter(find.text('下载'));
-        final favorite = tester.getCenter(find.text('收藏'));
+        final download = tester.getCenter(
+          find.descendant(
+            of: find.byType(PigeonFloatingActions),
+            matching: find.byIcon(Icons.download_outlined),
+          ),
+        );
+        final favorite = tester.getCenter(find.byIcon(Icons.favorite_border));
+        if (width <= 768) {
+          expect(download.dx, favorite.dx);
+          expect(download.dy, greaterThan(favorite.dy));
+        } else {
+          expect(download.dy, favorite.dy);
+          expect(download.dx, greaterThan(favorite.dx));
+        }
         if (imageWidth > 90) {
           expect(bounds.width / bounds.height, closeTo(16 / 9, .01));
           expect(tester.widget<Image>(photo).fit, BoxFit.contain);
-          expect(download.dy, favorite.dy);
+
           expect(
             tester.getTopLeft(find.text('影片简介')).dx,
             lessThan(bounds.center.dx),
@@ -232,7 +289,6 @@ void main() {
           }
         } else {
           expect(heading.left, greaterThan(bounds.right));
-          if (width > 768) expect(download.dy, lessThan(favorite.dy));
         }
         expect(tester.takeException(), isNull);
       });
@@ -250,26 +306,75 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('FREE'), findsOneWidget);
       expect(find.text('4K'), findsOneWidget);
-      expect(find.text('评论'), findsNothing);
-      final download = tester.getCenter(find.text('下载'));
-      final favorite = tester.getCenter(find.text('收藏'));
-      final intro = tester.getTopLeft(find.text('影片简介'));
-      if (width <= 768) {
-        expect(download.dy, favorite.dy);
-        expect(download.dy, lessThan(intro.dy));
-      } else {
-        expect(download.dy, lessThan(favorite.dy));
-        expect(download.dx, lessThan(intro.dx));
+      expect(find.byIcon(Icons.chat_bubble_outline), findsNothing);
+      final small = width <= 768;
+      for (final label in ['下载', '收藏']) {
+        expect(
+          small ? find.byTooltip(label) : find.text(label),
+          findsOneWidget,
+        );
+        if (small) expect(find.text(label), findsNothing);
       }
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('详情悬浮操作与评论定位 ${width}px', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 760);
+      addTearDown(tester.view.reset);
+      await openDetail(
+        tester,
+        siteConfig: webSite(nativeDetail: true),
+        description: List.filled(50, '<p>种子描述</p>').join(),
+        features: const SiteFeatures(supportCommentDetail: true),
+        collected: true,
+        brightness: Brightness.dark,
+      );
+      await tester.pumpAndSettle();
+      final small = width <= 768;
+      Finder action(String label) =>
+          small ? find.byTooltip(label) : find.text(label);
+      final comment = action('评论');
+      final favorite = action('取消收藏');
+      final download = action('下载');
+      expect(find.byIcon(Icons.favorite), findsOneWidget);
+      final first = tester.getRect(comment);
+      final second = tester.getRect(favorite);
+      final last = tester.getRect(download);
+      if (small) {
+        expect(first.size, const Size.square(48));
+        expect(first.right, second.right);
+        expect(first.bottom, lessThan(second.top));
+        expect(second.bottom, lessThan(last.top));
+      } else {
+        expect(first.center.dy, second.center.dy);
+        expect(first.right, lessThan(second.left));
+        expect(second.right, lessThan(last.left));
+      }
+      expect(last.right, greaterThan(width - 50));
+      expect(last.bottom, greaterThan(710));
+      final heading = find.textContaining('用户评论');
+      expect(tester.getTopLeft(heading).dy, greaterThan(760));
+      final actions = find.byType(PigeonFloatingActions);
+      final center = Offset(width * .6, 450);
+      await tester.dragFrom(center, const Offset(0, -220));
+      await tester.pumpAndSettle();
+      expect(actions, findsNothing);
+      await tester.dragFrom(center, const Offset(0, 100));
+      await tester.pumpAndSettle();
+      expect(actions, findsOneWidget);
+      await tester.tap(comment);
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(heading).dy, lessThan(first.top));
+      expect(tester.getRect(comment), first);
+      expect(tester.getRect(download), last);
     });
   }
 
   testWidgets('iOS 详情加载失败时左边缘右滑返回列表', (tester) async {
     await openDetail(tester);
     expect(find.textContaining('加载失败:'), findsOneWidget);
-    expect(find.text('下载'), findsNothing);
-    expect(find.text('收藏'), findsNothing);
+    expect(find.byType(PigeonFloatingActions), findsNothing);
 
     await swipeBack(tester);
 
@@ -363,18 +468,6 @@ void main() {
     expect(controller.stopLoadingCalls, 0);
     expect(controller.loadUrls, isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
-  testWidgets('详情页操作收进摘要卡，不再保留悬浮气泡按钮', (tester) async {
-    await openDetail(
-      tester,
-      siteConfig: webSite(),
-      features: const SiteFeatures(),
-    );
-
-    expect(find.byType(FloatingActionButton), findsNothing);
-    expect(find.text('下载'), findsOneWidget);
-    expect(find.text('收藏'), findsOneWidget);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   Future<void> withPendingDetail(
     WidgetTester tester,

@@ -7,6 +7,7 @@ import '../../models/app_models.dart';
 import '../../utils/download_url_utils.dart';
 import '../logging/log_file_service.dart';
 import '../network/timeout_retry.dart';
+import '../api/api_exceptions.dart';
 
 /// 种子文件下载通用逻辑混入
 mixin TorrentFileDownloaderMixin {
@@ -20,6 +21,11 @@ mixin TorrentFileDownloaderMixin {
     String url, {
     SiteConfig? siteConfig,
   }) async {
+    if (siteConfig?.requiresReauthorization == true) {
+      throw const SiteAuthenticationException(
+        message: SiteConfig.cbgReauthorizationMessage,
+      );
+    }
     List<int> result;
     final isPigGo = siteConfig?.siteType == SiteType.piggo;
     // 相对路径（download.php?id=...、/dl/...）、重复 ## 标记、HTML 转义残留
