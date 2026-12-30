@@ -172,6 +172,8 @@ class _SettingsBody extends StatelessWidget {
                 const _DisplayTagSettingsTile(),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 const _TorrentSwipeModeTile(),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                const _DetailActionsModeTile(),
               ],
             ),
           ),
@@ -1122,6 +1124,82 @@ class _TorrentSwipeModeTileState extends State<_TorrentSwipeModeTile> {
       leading: const Icon(Icons.swipe),
       title: const Text('种子滑动操作'),
       subtitle: Text(_label(settings.torrentSwipeMode)),
+      trailing: _saving || settings.isLoading
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.chevron_right),
+      onTap: _saving || settings.isLoading ? null : () => _selectMode(settings),
+    );
+  }
+}
+
+class _DetailActionsModeTile extends StatefulWidget {
+  const _DetailActionsModeTile();
+
+  @override
+  State<_DetailActionsModeTile> createState() => _DetailActionsModeTileState();
+}
+
+class _DetailActionsModeTileState extends State<_DetailActionsModeTile> {
+  bool _saving = false;
+
+  String _label(DetailActionsMode mode) => switch (mode) {
+    DetailActionsMode.floating => '悬浮按钮（右下角）',
+    DetailActionsMode.inline => '内嵌按钮（旧版）',
+  };
+
+  Future<void> _selectMode(DisplaySettingsManager settings) async {
+    final selected = await showDialog<DetailActionsMode>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('详情页操作按钮'),
+        children: DetailActionsMode.values
+            .map(
+              (mode) => SimpleDialogOption(
+                onPressed: () => Navigator.of(context).pop(mode),
+                child: Row(
+                  children: [
+                    Icon(
+                      settings.detailActionsMode == mode
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(_label(mode))),
+                  ],
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
+    if (!mounted ||
+        selected == null ||
+        selected == settings.detailActionsMode) {
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await settings.setDetailActionsMode(selected);
+    } catch (e) {
+      if (mounted) {
+        NotificationHelper.showError(context, '保存详情页操作按钮模式失败: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<DisplaySettingsManager>();
+    return ListTile(
+      leading: const Icon(Icons.touch_app_outlined),
+      title: const Text('详情页操作按钮'),
+      subtitle: Text(_label(settings.detailActionsMode)),
       trailing: _saving || settings.isLoading
           ? const SizedBox(
               width: 20,

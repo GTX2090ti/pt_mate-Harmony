@@ -120,6 +120,7 @@ class StorageKeys {
   // 标签显示设置
   static const String visibleTags = 'ui.visibleTags'; // List<String>
   static const String torrentSwipeMode = 'ui.torrentSwipeMode'; // String
+  static const String detailActionsMode = 'ui.detailActionsMode'; // String
   // 站点数据设置
   static const String maskSiteUserId = 'ui.maskSiteUserId'; // bool
 
@@ -4527,6 +4528,22 @@ class StorageService {
     return TorrentSwipeMode.values.firstWhere(
       (mode) => mode.name == value,
       orElse: () => TorrentSwipeMode.revealButtons,
+    );
+  }
+
+  Future<void> saveDetailActionsMode(DetailActionsMode mode) async {
+    final prefs = await _prefs;
+    if (!await prefs.setString(StorageKeys.detailActionsMode, mode.name)) {
+      throw StateError('保存详情页操作按钮模式失败');
+    }
+  }
+
+  Future<DetailActionsMode> loadDetailActionsMode() async {
+    final prefs = await _prefs;
+    final value = prefs.get(StorageKeys.detailActionsMode);
+    return DetailActionsMode.values.firstWhere(
+      (mode) => mode.name == value,
+      orElse: () => DetailActionsMode.floating,
     );
   }
 

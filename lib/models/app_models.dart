@@ -13,6 +13,9 @@ final Logger _logger = Logger();
 /// 移动布局下种子列表的滑动操作方式。
 enum TorrentSwipeMode { revealButtons, swipeActions }
 
+/// 种子详情页操作按钮的展示方式。
+enum DetailActionsMode { floating, inline }
+
 // 用户资料信息
 class MemberProfile {
   final String username;

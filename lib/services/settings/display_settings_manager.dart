@@ -9,6 +9,7 @@ class DisplaySettingsManager extends ChangeNotifier {
   bool _showCoverImages = true;
   bool _maskSiteUserId = false;
   TorrentSwipeMode _torrentSwipeMode = TorrentSwipeMode.revealButtons;
+  DetailActionsMode _detailActionsMode = DetailActionsMode.floating;
   Set<String> _visibleTags = Set.unmodifiable(
     TagType.values.map((tag) => tag.name),
   );
@@ -21,6 +22,7 @@ class DisplaySettingsManager extends ChangeNotifier {
   bool get showCoverImages => _showCoverImages;
   bool get maskSiteUserId => _maskSiteUserId;
   TorrentSwipeMode get torrentSwipeMode => _torrentSwipeMode;
+  DetailActionsMode get detailActionsMode => _detailActionsMode;
   Set<String> get visibleTags => _visibleTags;
   bool get isLoading => _isLoading;
 
@@ -48,6 +50,14 @@ class DisplaySettingsManager extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setDetailActionsMode(DetailActionsMode value) async {
+    if (_detailActionsMode == value) return;
+
+    await _storageService.saveDetailActionsMode(value);
+    _detailActionsMode = value;
+    notifyListeners();
+  }
+
   Future<void> setVisibleTags(Set<String> tags) async {
     final nextTags = Set<String>.unmodifiable(tags);
     if (setEquals(_visibleTags, nextTags)) return;
@@ -72,6 +82,11 @@ class DisplaySettingsManager extends ChangeNotifier {
       _torrentSwipeMode = await _storageService.loadTorrentSwipeMode();
     } catch (_) {
       _torrentSwipeMode = TorrentSwipeMode.revealButtons;
+    }
+    try {
+      _detailActionsMode = await _storageService.loadDetailActionsMode();
+    } catch (_) {
+      _detailActionsMode = DetailActionsMode.floating;
     }
     try {
       await _storageService.loadVisibleTags();

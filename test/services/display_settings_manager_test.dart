@@ -96,6 +96,36 @@ void main() {
     },
   );
 
+  test('detail actions mode defaults to floating, tolerates invalid values and persists inline', () async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final value in <Object?>[null, 'unknown', true]) {
+      if (value is String) {
+        await prefs.setString(StorageKeys.detailActionsMode, value);
+      }
+      if (value is bool) {
+        await prefs.setBool(StorageKeys.detailActionsMode, value);
+      }
+      final manager = DisplaySettingsManager(storage);
+      addTearDown(manager.dispose);
+      await Future<void>.delayed(Duration.zero);
+      expect(manager.detailActionsMode, DetailActionsMode.floating);
+      expect(manager.isLoading, isFalse);
+    }
+    final manager = DisplaySettingsManager(storage);
+    addTearDown(manager.dispose);
+    await Future<void>.delayed(Duration.zero);
+    var notifications = 0;
+    manager.addListener(() => notifications++);
+    await manager.setDetailActionsMode(DetailActionsMode.inline);
+    await manager.setDetailActionsMode(DetailActionsMode.inline);
+    expect(manager.detailActionsMode, DetailActionsMode.inline);
+    expect(notifications, 1);
+    final restored = DisplaySettingsManager(storage);
+    addTearDown(restored.dispose);
+    await Future<void>.delayed(Duration.zero);
+    expect(restored.detailActionsMode, DetailActionsMode.inline);
+  });
+
   test('failed swipe mode save retains value without notifying', () async {
     final manager = DisplaySettingsManager(_FailingTagStorage(storage));
     addTearDown(manager.dispose);

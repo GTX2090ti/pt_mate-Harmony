@@ -14,6 +14,7 @@ import 'package:pt_mate/services/api/api_service.dart';
 import 'package:pt_mate/services/storage/storage_service.dart';
 import 'package:pt_mate/widgets/torrent_detail_skeleton.dart';
 import 'package:pt_mate/services/theme/theme_manager.dart';
+import 'package:pt_mate/services/settings/display_settings_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -50,59 +51,71 @@ void main() {
       supportCollection: false,
     ),
     TargetPlatform platform = TargetPlatform.iOS,
+    DetailActionsMode? actionsMode,
   }) async {
     if (siteConfig != null) {
       await tester.runAsync(() => ApiService.instance.getAdapter(siteConfig));
     }
-    await tester.pumpWidget(
-      Provider<StorageService>.value(
-        value: storage,
-        child: MaterialApp(
-          theme: ThemeData(
-            platform: platform,
-            brightness: brightness,
-            cardTheme: brightness == Brightness.dark
-                ? const CardThemeData(color: Color(0xff1c2452))
-                : null,
-          ),
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: TextButton(
-                onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) => TorrentDetailPage(
-                      torrentItem: TorrentItem(
-                        id: '42',
-                        collection: collected,
-                        name: title,
-                        smallDescr: subtitle,
-                        discount: DiscountType.free,
-                        tags: const [TagType.fourK],
-                        discountEndTime: null,
-                        downloadUrl: '',
-                        description: description,
-                        seeders: 0,
-                        leechers: 0,
-                        sizeBytes: 0,
-                        createdDate: DateTime(2026),
-                        imageList: const [],
-                        cover: cover == null
-                            ? ''
-                            : 'https://example.invalid/cover.png',
-                      ),
-                      coverProvider: cover,
-                      siteFeatures: features,
-                      downloaderConfigs: const [],
-                      siteConfig: siteConfig,
-                    ),
+    if (actionsMode != null) {
+      await storage.saveDetailActionsMode(actionsMode);
+    }
+    final app = MaterialApp(
+      theme: ThemeData(
+        platform: platform,
+        brightness: brightness,
+        cardTheme: brightness == Brightness.dark
+            ? const CardThemeData(color: Color(0xff1c2452))
+            : null,
+      ),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => TorrentDetailPage(
+                  torrentItem: TorrentItem(
+                    id: '42',
+                    collection: collected,
+                    name: title,
+                    smallDescr: subtitle,
+                    discount: DiscountType.free,
+                    tags: const [TagType.fourK],
+                    discountEndTime: null,
+                    downloadUrl: '',
+                    description: description,
+                    seeders: 0,
+                    leechers: 0,
+                    sizeBytes: 0,
+                    createdDate: DateTime(2026),
+                    imageList: const [],
+                    cover: cover == null
+                        ? ''
+                        : 'https://example.invalid/cover.png',
                   ),
+                  coverProvider: cover,
+                  siteFeatures: features,
+                  downloaderConfigs: const [],
+                  siteConfig: siteConfig,
                 ),
-                child: const Text('种子列表'),
               ),
             ),
+            child: const Text('种子列表'),
           ),
         ),
       ),
+    );
+    await tester.pumpWidget(
+      actionsMode == null
+          ? Provider<StorageService>.value(value: storage, child: app)
+          : MultiProvider(
+              providers: [
+                Provider<StorageService>.value(value: storage),
+                ChangeNotifierProvider(
+                  create: (_) => DisplaySettingsManager(storage),
+                ),
+              ],
+              child: app,
+            ),
     );
     await tester.tap(find.text('种子列表'));
     await tester.pump();
@@ -370,6 +383,20 @@ void main() {
       expect(tester.getRect(download), last);
     });
   }
+
+  testWidgets('内嵌按钮模式恢复摘要卡里的旧版下载按钮且不显示悬浮操作', (tester) async {
+    await openDetail(
+      tester,
+      siteConfig: webSite(nativeDetail: true),
+      description: '<p>种子描述</p>',
+      features: const SiteFeatures(),
+      actionsMode: DetailActionsMode.inline,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(PigeonFloatingActions), findsNothing);
+    expect(find.widgetWithText(FilledButton, '下载'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, '收藏'), findsOneWidget);
+  });
 
   testWidgets('iOS 详情加载失败时左边缘右滑返回列表', (tester) async {
     await openDetail(tester);
