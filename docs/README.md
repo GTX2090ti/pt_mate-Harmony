@@ -14,7 +14,7 @@ docs/
 ├── changelog/
 │   ├── monthly/              # 按月修改记录及导出副本
 │   ├── fixes/                # 专项问题复盘与修复记录
-│   └── release-notes/        # 版本发布说明（近期 3.0.0 系列）
+│   └── release-notes/        # 版本发布说明（近期 3.1.0 系列）
 ```
 
 `server/` 的后端文档仍随代码放在 [`server/README.md`](../server/README.md) 和 [`server/migrations/`](../server/migrations/README.md)；早期 Conductor 规划保留在 [`conductor/`](../conductor/index.md)。
@@ -62,7 +62,8 @@ docs/
 - [ohos-v2.3](./changelog/release-notes/ohos-v2.3.md)：免费中心同步信鸽样式、种子详情页全屏骨架屏（3.0.0+283）。
 - [ohos-v2.4](./changelog/release-notes/ohos-v2.4.md)：同步上游 v3.0.1 与设置页应用图标切换（3.0.1+284）。
 - [ohos-v2.5](./changelog/release-notes/ohos-v2.5.md)：鸿蒙 App 内网页登录获取 Cookie、首页筛选栏改版与站点切换偏好修复（3.0.1+285）。
-- [ohos-v2.5.01](./changelog/release-notes/ohos-v2.5.01.md)：种子详情页文字自由选中复制、网页登录 Cookie 清洗修复（3.0.1+286，当前版本）。
+- [ohos-v2.5.01](./changelog/release-notes/ohos-v2.5.01.md)：种子详情页文字自由选中复制、网页登录 Cookie 清洗修复（3.0.1+286）。
+- [ohos-v2.6](./changelog/release-notes/ohos-v2.6.md)：同步上游 v3.1.0（详情页悬浮操作、封面复用、藏宝阁新接口迁移）（3.1.0+287，当前版本）。
 
 更早的 ohos-v1.2.x 发布说明已清理，其修复内容见[已修复的问题清单](./changelog/FIXED_ISSUES.md)与对应修复专题。根 README 的[「已修复的问题」](../README.md#已修复的问题)指向[已修复的问题清单](./changelog/FIXED_ISSUES.md)；早期发布说明不再搬运到首页。
 

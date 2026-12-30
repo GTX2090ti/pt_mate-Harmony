@@ -94,3 +94,10 @@
 - 站点配置：新信鸽卡片与表头，打码开关移到页头，站点卡片与「测试连接」弹窗统一打码用户名 / passKey
 - 依赖调整：去掉 `dynamic_color` 与 `flutter_native_splash`；`flutter_widget_from_html_core` 因 0.18.0 依赖 material_ui（对 `TargetPlatform.ohos` 穷尽 switch 编译失败）暂时锁在 0.17.4；`file_picker` 升到 13.6.3
 - 鸿蒙适配：所有 material_ui 引用改回官方 `package:flutter/material.dart`；本地插件与 `dependency_overrides`、ohos 工程与脚本、CI 固定 Flutter 3.50.1 全部保持
+
+## 上游同步（v3.1.0 悬浮操作与藏宝阁新接口）
+
+- 详情页操作按钮改为右下角悬浮按钮（评论 / 收藏 / 下载），随正文纵向滚动方向自动收起与恢复；首页保留自用筛选胶囊、页头搜索 / 排序与既有悬浮按钮
+- 封面画廊复用列表中已加载的封面原图，翻页与打开画廊更流畅
+- 藏宝阁升级新接口：旧版 `cangbao.ge` 配置自动迁移并标记为待重新授权，清空旧协议凭据、保留站点 ID 与偏好，首页 / 站点选择 / 聚合搜索 / 健康检查暂停访问并提示重新配置 API Token
+- 服务端版本发布接口新增可选 Windows 发布字段（`windows_download_url` / `windows_sha256`）
