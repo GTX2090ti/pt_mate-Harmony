@@ -29,6 +29,15 @@ func main() {
     // Load environment variables from .env files (server/.env and root .env)
     loadDotEnv("server/.env", ".env")
 
+    // 启动即校验安全相关配置：缺少或仍是示例默认值时拒绝启动，
+    // 避免「照抄 .env.example 就上线」导致管理后台与版本发布接口裸奔。
+    if err := ValidateAdminConfig(); err != nil {
+        log.Fatalf("管理后台配置无效: %v", err)
+    }
+    if err := ValidateWebhookConfig(); err != nil {
+        log.Fatalf("版本发布接口配置无效: %v", err)
+    }
+
     // Run migrations first to ensure schema is up-to-date
     if err := RunMigrations(); err != nil {
         log.Fatalf("migrations failed: %v", err)

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 
 import '../../models/app_models.dart';
 import '../../utils/download_url_utils.dart';
+import '../../utils/sensitive_data_redactor.dart';
 import '../logging/log_file_service.dart';
 import '../network/timeout_retry.dart';
 import '../api/api_exceptions.dart';
@@ -35,9 +36,11 @@ mixin TorrentFileDownloaderMixin {
       baseUrl: siteConfig?.baseUrl,
     );
     final requestUrl = normalized.url;
+    // 报错文案会一路冒到 UI、通知与本地日志（release 下 print/logger 也会落盘），
+    // 因此原始地址必须先打码再截断，不能把带 passkey 的地址原样带出去。
     final originalSuffix = normalized.original.trim().isEmpty
         ? ''
-        : '（原始地址：${DownloadUrlUtils.truncateForError(normalized.original)}）';
+        : '（原始地址：${_maskedForError(normalized.original)}）';
 
     // 本地中转必须真的能 GET 到 .torrent：空地址说明站点没配置/没取到下载链接，
     // 磁力链接则根本没有文件可拉，必须交给下载器自己处理。
@@ -64,7 +67,8 @@ mixin TorrentFileDownloaderMixin {
     }
     if (parsed.host.isEmpty) {
       throw Exception(
-        '下载地址缺少主机名，请检查站点 downloadUrl 配置：$requestUrl$originalSuffix',
+        '下载地址缺少主机名，请检查站点 downloadUrl 配置：'
+        '${_maskedForError(requestUrl)}$originalSuffix',
       );
     }
 
@@ -76,7 +80,8 @@ mixin TorrentFileDownloaderMixin {
     // 部分 NexusPHP 站点对 download.php 做防盗链，缺 Referer 会 404/403。
     // 只对同站请求添加，避免把站点地址泄露给第三方下载域名。
     final siteBaseUri = Uri.tryParse(siteConfig?.baseUrl ?? '');
-    final sameSite = siteBaseUri != null &&
+    final sameSite =
+        siteBaseUri != null &&
         siteBaseUri.host.isNotEmpty &&
         _sameSiteHost(parsed.host, siteBaseUri.host);
     final refererAttached = sameSite;
@@ -146,7 +151,9 @@ mixin TorrentFileDownloaderMixin {
         '（$diagnostics）',
       );
     } catch (e) {
-      throw Exception('Failed to download torrent file: $e');
+      throw Exception(
+        'Failed to download torrent file: ${SensitiveDataRedactor.redact(e.toString())}',
+      );
     }
 
     // DEBUG: 保存文件以供检查
@@ -176,6 +183,10 @@ mixin TorrentFileDownloaderMixin {
     return _requireTorrentBytes(result);
   }
 
+  /// 报错文案里的地址统一先打码再截断：截断前打码才能保证 passkey 不残留。
+  static String _maskedForError(String value) =>
+      DownloadUrlUtils.truncateForError(DownloadUrlUtils.maskSensitive(value));
+
   /// 失败诊断：最终请求地址（敏感参数打码）、实际落点、Cookie 与重定向次数。
   static String _describeDownloadFailure({
     required Uri requestUri,
@@ -200,14 +211,15 @@ mixin TorrentFileDownloaderMixin {
 
   /// Dio 在 socket/TLS/非法 URL/重定向环等底层失败时不会填 [DioException.message]，
   /// 只取 message 会得到「...: null」。把类型、主机和底层异常一起带出来。
-  static String _describeDioError(DioException e) {    final parts = <String>['type=${e.type.name}'];
+  static String _describeDioError(DioException e) {
+    final parts = <String>['type=${e.type.name}'];
     final host = e.requestOptions.uri.host;
     if (host.isNotEmpty) {
       parts.add('host=$host');
     }
     final detail = (e.message ?? e.error?.toString())?.trim();
     if (detail != null && detail.isNotEmpty) {
-      parts.add(detail);
+      parts.add(SensitiveDataRedactor.redact(detail));
     }
     return parts.join(', ');
   }

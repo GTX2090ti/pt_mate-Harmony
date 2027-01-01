@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import '../../models/app_models.dart';
 // import '../site_config_service.dart';
+import '../../utils/sensitive_data_redactor.dart';
 import '../api/site_adapter.dart';
 import '../api/nexusphp_web_adapter.dart';
 import '../logging/log_file_service.dart';
@@ -14,24 +16,82 @@ class WebDebugService {
 
   HttpServer? _server;
   List<String> _hostUrls = [];
+  String _token = '';
+  bool _allowLan = false;
 
   bool get isRunning => _server != null;
   List<String> get hostUrls => _hostUrls;
   String get hostUrl => _hostUrls.isNotEmpty ? _hostUrls.first : '';
 
-  Future<bool> start({int port = 8833}) async {
-    if (_server != null) return true;
+  /// 本次启动生成的访问令牌，所有 API 请求都必须通过 X-Debug-Token 请求头
+  /// 或页面设置的 HttpOnly 同源 Cookie 携带；不再接受 URL 查询参数。
+  String get accessToken => _token;
+
+  /// 是否监听局域网地址；默认只监听 127.0.0.1。
+  bool get allowLan => _allowLan;
+
+  /// 带令牌的地址，方便直接贴进浏览器。令牌放在 #fragment 里，不会随请求
+  /// 发往服务端，也不会进入 Referer；页面脚本读取后会立即从地址栏移除。
+  List<String> get accessUrls =>
+      _hostUrls.map((url) => '$url#token=$_token').toList();
+
+  static String _generateToken() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(24, (_) => random.nextInt(256));
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  static bool _constantTimeEquals(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
+  }
+
+  bool _authorized(HttpRequest req) {
+    if (_token.isEmpty) return false;
+    var provided = req.headers.value('x-debug-token');
+    if (provided == null || provided.isEmpty) {
+      for (final cookie in req.cookies) {
+        if (cookie.name == 'ptm_debug_token') {
+          provided = cookie.value;
+          break;
+        }
+      }
+    }
+    if (provided == null || provided.isEmpty) return false;
+    return _constantTimeEquals(provided, _token);
+  }
+
+  /// 启动调试服务。
+  ///
+  /// [allowLan] 为 false（默认）时只监听 127.0.0.1，避免把日志与站点调试接口
+  /// 暴露给同一网络里的其它设备；需要局域网访问时由调用方显式开启。
+  Future<bool> start({int port = 8833, bool allowLan = false}) async {
+    if (_server != null) {
+      if (_allowLan == allowLan) return true;
+      await stop();
+    }
     try {
+      final bindAddress = allowLan
+          ? InternetAddress.anyIPv4
+          : InternetAddress.loopbackIPv4;
       HttpServer server;
       try {
-        server = await HttpServer.bind(InternetAddress.anyIPv4, port);
+        server = await HttpServer.bind(bindAddress, port);
       } catch (_) {
-        server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+        server = await HttpServer.bind(bindAddress, 0);
       }
       _server = server;
+      _allowLan = allowLan;
+      _token = _generateToken();
 
-      final ips = await _pickLanIPv4();
-      _hostUrls = ips.map((ip) => 'http://$ip:${server.port}/').toList();
+      if (allowLan) {
+        final ips = await _pickLanIPv4();
+        _hostUrls = ips.map((ip) => 'http://$ip:${server.port}/').toList();
+      }
       if (_hostUrls.isEmpty) {
         _hostUrls = ['http://127.0.0.1:${server.port}/'];
       }
@@ -41,6 +101,8 @@ class WebDebugService {
     } catch (_) {
       _server = null;
       _hostUrls = [];
+      _token = '';
+      _allowLan = false;
       return false;
     }
   }
@@ -49,6 +111,8 @@ class WebDebugService {
     final s = _server;
     _server = null;
     _hostUrls = [];
+    _token = '';
+    _allowLan = false;
     await s?.close(force: true);
   }
 
@@ -69,23 +133,30 @@ class WebDebugService {
 
   void _serve(HttpServer server) {
     server.listen((HttpRequest req) async {
-      req.response.headers.set('Access-Control-Allow-Origin', '*');
-      req.response.headers.set('Access-Control-Allow-Methods', 'GET,POST');
-      req.response.headers.set('Access-Control-Allow-Headers', 'Content-Type');
+      // 不再下发 Access-Control-Allow-Origin: *：只允许同源页面访问，
+      // 其它站点无法借浏览器读取日志或调用 /test。
       if (req.method == 'OPTIONS') {
         req.response.statusCode = HttpStatus.noContent;
         await req.response.close();
         return;
       }
+      // 页面外壳不含任何敏感数据；鉴权由页面脚本从 #token 读取令牌后设置
+      // 同源 Cookie / 请求头，再访问受保护的 API。
+      if (req.method == 'GET' && req.uri.path == '/') {
+        _handleIndex(req);
+        return;
+      }
+      if (req.method == 'GET' && req.uri.path == '/logs') {
+        await _handleLogsPage(req);
+        return;
+      }
+      if (!_authorized(req)) {
+        _sendJson(req, {
+          'error': 'unauthorized',
+        }, status: HttpStatus.unauthorized);
+        return;
+      }
       try {
-        if (req.method == 'GET' && req.uri.path == '/') {
-          _handleIndex(req);
-          return;
-        }
-        if (req.method == 'GET' && req.uri.path == '/logs') {
-          await _handleLogsPage(req);
-          return;
-        }
         if (req.method == 'GET' && req.uri.path == '/api/logs') {
           await _handleLogsApi(req);
           return;
@@ -108,8 +179,23 @@ class WebDebugService {
     });
   }
 
+  /// 递归脱敏响应里的字符串值，避免 /test 把带 passkey 的下载地址回显出去。
+  static dynamic _redactDeep(dynamic value) {
+    if (value is String) {
+      return SensitiveDataRedactor.redact(value, maxLength: 0);
+    }
+    if (value is Map) {
+      return value.map((key, dynamic v) => MapEntry(key, _redactDeep(v)));
+    }
+    if (value is List) {
+      return value.map(_redactDeep).toList();
+    }
+    return value;
+  }
+
   void _handleIndex(HttpRequest req) {
     req.response.headers.set('Content-Type', 'text/html; charset=utf-8');
+    req.response.headers.set('Cache-Control', 'no-store');
     req.response.write(_indexHtml);
     req.response.close();
   }
@@ -157,10 +243,7 @@ class WebDebugService {
 
       final profile = await adapter.fetchMemberProfile();
       final categories = await adapter.getSearchCategories();
-      final search = await adapter.searchTorrents(
-        pageNumber: 1,
-        pageSize: 5,
-      );
+      final search = await adapter.searchTorrents(pageNumber: 1, pageSize: 5);
 
       final top3 = search.items
           .take(3)
@@ -260,14 +343,14 @@ class WebDebugService {
         source = 'memory';
       }
     } catch (e) {
-      text =
-          '读取日志失败: $e\n\n${LogFileService.instance.recentLines.join('\n')}';
+      text = '读取日志失败: $e\n\n${LogFileService.instance.recentLines.join('\n')}';
       source = 'memory';
     }
     req.response.headers.set('Content-Type', 'text/plain; charset=utf-8');
     req.response.headers.set('Cache-Control', 'no-store');
     req.response.headers.set('X-Log-Source', source);
-    req.response.write(text);
+    // 输出前逐行脱敏，避免把落盘日志里的 passkey / Cookie 直接发出去。
+    req.response.write(LogFileService.redactLogText(text));
     await req.response.close();
   }
 
@@ -319,9 +402,15 @@ class WebDebugService {
     }
   }
 
-  void _sendJson(HttpRequest req, Map<String, dynamic> jsonObj) {
+  void _sendJson(
+    HttpRequest req,
+    Map<String, dynamic> jsonObj, {
+    int status = HttpStatus.ok,
+  }) {
+    req.response.statusCode = status;
     req.response.headers.set('Content-Type', 'application/json; charset=utf-8');
-    req.response.write(jsonEncode(jsonObj));
+    // 统一脱敏：内存日志、异常文本与 /test 回显都可能带 passkey / Cookie。
+    req.response.write(jsonEncode(_redactDeep(jsonObj)));
     req.response.close();
   }
 
@@ -367,6 +456,21 @@ class WebDebugService {
 <div class="files" id="files">暂无日志文件</div>
 <pre id="out"></pre>
 <script>
+function readDebugToken() {
+  var m = location.hash.match(/(?:^#|&)token=([0-9a-fA-F]+)/);
+  var t = m ? m[1] : '';
+  try {
+    if (t) {
+      history.replaceState(null, '', location.pathname + location.search);
+      sessionStorage.setItem('ptm_debug_token', t);
+      document.cookie = 'ptm_debug_token=' + t + '; path=/; SameSite=Strict';
+    } else {
+      t = sessionStorage.getItem('ptm_debug_token') || '';
+    }
+  } catch (e) {}
+  return t;
+}
+var TOKEN = readDebugToken();
 var out = document.getElementById('out');
 var meta = document.getElementById('meta');
 var filesEl = document.getElementById('files');
@@ -386,7 +490,7 @@ function fmtSize(n) {
 }
 
 function load() {
-  fetch('/api/logs', { cache: 'no-store' }).then(function (r) {
+  fetch('/api/logs', { cache: 'no-store', headers: { 'X-Debug-Token': TOKEN } }).then(function (r) {
     return r.json();
   }).then(function (j) {
     var mem = j.memory || [];
@@ -477,6 +581,21 @@ timer = setInterval(tick, 2000);
   <h3>返回结果</h3>
   <pre id="out"></pre>
   <script>
+    function readDebugToken() {
+      var m = location.hash.match(/(?:^#|&)token=([0-9a-fA-F]+)/);
+      var t = m ? m[1] : '';
+      try {
+        if (t) {
+          history.replaceState(null, '', location.pathname + location.search);
+          sessionStorage.setItem('ptm_debug_token', t);
+          document.cookie = 'ptm_debug_token=' + t + '; path=/; SameSite=Strict';
+        } else {
+          t = sessionStorage.getItem('ptm_debug_token') || '';
+        }
+      } catch (e) {}
+      return t;
+    }
+    const TOKEN = readDebugToken();
     const el = (id) => document.getElementById(id);
     el('testBtn').onclick = async () => {
       el('out').textContent = '测试中...';
@@ -488,7 +607,7 @@ timer = setInterval(tick, 2000);
       try {
         const res = await fetch('/test', {
           method:'POST',
-          headers:{'Content-Type':'application/json'},
+          headers:{'Content-Type':'application/json', 'X-Debug-Token': TOKEN},
           body: JSON.stringify(payload)
         });
         const json = await res.json();

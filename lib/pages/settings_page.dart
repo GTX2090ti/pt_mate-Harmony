@@ -751,28 +751,34 @@ class _WebDebugToggleTile extends StatefulWidget {
 }
 
 class _WebDebugToggleTileState extends State<_WebDebugToggleTile> {
-  bool _enabled = false;
+  bool _allowLan = false;
   List<String> _serviceUrls = [];
 
+  @override
+  void initState() {
+    super.initState();
+    final service = WebDebugService.instance;
+    _allowLan = service.isRunning && service.allowLan;
+    _serviceUrls = List.of(service.hostUrls);
+  }
+
   Future<void> _toggle(bool value) async {
-    setState(() {
-      _enabled = value;
-    });
     if (value) {
       if (kIsWeb) {
         NotificationHelper.showError(context, '当前为 Web 构建，无法启动本地调试服务');
-        setState(() {
-          _enabled = false;
-        });
         return;
       }
       try {
-        final ok = await WebDebugService.instance.start();
+        // 默认只监听 127.0.0.1；局域网访问需要用户单独确认后开启。
+        final ok = await WebDebugService.instance.start(allowLan: _allowLan);
         if (!mounted) return;
         _serviceUrls = WebDebugService.instance.hostUrls;
         setState(() {});
         AppLog.action(
-          ok ? 'Web 调试服务启动: ${_serviceUrls.join(", ")}' : 'Web 调试服务启动失败',
+          ok
+              ? 'Web 调试服务启动: ${_serviceUrls.join(", ")}'
+                    '${_allowLan ? "（局域网）" : "（仅本机）"}'
+              : 'Web 调试服务启动失败',
         );
         if (ok) {
           NotificationHelper.showSuccess(context, 'Web 调试服务已启动');
@@ -781,38 +787,88 @@ class _WebDebugToggleTileState extends State<_WebDebugToggleTile> {
         }
       } catch (e) {
         NotificationHelper.showError(context, '启动失败：$e');
-        setState(() {
-          _enabled = false;
-        });
       }
     } else {
       await WebDebugService.instance.stop();
       if (!mounted) return;
       _serviceUrls = [];
-      setState(() {});
+      // 关闭服务后恢复默认仅本机，再次启用需重新确认局域网访问。
+      setState(() {
+        _allowLan = false;
+      });
       AppLog.action('Web 调试服务已停止');
       NotificationHelper.showError(context, 'Web 调试服务已停止');
     }
   }
 
+  Future<void> _toggleLan(bool value) async {
+    if (value) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('允许局域网访问？'),
+          content: const Text(
+            '开启后，同一网络内的其它设备只要拿到访问令牌，就能读取本机日志'
+            '并调用站点调试接口。请只在可信网络下临时开启，用完及时关闭。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('允许局域网访问'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    if (!mounted) return;
+
+    setState(() {
+      _allowLan = value;
+    });
+
+    if (!WebDebugService.instance.isRunning) return;
+    await WebDebugService.instance.stop();
+    final ok = await WebDebugService.instance.start(allowLan: value);
+    if (!mounted) return;
+    _serviceUrls = WebDebugService.instance.hostUrls;
+    setState(() {
+      if (!ok) _allowLan = false;
+    });
+    AppLog.action(
+      ok ? 'Web 调试服务切换为${value ? "局域网" : "仅本机"}监听' : 'Web 调试服务重启失败',
+    );
+    if (!ok) {
+      NotificationHelper.showError(context, '切换监听范围失败');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final running = WebDebugService.instance.isRunning;
+    final allowLan = running ? WebDebugService.instance.allowLan : _allowLan;
     return SwitchListTile(
       secondary: const Icon(Icons.bug_report),
       title: const Text('Web 调试'),
-      subtitle: WebDebugService.instance.isRunning
+      subtitle: running
           ? Builder(
               builder: (context) {
                 final urls = _serviceUrls.isNotEmpty
                     ? _serviceUrls
                     : WebDebugService.instance.hostUrls;
+                final token = WebDebugService.instance.accessToken;
                 final base = urls.isNotEmpty ? urls.first : '';
+                final accessUrls = WebDebugService.instance.accessUrls;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('运行中，点击复制地址：'),
+                    const Text('运行中，点击复制带令牌的地址：'),
                     const SizedBox(height: 4),
-                    ...urls.map(
+                    ...accessUrls.map(
                       (url) => InkWell(
                         onTap: () {
                           Clipboard.setData(ClipboardData(text: url));
@@ -832,25 +888,49 @@ class _WebDebugToggleTileState extends State<_WebDebugToggleTile> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '日志面板：${base}logs',
+                      '访问令牌：$token',
                       style: TextStyle(
                         fontSize: 12,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                     Text(
-                      'AI 读取：${base}api/logs/raw',
+                      '日志面板：${base}logs#token=$token',
                       style: TextStyle(
                         fontSize: 12,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
+                    Text(
+                      'AI 读取：${base}api/logs/raw（请求头 X-Debug-Token）',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            allowLan ? '局域网可访问（需令牌）' : '仅本机可访问（127.0.0.1）',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        Switch(value: allowLan, onChanged: _toggleLan),
+                      ],
+                    ),
                   ],
                 );
               },
             )
-          : const Text('启用后在局域网使用浏览器访问来调试网站配置'),
-      value: _enabled && WebDebugService.instance.isRunning,
+          : const Text('启用后仅本机可访问；需要时可再单独开启局域网访问'),
+      value: running,
       onChanged: _toggle,
     );
   }

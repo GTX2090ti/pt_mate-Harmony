@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/subtle"
+	"errors"
 	"net/http"
 	"os"
 	"strconv"
@@ -18,26 +20,45 @@ func NewVersionService(db *gorm.DB) *VersionService {
 	return &VersionService{db: db}
 }
 
-func (s *VersionService) UpdateVersion(c *gin.Context) {
-	// Verify webhook secret if configured
-	secret := os.Getenv("GITHUB_WEBHOOK_SECRET")
-	if secret != "" {
-		provided := c.GetHeader("X-Webhook-Secret")
-		if provided == "" {
-			// Also support Authorization: Bearer <token>
-			auth := c.GetHeader("Authorization")
-			if strings.HasPrefix(auth, "Bearer ") {
-				provided = strings.TrimPrefix(auth, "Bearer ")
-			} else {
-				// Fallback to query param token
-				provided = c.Query("token")
-			}
-		}
+func webhookSecret() string {
+	return os.Getenv("GITHUB_WEBHOOK_SECRET")
+}
 
-		if provided == "" || provided != secret {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized: invalid webhook secret"})
-			return
+// ValidateWebhookConfig 在启动阶段校验发布接口配置。
+//
+// 之前的实现把「未配置密钥」当成「不校验」，等于把版本发布接口暴露成
+// 无鉴权写入：任何人都能把任意版本标记为最新并改写下载链接。
+func ValidateWebhookConfig() error {
+	secret := strings.TrimSpace(webhookSecret())
+	if secret == "" {
+		return errors.New("GITHUB_WEBHOOK_SECRET 未设置：/api/v1/github/version-update 需要共享密钥")
+	}
+	if isPlaceholderConfigValue(secret) {
+		return errors.New("GITHUB_WEBHOOK_SECRET 仍是 .env.example 中的示例占位值")
+	}
+	return nil
+}
+
+func (s *VersionService) UpdateVersion(c *gin.Context) {
+	secret := webhookSecret()
+	if strings.TrimSpace(secret) == "" || isPlaceholderConfigValue(secret) {
+		// 启动校验已经拦截；这里兜底，避免运行期配置被清空或换成占位值后变成可预测密钥。
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "发布接口未配置有效的 GITHUB_WEBHOOK_SECRET"})
+		return
+	}
+
+	provided := c.GetHeader("X-Webhook-Secret")
+	if provided == "" {
+		// 也支持 Authorization: Bearer <token>。
+		// 不再接受 ?token= 查询参数：它会进入访问日志与 Referer。
+		if auth := c.GetHeader("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+			provided = strings.TrimPrefix(auth, "Bearer ")
 		}
+	}
+
+	if provided == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(secret)) != 1 {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized: invalid webhook secret"})
+		return
 	}
 
 	var req VersionUpdateRequest

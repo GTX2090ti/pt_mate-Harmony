@@ -59,7 +59,9 @@ class LogFileService {
   void append(String line) {
     if (kIsWeb) return;
     final now = DateTime.now();
-    final formatted = '[${_ts(now)}] $line';
+    // 写入内存缓冲与本地文件前统一脱敏：release 下 print/logger 都会走到这里，
+    // 原始异常里常带含 passkey 的下载地址、Cookie 与 Authorization 头。
+    final formatted = '[${_ts(now)}] ${_redactLine(line)}';
 
     // 先写内存环形缓冲：即使没开「记录日志到本地文件」，Web 日志面板也能看到近况。
     _memory.add(formatted);
@@ -168,12 +170,20 @@ class LogFileService {
     }
   }
 
-  /// 纯文本脱敏（供测试与快照导出使用）。
-  @visibleForTesting
+  /// 纯文本脱敏（供快照导出与调试面板输出使用）。
   static String redactLogText(String content) => const LineSplitter()
       .convert(content)
       .map((line) => SensitiveDataRedactor.redact(line, maxLength: 0))
       .join('\n');
+
+  /// 单行脱敏。脱敏本身失败时宁可丢弃内容，也不把原始行写进日志。
+  static String _redactLine(String line) {
+    try {
+      return SensitiveDataRedactor.redact(line, maxLength: 0);
+    } catch (_) {
+      return '[日志行脱敏失败，已丢弃内容]';
+    }
+  }
 
   Future<String> logsDirectoryPath() async {
     final dir = await _resolveBaseDir();

@@ -5,7 +5,7 @@ PT-Mate 应用的 Go 后端，提供版本更新检查、使用统计、设备�
 ## 功能
 
 - `POST /api/v1/check-update`：检查更新，同时异步记录设备、平台、版本和活跃日期
-- `POST /api/v1/github/version-update`：供发布流程写入 / 更新版本（可配置共享密钥）
+- `POST /api/v1/github/version-update`：供发布流程写入 / 更新版本（必须配置共享密钥）
 - 管理后台：版本管理、KPI、平台 / 版本分布、设备列表与 DAU 趋势
 - PostgreSQL 持久化，Goose 迁移随服务启动自动执行，也可通过 CLI 手动执行
 - 管理页面通过 `go:embed` 编译进二进制
@@ -58,14 +58,15 @@ PT-Mate 应用的 Go 后端，提供版本更新检查、使用统计、设备�
 }
 ```
 
-- 配置 `GITHUB_WEBHOOK_SECRET` 后，必须通过 `X-Webhook-Secret` 请求头、`Authorization: Bearer <token>` 或 `?token=` 提供同一密钥。
+- **必须**配置 `GITHUB_WEBHOOK_SECRET`，并通过 `X-Webhook-Secret` 请求头或 `Authorization: Bearer <token>` 提供同一密钥；未配置时服务拒绝启动，运行时未带密钥返回 401。
+- 不再接受 `?token=` 查询参数（会进入访问日志与 Referer），发布脚本请改用请求头。
 - 版本号包含 `-`、`alpha`、`beta`、`rc`、`preview`、`pre` 时会自动标记为 beta。
 - 该接口会把目标版本设为最新，并取消其他版本的 `is_latest` 标记。
 - `windows_download_url` 和 `windows_sha256` 为可选字段；更新已存在的版本时，如果请求未携带这两个字段，将保留数据库中已有的 Windows 发布信息。
 
 ### 管理接口
 
-- `POST /api/v1/admin/login`：以 `{"username":"...","password":"..."}` 换取 JWT。
+- `POST /api/v1/admin/login`：以 `{"username":"...","password":"..."}` 换取 JWT。连续失败会触发限流（单 IP 15 分钟内 5 次、全局 20 次），返回 429 与 `Retry-After`。
 - 其余 `/api/v1/admin/*` 接口使用 `Authorization: Bearer <token>`。
 - 统计：`/stats/overview`、`/stats/platforms`、`/stats/versions`、`/stats/devices`、`/stats/trend/dau`。
 - 版本：`GET /versions`、`POST /versions/:id`、`DELETE /versions/:id`（均位于 `/api/v1/admin` 下）。
@@ -88,11 +89,13 @@ cp server/.env.example server/.env
 | `DB_SSLMODE` | 默认 `disable` | PostgreSQL SSL 模式，生产环境按云数据库要求设置 |
 | `DATABASE_URL` | 可选 | 完整 PostgreSQL DSN，**仅供 Goose 迁移使用**；设置后启动迁移和迁移 CLI 优先使用它。运行时 ORM 仍使用上面的 `DB_*`，因此只设置此项不足以启动服务 |
 | `SERVER_ADDR` | 默认 `:8080` | HTTP 监听地址，例如 `:8080` 或 `127.0.0.1:8080` |
-| `GITHUB_WEBHOOK_SECRET` | 建议设置 | 发布接口共享密钥；为空时发布接口不校验密钥 |
-| `ADMIN_USERNAME` | 默认 `admin` | 管理员账号，生产必须修改 |
-| `ADMIN_PASSWORD` | 默认 `change_me` | 管理员密码，生产必须修改 |
-| `ADMIN_JWT_SECRET` | 默认 `super_secret_key` | JWT 签名密钥，生产必须改为足够长的随机值 |
+| `GITHUB_WEBHOOK_SECRET` | **必填** | 发布接口共享密钥；为空或仍是 `.env.example` 占位值时服务拒绝启动。运行时缺少、为占位值或错误的密钥返回 401 / 503 |
+| `ADMIN_USERNAME` | **必填** | 管理员账号；不能是 `replace_with_*` 占位值，不能与示例默认值 `admin` / `change_me` 同时出现 |
+| `ADMIN_PASSWORD` | **必填** | 管理员密码，至少 8 个字符，不能是示例默认值 `change_me` 或 `replace_with_*` 占位值 |
+| `ADMIN_JWT_SECRET` | **必填** | JWT 签名密钥，至少 32 个字符，不能是示例默认值 `super_secret_key` 或 `replace_with_*` 占位值；建议 `openssl rand -hex 32` |
 | `ADMIN_TOKEN_TTL_HOURS` | 默认 `168` | 登录有效期（小时）；非数字或小于等于 0 时回退到 168 |
+
+启动时会先校验 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`ADMIN_JWT_SECRET`、`GITHUB_WEBHOOK_SECRET`：任一项缺失、仍是示例默认值/`.env.example` 占位值、只有空白字符或长度不足，服务都会直接退出并打印原因。`cp server/.env.example server/.env` 之后必须先替换这些占位值再启动。
 
 监听端口使用 `SERVER_ADDR`，不要用 `PORT` 代替；`GIN_MODE` 由 Gin 自身识别，不属于业务代码读取的配置。当前路由未启用 CORS 中间件，`ALLOWED_ORIGINS` 不会生效。
 

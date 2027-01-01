@@ -36,9 +36,127 @@ func newVersionTestContext(t *testing.T, method, target string, body interface{}
 	return c, w
 }
 
-func TestUpdateVersionStoresWindowsMetadataForNewVersion(t *testing.T) {
+const testWebhookSecret = "test-webhook-secret-0123456789"
+
+func TestValidateWebhookConfigRequiresSecret(t *testing.T) {
+	t.Setenv("GITHUB_WEBHOOK_SECRET", "")
+	require.Error(t, ValidateWebhookConfig())
+
+	t.Setenv("GITHUB_WEBHOOK_SECRET", "   ")
+	require.Error(t, ValidateWebhookConfig())
+
+	t.Setenv("GITHUB_WEBHOOK_SECRET", "replace_with_random_webhook_secret")
+	require.Error(t, ValidateWebhookConfig())
+
+	t.Setenv("GITHUB_WEBHOOK_SECRET", "your_github_webhook_secret")
+	require.Error(t, ValidateWebhookConfig())
+
+	t.Setenv("GITHUB_WEBHOOK_SECRET", testWebhookSecret)
+	require.NoError(t, ValidateWebhookConfig())
+}
+
+func TestUpdateVersionRejectsMissingOrWrongSecret(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("GITHUB_WEBHOOK_SECRET", testWebhookSecret)
+
+	db, _, cleanup := newMockGormDB(t)
+	defer cleanup()
+	service := NewVersionService(db)
+
+	body := map[string]interface{}{
+		"version":       "2.0.0",
+		"release_notes": "Release notes",
+		"download_url":  "https://example.com/releases/tag/v2.0.0",
+	}
+
+	c, w := newVersionTestContext(t, http.MethodPost, "/api/v1/github/version-update", body)
+	service.UpdateVersion(c)
+	require.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
+
+	c, w = newVersionTestContext(t, http.MethodPost, "/api/v1/github/version-update", body)
+	c.Request.Header.Set("X-Webhook-Secret", "wrong-secret")
+	service.UpdateVersion(c)
+	require.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
+
+	// 查询参数不再被接受，避免密钥进入访问日志。
+	c, w = newVersionTestContext(t, http.MethodPost, "/api/v1/github/version-update?token="+testWebhookSecret, body)
+	service.UpdateVersion(c)
+	require.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
+}
+
+func TestUpdateVersionRejectsWhenSecretUnconfigured(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("GITHUB_WEBHOOK_SECRET", "")
+
+	db, _, cleanup := newMockGormDB(t)
+	defer cleanup()
+	service := NewVersionService(db)
+
+	c, w := newVersionTestContext(t, http.MethodPost, "/api/v1/github/version-update", map[string]interface{}{
+		"version":      "2.0.0",
+		"download_url": "https://example.com/releases/tag/v2.0.0",
+	})
+	service.UpdateVersion(c)
+
+	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+}
+
+func TestUpdateVersionRejectsPlaceholderSecret(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("GITHUB_WEBHOOK_SECRET", "replace_with_random_webhook_secret")
+
+	db, _, cleanup := newMockGormDB(t)
+	defer cleanup()
+	service := NewVersionService(db)
+
+	c, w := newVersionTestContext(t, http.MethodPost, "/api/v1/github/version-update", map[string]interface{}{
+		"version":      "2.0.0",
+		"download_url": "https://example.com/releases/tag/v2.0.0",
+	})
+	c.Request.Header.Set("X-Webhook-Secret", "replace_with_random_webhook_secret")
+	service.UpdateVersion(c)
+
+	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+}
+
+func TestUpdateVersionAcceptsBearerToken(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("GITHUB_WEBHOOK_SECRET", testWebhookSecret)
+
+	db, mock, cleanup := newMockGormDB(t)
+	defer cleanup()
+	service := NewVersionService(db)
+
+	const (
+		releaseURL  = "https://example.com/releases/tag/v2.0.0"
+		versionName = "2.0.0"
+	)
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE "app_versions" SET`).
+		WithArgs(false, sqlmock.AnyArg(), true).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`SELECT \* FROM "app_versions" WHERE version = \$1 ORDER BY "app_versions"."id" LIMIT \$2`).
+		WithArgs(versionName, 1).
+		WillReturnError(gorm.ErrRecordNotFound)
+	mock.ExpectQuery(`INSERT INTO "app_versions"`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+	mock.ExpectCommit()
+
+	c, w := newVersionTestContext(t, http.MethodPost, "/api/v1/github/version-update", map[string]interface{}{
+		"version":       versionName,
+		"release_notes": "Release notes",
+		"download_url":  releaseURL,
+	})
+	c.Request.Header.Set("Authorization", "Bearer "+testWebhookSecret)
+	service.UpdateVersion(c)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
+func TestUpdateVersionStoresWindowsMetadataForNewVersion(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("GITHUB_WEBHOOK_SECRET", testWebhookSecret)
 
 	db, mock, cleanup := newMockGormDB(t)
 	defer cleanup()
@@ -73,6 +191,7 @@ func TestUpdateVersionStoresWindowsMetadataForNewVersion(t *testing.T) {
 		"windows_download_url": windowsURL,
 		"windows_sha256":       hash,
 	})
+	c.Request.Header.Set("X-Webhook-Secret", testWebhookSecret)
 	service.UpdateVersion(c)
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -81,7 +200,7 @@ func TestUpdateVersionStoresWindowsMetadataForNewVersion(t *testing.T) {
 
 func TestUpdateVersionPreservesWindowsMetadataForExistingVersionWhenOmitted(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Setenv("GITHUB_WEBHOOK_SECRET", "")
+	t.Setenv("GITHUB_WEBHOOK_SECRET", testWebhookSecret)
 
 	db, mock, cleanup := newMockGormDB(t)
 	defer cleanup()
@@ -123,6 +242,7 @@ func TestUpdateVersionPreservesWindowsMetadataForExistingVersionWhenOmitted(t *t
 		"download_url":         releaseURL,
 		"android_download_url": androidURL,
 	})
+	c.Request.Header.Set("X-Webhook-Secret", testWebhookSecret)
 	service.UpdateVersion(c)
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
