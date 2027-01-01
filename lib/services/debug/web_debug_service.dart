@@ -303,13 +303,30 @@ class WebDebugService {
   Future<void> _handleLogsApi(HttpRequest req) async {
     try {
       final files = await _listLogFiles();
+      final memory = LogFileService.instance.recentLines;
+      final total = LogFileService.instance.appendedLineCount;
+      final memoryStart = total - memory.length;
+      final since = int.tryParse(req.uri.queryParameters['since'] ?? '');
+      var reset = true;
+      var payloadMemory = memory;
+      if (since != null && since >= memoryStart && since <= total) {
+        reset = false;
+        payloadMemory = since == total
+            ? const <String>[]
+            : memory.sublist(since - memoryStart);
+      }
+      // 内存日志在 LogFileService.append 时已统一脱敏，这里跳过二次脱敏；
+      // 文件列表只含受控文件名与时间/大小，不含用户内容。
       _sendJson(req, {
         'enabled': LogFileService.instance.enabled,
         'serverTime': DateTime.now().toIso8601String(),
-        'memoryCount': LogFileService.instance.recentLineCount,
-        'memory': LogFileService.instance.recentLines,
+        'memoryCount': memory.length,
+        'memoryStart': memoryStart,
+        'memoryEnd': total,
+        'reset': reset,
+        'memory': payloadMemory,
         'files': files,
-      });
+      }, redact: false);
     } catch (e) {
       _sendJson(req, {
         'enabled': LogFileService.instance.enabled,
@@ -326,6 +343,9 @@ class WebDebugService {
     final name = req.uri.queryParameters['file'];
     var source = 'memory';
     var text = '';
+    // 落盘文件可能包含升级前未脱敏的旧日志，读文件仍需逐行脱敏；
+    // 内存日志已在 append 时脱敏，无需重复处理。
+    var needsRedaction = false;
     try {
       String? target;
       if (name != null && name.isNotEmpty && _isSafeLogName(name)) {
@@ -337,20 +357,24 @@ class WebDebugService {
       if (target != null) {
         text = await _readLogFile(target);
         source = 'file:$target';
+        needsRedaction = true;
       }
       if (text.trim().isEmpty) {
         text = LogFileService.instance.recentLines.join('\n');
         source = 'memory';
+        needsRedaction = false;
       }
     } catch (e) {
       text = '读取日志失败: $e\n\n${LogFileService.instance.recentLines.join('\n')}';
       source = 'memory';
+      needsRedaction = true;
     }
     req.response.headers.set('Content-Type', 'text/plain; charset=utf-8');
     req.response.headers.set('Cache-Control', 'no-store');
     req.response.headers.set('X-Log-Source', source);
-    // 输出前逐行脱敏，避免把落盘日志里的 passkey / Cookie 直接发出去。
-    req.response.write(LogFileService.redactLogText(text));
+    req.response.write(
+      needsRedaction ? LogFileService.redactLogText(text) : text,
+    );
     await req.response.close();
   }
 
@@ -406,11 +430,13 @@ class WebDebugService {
     HttpRequest req,
     Map<String, dynamic> jsonObj, {
     int status = HttpStatus.ok,
+    bool redact = true,
   }) {
     req.response.statusCode = status;
     req.response.headers.set('Content-Type', 'application/json; charset=utf-8');
-    // 统一脱敏：内存日志、异常文本与 /test 回显都可能带 passkey / Cookie。
-    req.response.write(jsonEncode(_redactDeep(jsonObj)));
+    // 默认统一脱敏：异常文本与 /test 回显都可能带 passkey / Cookie；
+    // 已确认脱敏过的数据路径可显式关闭。
+    req.response.write(jsonEncode(redact ? _redactDeep(jsonObj) : jsonObj));
     req.response.close();
   }
 
@@ -478,6 +504,8 @@ var q = document.getElementById('q');
 var auto = true;
 var timer = null;
 var lastText = '';
+var lines = [];
+var since = null;
 
 function nearBottom() {
   return (window.innerHeight + window.scrollY) >= (document.body.scrollHeight - 48);
@@ -490,20 +518,29 @@ function fmtSize(n) {
 }
 
 function load() {
-  fetch('/api/logs', { cache: 'no-store', headers: { 'X-Debug-Token': TOKEN } }).then(function (r) {
+  var url = '/api/logs';
+  if (since !== null) url += '?since=' + encodeURIComponent(String(since));
+  fetch(url, { cache: 'no-store', headers: { 'X-Debug-Token': TOKEN } }).then(function (r) {
     return r.json();
   }).then(function (j) {
     var mem = j.memory || [];
     var files = j.files || [];
+    if (since === null || j.reset) {
+      lines = mem;
+    } else if (mem.length) {
+      lines = lines.concat(mem);
+      if (lines.length > 3000) lines = lines.slice(lines.length - 3000);
+    }
+    if (typeof j.memoryEnd === 'number') since = j.memoryEnd;
     var stick = nearBottom();
     var info = (j.enabled ? '落盘已开启' : '落盘未开启（仅内存）') +
-      ' · 内存 ' + mem.length + ' 行';
+      ' · 内存 ' + lines.length + ' 行';
     if (files.length) info += ' · 文件 ' + files.length + ' 个';
     info += ' · ' + new Date().toLocaleTimeString();
     meta.textContent = info;
 
     var kw = q.value.trim();
-    var shown = kw ? mem.filter(function (l) { return l.indexOf(kw) >= 0; }) : mem;
+    var shown = kw ? lines.filter(function (l) { return l.indexOf(kw) >= 0; }) : lines;
     var text = shown.join('\n');
     if (text !== lastText) {
       out.textContent = text;

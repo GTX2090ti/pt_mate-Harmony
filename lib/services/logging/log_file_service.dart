@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+
 import '../../utils/sensitive_data_redactor.dart';
 
 class LogFileService {
@@ -20,12 +22,21 @@ class LogFileService {
   /// 内存里保留的最近日志行数，供 Web 日志面板 / AI 读取使用。
   static const int maxMemoryLines = 3000;
 
+  /// 单行脱敏前的最大长度；超长行（如异常里整段 HTML）先截断，避免正则阻塞主 isolate。
+  static const int maxLogLineLength = 4096;
+
   final List<String> _memory = <String>[];
+
+  /// 累计写入行数，用于 Web 日志接口按 since 做增量返回。
+  int _appendedCount = 0;
 
   /// 最近日志（按时间顺序）。即使未开启落盘也会累积，方便远程排查。
   List<String> get recentLines => List<String>.unmodifiable(_memory);
 
   int get recentLineCount => _memory.length;
+
+  /// 累计写入行数；内存中第一行对应的序号为 appendedLineCount - recentLineCount。
+  int get appendedLineCount => _appendedCount;
 
   Future<void> init({bool? enabled}) async {
     if (kIsWeb) {
@@ -61,9 +72,15 @@ class LogFileService {
     final now = DateTime.now();
     // 写入内存缓冲与本地文件前统一脱敏：release 下 print/logger 都会走到这里，
     // 原始异常里常带含 passkey 的下载地址、Cookie 与 Authorization 头。
-    final formatted = '[${_ts(now)}] ${_redactLine(line)}';
+    // 超长行先截断再脱敏，避免正则成本随行长增长阻塞主 isolate；丢弃尾部
+    // 内容本身也不会泄露敏感信息。
+    final boundedLine = line.length > maxLogLineLength
+        ? '${line.substring(0, maxLogLineLength)}…(已截断 ${line.length - maxLogLineLength} 字符)'
+        : line;
+    final formatted = '[${_ts(now)}] ${_redactLine(boundedLine)}';
 
     // 先写内存环形缓冲：即使没开「记录日志到本地文件」，Web 日志面板也能看到近况。
+    _appendedCount++;
     _memory.add(formatted);
     if (_memory.length > maxMemoryLines) {
       _memory.removeRange(0, _memory.length - maxMemoryLines);
@@ -131,10 +148,11 @@ class LogFileService {
     // 导出前逐行脱敏，避免日志中的 passkey / Cookie / token 随分享泄露。
     final sink = snapshot.openWrite();
     try {
-      await for (final line in source
-          .openRead()
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())) {
+      await for (final line
+          in source
+              .openRead()
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
         sink.writeln(SensitiveDataRedactor.redact(line, maxLength: 0));
       }
       await sink.flush();
@@ -160,7 +178,8 @@ class LogFileService {
       await for (final entity in exportDir.list()) {
         if (entity is! File) continue;
         try {
-          final stale = maxAge == Duration.zero ||
+          final stale =
+              maxAge == Duration.zero ||
               now.difference((await entity.lastModified())) > maxAge;
           if (stale) await entity.delete();
         } catch (_) {}
@@ -260,6 +279,7 @@ class LogFileService {
       } catch (_) {}
     }
     _memory.clear();
+    _appendedCount = 0;
     _currentPath = null;
     _currentDate = null;
     if (_enabled) {

@@ -30,6 +30,41 @@ class SensitiveDataRedactor {
     caseSensitive: false,
   );
 
+  /// 快速预检：不含任何敏感关键字/URL 形态的普通日志跳过全部脱敏正则。
+  static const List<String> _sensitiveHints = [
+    'pass',
+    'key',
+    'cookie',
+    'authorization',
+    'bearer',
+    'token',
+    'secret',
+    'session',
+    'jwt',
+    'uid',
+    'userid',
+    'user_id',
+    'downhash',
+    'torrent_pass',
+    'signature',
+    'sign=',
+    '://',
+    '/dl/',
+    '/download/',
+    '/torrent',
+    '密钥',
+    '密匙',
+    '密鑰',
+  ];
+
+  static bool _mightContainSensitive(String text) {
+    final lower = text.toLowerCase();
+    for (final hint in _sensitiveHints) {
+      if (lower.contains(hint)) return true;
+    }
+    return false;
+  }
+
   /// 网页/日志里常见的 `Passkey: xxxx`、`密钥：xxxx` 形式。
   static final RegExp _labeledSecret = RegExp(
     r'(?<![A-Za-z0-9_])(pass\s*key|密钥|密匙|密鑰|auth\s*key|api\s*key|access\s*token|refresh\s*token)\s*[:：=]\s*["\x27]?([A-Za-z0-9_\-]{6,})["\x27]?',
@@ -37,29 +72,32 @@ class SensitiveDataRedactor {
   );
 
   /// 脱敏文本并限制长度。超长时保留开头部分并追加省略号。
-  static String redact(
-    String? input, {
-    int maxLength = defaultMaxLength,
-  }) {
+  static String redact(String? input, {int maxLength = defaultMaxLength}) {
     if (input == null || input.isEmpty) return '';
-    var text = DownloadUrlUtils.maskSensitive(input);
-    text = text.replaceAllMapped(
-      _headerSecret,
-      (match) => '${match.group(1)}***',
-    );
-    text = text.replaceAllMapped(_bearer, (match) => 'Bearer ***');
-    text = text.replaceAllMapped(
-      _labeledSecret,
-      (match) => '${match.group(1)}: ***',
-    );
-    text = text.replaceAllMapped(_cookieValue, (match) => '${match.group(1)}***');
-    text = text.replaceAllMapped(_jsonKeyValue, (match) {
-      final raw = match.group(2) ?? '';
-      final quote = raw.startsWith('"')
-          ? '"'
-          : (raw.startsWith("'") ? "'" : '');
-      return '${match.group(1)}$quote***$quote';
-    });
+    var text = input;
+    if (_mightContainSensitive(text)) {
+      text = DownloadUrlUtils.maskSensitive(text);
+      text = text.replaceAllMapped(
+        _headerSecret,
+        (match) => '${match.group(1)}***',
+      );
+      text = text.replaceAllMapped(_bearer, (match) => 'Bearer ***');
+      text = text.replaceAllMapped(
+        _labeledSecret,
+        (match) => '${match.group(1)}: ***',
+      );
+      text = text.replaceAllMapped(
+        _cookieValue,
+        (match) => '${match.group(1)}***',
+      );
+      text = text.replaceAllMapped(_jsonKeyValue, (match) {
+        final raw = match.group(2) ?? '';
+        final quote = raw.startsWith('"')
+            ? '"'
+            : (raw.startsWith("'") ? "'" : '');
+        return '${match.group(1)}$quote***$quote';
+      });
+    }
     if (maxLength > 0 && text.length > maxLength) {
       return '${text.substring(0, maxLength)}…';
     }
